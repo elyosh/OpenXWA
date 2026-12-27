@@ -1,17 +1,16 @@
 #include "xwa/assets/linez.h"
-#include "aeron/byte_order.h"
 
 #include "xwa/assets/file_io.h"
 #include "xwa/util/memory.h"
+#include "xwa/util/string.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/text/text_overrides.h"
 #endif
 
-#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define LINEZ_ENCRYPTED_MAGIC 0x454e4352u
+enum { LINEZ_ENCRYPTED_MAGIC = 0x454e4352 };
 
 // GLOBAL: XWA 0x7829C0
 char* g_linezTextBuffer = NULL;
@@ -20,129 +19,104 @@ char** g_linezDict = NULL;
 // GLOBAL: XWA 0x7829C4
 int g_linezDictCount = 0;
 
-#ifdef XWA_MODERN
-static void Linez_UppercaseInPlace(char* text) {
-	while (*text != '\0') {
-		*text = (char)toupper((unsigned char)*text);
-		++text;
-	}
-}
-#endif
-
-static int Linez_IsLineBreak(char ch) { return ch == '\r' || ch == '\n'; }
-
-static int Linez_CountLines(const char* text, int size) {
-	const char* cursor = text;
-	const char* end = text + size;
-	int count = 0;
-
-	if (size <= 0) {
-		return 0;
-	}
-
-	do {
-		if (cursor < end) {
-			while (cursor < end && !Linez_IsLineBreak(*cursor)) {
-				++cursor;
-			}
-
-			while (cursor < end && Linez_IsLineBreak(*cursor)) {
-				++cursor;
-			}
-		}
-
-		++count;
-	} while (cursor < end - 1);
-
-	return count;
-}
-
 // FUNCTION: XWA 0x52AA20
 int Linez_LoadDict(char* fileName) {
 	XwaFile* stream;
+	uint32_t magic;
 	int fileSize;
-	unsigned char header[4] = { 0 };
 	int i;
-	int entryIndex = 0;
+	int entryIndex;
 	char* cursor;
-	char* end;
+	char* lineEnd;
+	char* tab;
 
 	g_linezDictCount = 0;
 
+#ifdef XWA_MODERN
 	stream = File_Open(AERON_VFS_ROOT_ASSET, fileName, "rb");
+#else
+	stream = fopen(fileName, "rb");
+#endif
 	if (stream == NULL) {
-		return 0;
+		return 1;
 	}
 
-	File_ReadCount(stream, header, sizeof(header));
+#ifdef XWA_MODERN
+	magic = 0;
+	File_ReadPartial(stream, &magic, sizeof(magic));
 	fileSize = File_GetSize(stream);
 	File_Seek(stream, 0, SEEK_SET);
 
+	/* The original has no zero after the text of the file, and doesn't check
+	   the size. */
 	g_linezTextBuffer = (char*)Mem_Alloc((size_t)fileSize + 1);
 	if (g_linezTextBuffer == NULL) {
 		File_Close(stream);
 		return 0;
 	}
+	fileSize = (int)File_ReadPartial(stream, g_linezTextBuffer, (size_t)fileSize);
+	g_linezTextBuffer[fileSize] = '\0';
+#else
+	File_ReadBlock(stream, &magic, sizeof(magic));
+	fseek(stream, 0, SEEK_END);
+	fileSize = ftell(stream);
+	fseek(stream, 0, SEEK_SET);
+	g_linezTextBuffer = (char*)Mem_Alloc(fileSize);
+	File_ReadBlock(stream, g_linezTextBuffer, fileSize);
+#endif
+	File_CloseStream(stream);
 
-	if (!File_ReadCount(stream, g_linezTextBuffer, (size_t)fileSize)) {
-		File_Close(stream);
-		return 0;
-	}
-
-	File_Close(stream);
-
-	if (fileSize >= 4 && Aeron_ReadU32Le(header) == LINEZ_ENCRYPTED_MAGIC) {
+	if (magic == LINEZ_ENCRYPTED_MAGIC) {
 		fileSize -= 4;
 		for (i = 0; i < fileSize; ++i) {
 			g_linezTextBuffer[i] = (char)(g_linezTextBuffer[i + 4] ^ 0xdd);
 		}
-	}
-
-	g_linezTextBuffer[fileSize] = '\0';
-	g_linezDictCount = Linez_CountLines(g_linezTextBuffer, fileSize);
-	if (g_linezDictCount <= 0) {
-		return 0;
-	}
-
-	g_linezDict = (char**)Mem_Alloc(sizeof(char*) * (size_t)g_linezDictCount);
-	if (g_linezDict == NULL) {
-		return 0;
+#ifdef XWA_MODERN
+		g_linezTextBuffer[fileSize] = '\0';
+#endif
 	}
 
 	cursor = g_linezTextBuffer;
-	end = g_linezTextBuffer + fileSize;
-
 	do {
-		char* lineEnd = cursor;
-		char* tab;
+		while (cursor < g_linezTextBuffer + fileSize && *cursor != '\r' && *cursor != '\n') {
+			++cursor;
+		}
+		while (cursor < g_linezTextBuffer + fileSize && (*cursor == '\r' || *cursor == '\n')) {
+			++cursor;
+		}
+		++g_linezDictCount;
+	} while (cursor < g_linezTextBuffer + fileSize - 1);
 
-		while (lineEnd < end && !Linez_IsLineBreak(*lineEnd)) {
+	g_linezDict = (char**)Mem_Alloc(sizeof(char*) * g_linezDictCount);
+#ifdef XWA_MODERN
+	if (g_linezDict == NULL) {
+		g_linezDictCount = 0;
+		return 0;
+	}
+#endif
+
+	entryIndex = 0;
+	cursor = g_linezTextBuffer;
+	do {
+		lineEnd = cursor;
+		while (lineEnd < g_linezTextBuffer + fileSize && *lineEnd != '\r' && *lineEnd != '\n') {
 			++lineEnd;
 		}
-
-		if (lineEnd < end) {
-			do {
-				*lineEnd++ = '\0';
-			} while (lineEnd < end && Linez_IsLineBreak(*lineEnd));
+		while (lineEnd < g_linezTextBuffer + fileSize && (*lineEnd == '\r' || *lineEnd == '\n')) {
+			*lineEnd = '\0';
+			++lineEnd;
 		}
 
 		tab = strchr(cursor, '\t');
 		if (tab != NULL) {
 			*tab = '\0';
 		}
-
-#ifdef XWA_MODERN
-		Linez_UppercaseInPlace(cursor);
-#else
-		strupr(cursor);
-#endif
+		Xwa_CrtStrupr(cursor);
 		g_linezDict[entryIndex++] = cursor;
 		cursor = lineEnd;
-	} while (cursor < end - 1 && entryIndex < g_linezDictCount);
+	} while (cursor < g_linezTextBuffer + fileSize - 1);
 
-	g_linezDictCount = entryIndex;
-	qsort(g_linezDict, (size_t)g_linezDictCount, sizeof(char*), Linez_CompareCachedEntries);
-
+	qsort(g_linezDict, g_linezDictCount, sizeof(char*), Linez_CompareCachedEntries);
 	return 1;
 }
 
@@ -211,11 +185,7 @@ char* Linez_ResolveString(char* key) {
 		*closingBang = '\0';
 	}
 
-#ifdef XWA_MODERN
-	Linez_UppercaseInPlace(lookup);
-#else
-	strupr(lookup);
-#endif
+	Xwa_CrtStrupr(lookup);
 
 	found = (char**)bsearch(&lookupPtr, g_linezDict, (size_t)g_linezDictCount, sizeof(char*),
 							Linez_CompareCachedEntries);

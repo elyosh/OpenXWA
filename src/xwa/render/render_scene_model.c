@@ -1,17 +1,20 @@
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer_internal.h"
 #include "xwa/util/string.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/craft_weapons.h"
+#include "xwa_runtime/models/opt_native.h"
 #include "xwa_runtime/models/opt_synth.h"
+#include "xwa_runtime/net/flight_frame.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 #endif
 
 // GLOBAL: XWA 0x5A9A08
 const float g_meshClipNearThreshold = 1.1f;
 // GLOBAL: XWA 0x5A9A0C
-const float g_meshClipScreenMin = 0.0f;
+const float g_meshClipScreenMin = 2.0f;
 
 // GLOBAL: XWA 0x5A947C
 const float g_sw3dLightZero = 0.0f;
@@ -25,26 +28,6 @@ const float g_sw3dLightRoughDistanceScale = 0.29409999f;
 const float g_sw3dLightRoughSpecularMinorScale = 0.1936f;
 // GLOBAL: XWA 0x5A9490
 const float g_sw3dLightRoughSpecularMajorScale = -0.4632f;
-
-static inline void RenderScene_AppendVisibleFace(SceneFace** outFace, SceneMesh* mesh, int faceIndex) {
-	SceneFace* face;
-	int phongSlotIndex;
-
-	face = *outFace;
-	face->faceId = g_faceIdCounter;
-	face->faceIndex = faceIndex;
-	face->pMesh = mesh;
-	phongSlotIndex = g_phongSlotIndex;
-	face->pPhongData = g_scenePhongData + sizeof(SoftwareLightSample) * g_phongSlotStride * phongSlotIndex;
-	if (g_phongSlotIndex < 199) {
-		++g_phongSlotIndex;
-	}
-	face->packed = faceIndex + (g_curLayerId << 16);
-	face->pScanEdge = NULL;
-
-	*outFace = face + 1;
-	++g_visFaceCount;
-}
 
 // FUNCTION: XWA 0x47DE30
 int RenderScene_CullMeshFacesFromView(SceneMesh* mesh) {
@@ -85,7 +68,18 @@ int RenderScene_CullMeshFacesFromView(SceneMesh* mesh) {
 			viewVec[2] = g_meshEyePos.z - modelVerts[vertexIdx + 2];
 
 			if (Math3D_Dot3(viewVec, &faceNormal[faceIndex].x) >= g_sw3dZeroFloat) {
-				RenderScene_AppendVisibleFace(&outFace, mesh, faceIndex);
+				outFace->faceId = g_faceIdCounter;
+				outFace->faceIndex = faceIndex;
+				outFace->pMesh = mesh;
+				outFace->pPhongData =
+					g_scenePhongData + sizeof(SoftwareLightSample) * (g_phongSlotIndex * g_phongSlotStride);
+				if (g_phongSlotIndex < 199) {
+					++g_phongSlotIndex;
+				}
+				outFace->packed = faceIndex + (g_curLayerId << 16);
+				outFace->pScanEdge = NULL;
+				++outFace;
+				++g_visFaceCount;
 			}
 
 			++g_faceIdCounter;
@@ -119,18 +113,28 @@ int RenderScene_CullMeshFaces(SceneMesh* mesh) {
 		g_meshEyePos.z += mesh->pos.z;
 	}
 
+	faceNormal = mesh->pFaceNormals;
 	outFace = &g_visFaceList[g_visFaceCount];
 	faceIndex = 0;
 	if (mesh->faceCount > 0) {
-		faceNormal = mesh->pFaceNormals;
 		do {
-			if (Math3D_Dot3(g_fixedCullDir, &faceNormal->x) >= 0.0f) {
-				RenderScene_AppendVisibleFace(&outFace, mesh, faceIndex);
+			if (Math3D_Dot3(g_fixedCullDir, &faceNormal[faceIndex].x) >= g_sw3dZeroFloat) {
+				outFace->faceId = g_faceIdCounter;
+				outFace->faceIndex = faceIndex;
+				outFace->pMesh = mesh;
+				outFace->pPhongData =
+					g_scenePhongData + sizeof(SoftwareLightSample) * (g_phongSlotIndex * g_phongSlotStride);
+				if (g_phongSlotIndex < 199) {
+					++g_phongSlotIndex;
+				}
+				outFace->packed = faceIndex + (g_curLayerId << 16);
+				outFace->pScanEdge = NULL;
+				++outFace;
+				++g_visFaceCount;
 			}
 
-			++faceNormal;
-			++faceIndex;
 			++g_faceIdCounter;
+			++faceIndex;
 		} while (faceIndex < mesh->faceCount);
 	}
 
@@ -165,7 +169,7 @@ int RenderScene_AppendMeshFacesNoCull(SceneMesh* mesh) {
 		outFace->faceIndex = faceIndex;
 		outFace->pMesh = mesh;
 		outFace->pPhongData =
-			g_scenePhongData + sizeof(SoftwareLightSample) * g_phongSlotStride * g_phongSlotIndex;
+			g_scenePhongData + sizeof(SoftwareLightSample) * (g_phongSlotIndex * g_phongSlotStride);
 		if (g_phongSlotIndex < 199) {
 			++g_phongSlotIndex;
 		}
@@ -235,6 +239,11 @@ GlowMarkRequest* GlowMark_QueueRequest(uint16_t objectIndex, int16_t effectParam
 	GlowMarkRequest* request;
 	GlowMarkRequest* oldHead;
 
+#ifdef XWA_MODERN
+	if (XwaFlightFrame_InPredictedStep()) {
+		return NULL;
+	}
+#endif
 	if (!g_hitEffectsEnabled || effectParam == OBJ_DSLaserInternal ||
 		g_objectTable[objectIndex].objectType == OBJ_DSFocusLens) {
 		return NULL;
@@ -252,17 +261,20 @@ GlowMarkRequest* GlowMark_QueueRequest(uint16_t objectIndex, int16_t effectParam
 
 	if (request != NULL) {
 		if (g_glowMarkWorldSegmentMode != 0) {
+			GlowMarkSegmentGeometry* segment;
+
 			request->worldSegmentMode = 1;
-			request->geom.segment.startWorldX = g_glowMarkSegmentStartWorld[0];
-			request->geom.segment.startWorldY = g_glowMarkSegmentStartWorld[1];
-			request->geom.segment.startWorldZ = g_glowMarkSegmentStartWorld[2];
-			request->geom.segment.endWorldX = g_glowMarkSegmentEndWorld[0];
-			request->geom.segment.endWorldY = g_glowMarkSegmentEndWorld[1];
-			request->geom.segment.endWorldZ = g_glowMarkSegmentEndWorld[2];
+			segment = (GlowMarkSegmentGeometry*)&request->plane;
+			segment->startWorldX = g_glowMarkSegmentStartWorld[0];
+			segment->startWorldY = g_glowMarkSegmentStartWorld[1];
+			segment->startWorldZ = g_glowMarkSegmentStartWorld[2];
+			segment->endWorldX = g_glowMarkSegmentEndWorld[0];
+			segment->endWorldY = g_glowMarkSegmentEndWorld[1];
+			segment->endWorldZ = g_glowMarkSegmentEndWorld[2];
 		} else {
 			request->worldSegmentMode = 0;
 			request->deriveUvAxesFromReference = 1;
-			memcpy(&request->geom.plane, &g_glowMarkPlaneScratch, sizeof(g_glowMarkPlaneScratch));
+			memcpy(&request->plane, &g_glowMarkPlaneScratch, sizeof(g_glowMarkPlaneScratch));
 		}
 
 		request->objectIndex = objectIndex;
@@ -334,6 +346,7 @@ void GlowMark_ProcessPendingRequests(uint16_t objectIndex) {
 		}
 
 		if (g_glowMarkWorldSegmentMode != 0) {
+			GlowMarkSegmentGeometry* segment;
 			float maxBoundsExtent;
 			int localStartX;
 			int localStartY;
@@ -352,12 +365,13 @@ void GlowMark_ProcessPendingRequests(uint16_t objectIndex) {
 				g_glowMarkInvScaleV = 1.0f / request->scaleV;
 			}
 
-			request->geom.segment.startWorldX -= obj->world_x;
-			request->geom.segment.startWorldY -= obj->world_y;
-			request->geom.segment.startWorldZ -= obj->world_z;
-			request->geom.segment.endWorldX -= obj->world_x;
-			request->geom.segment.endWorldY -= obj->world_y;
-			request->geom.segment.endWorldZ -= obj->world_z;
+			segment = (GlowMarkSegmentGeometry*)&request->plane;
+			segment->startWorldX -= obj->world_x;
+			segment->startWorldY -= obj->world_y;
+			segment->startWorldZ -= obj->world_z;
+			segment->endWorldX -= obj->world_x;
+			segment->endWorldY -= obj->world_y;
+			segment->endWorldZ -= obj->world_z;
 
 			if (obj->mobj != NULL) {
 				MobileObject* mobj;
@@ -367,46 +381,33 @@ void GlowMark_ProcessPendingRequests(uint16_t objectIndex) {
 					FVIEW_calcrotatemove(obj->pitch, obj->yaw, obj);
 					FVIEW_calcrotateorient(obj->roll, obj->angleD, obj);
 				}
-				localStartX =
-					Xwa_Dot3Q15Inline(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ,
-									  request->geom.segment.startWorldX, request->geom.segment.startWorldY,
-									  request->geom.segment.startWorldZ);
-				localStartY = -Xwa_Dot3Q15Inline(
-					mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, request->geom.segment.startWorldX,
-					request->geom.segment.startWorldY, request->geom.segment.startWorldZ);
-				localStartZ = Xwa_Dot3Q15Inline(
-					mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, request->geom.segment.startWorldX,
-					request->geom.segment.startWorldY, request->geom.segment.startWorldZ);
-				localEndX = Xwa_Dot3Q15Inline(
-					mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ, request->geom.segment.endWorldX,
-					request->geom.segment.endWorldY, request->geom.segment.endWorldZ);
-				localEndY = -Xwa_Dot3Q15Inline(
-					mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, request->geom.segment.endWorldX,
-					request->geom.segment.endWorldY, request->geom.segment.endWorldZ);
-				localEndZ = Xwa_Dot3Q15Inline(
-					mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, request->geom.segment.endWorldX,
-					request->geom.segment.endWorldY, request->geom.segment.endWorldZ);
+				localStartX = Math_Dot3Q15(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ,
+										   segment->startWorldX, segment->startWorldY, segment->startWorldZ);
+				localStartY = -Math_Dot3Q15(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ,
+											segment->startWorldX, segment->startWorldY, segment->startWorldZ);
+				localStartZ = Math_Dot3Q15(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ,
+										   segment->startWorldX, segment->startWorldY, segment->startWorldZ);
+				localEndX = Math_Dot3Q15(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ,
+										 segment->endWorldX, segment->endWorldY, segment->endWorldZ);
+				localEndY = -Math_Dot3Q15(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ,
+										  segment->endWorldX, segment->endWorldY, segment->endWorldZ);
+				localEndZ = Math_Dot3Q15(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ,
+										 segment->endWorldX, segment->endWorldY, segment->endWorldZ);
 			} else {
 				FVIEW_calcrotatemove(obj->pitch, obj->yaw, NULL);
 				FVIEW_calcrotateorient(obj->roll, obj->angleD, NULL);
-				localStartX = Xwa_Dot3Q15Inline(
-					g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15, request->geom.segment.startWorldX,
-					request->geom.segment.startWorldY, request->geom.segment.startWorldZ);
-				localStartY = -Xwa_Dot3Q15Inline(
-					g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15, request->geom.segment.startWorldX,
-					request->geom.segment.startWorldY, request->geom.segment.startWorldZ);
-				localStartZ = Xwa_Dot3Q15Inline(
-					g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15, request->geom.segment.startWorldX,
-					request->geom.segment.startWorldY, request->geom.segment.startWorldZ);
-				localEndX = Xwa_Dot3Q15Inline(
-					g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15, request->geom.segment.endWorldX,
-					request->geom.segment.endWorldY, request->geom.segment.endWorldZ);
-				localEndY = -Xwa_Dot3Q15Inline(
-					g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15, request->geom.segment.endWorldX,
-					request->geom.segment.endWorldY, request->geom.segment.endWorldZ);
-				localEndZ = Xwa_Dot3Q15Inline(
-					g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15, request->geom.segment.endWorldX,
-					request->geom.segment.endWorldY, request->geom.segment.endWorldZ);
+				localStartX = Math_Dot3Q15(g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15,
+										   segment->startWorldX, segment->startWorldY, segment->startWorldZ);
+				localStartY = -Math_Dot3Q15(g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15,
+											segment->startWorldX, segment->startWorldY, segment->startWorldZ);
+				localStartZ = Math_Dot3Q15(g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15,
+										   segment->startWorldX, segment->startWorldY, segment->startWorldZ);
+				localEndX = Math_Dot3Q15(g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15,
+										 segment->endWorldX, segment->endWorldY, segment->endWorldZ);
+				localEndY = -Math_Dot3Q15(g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15,
+										  segment->endWorldX, segment->endWorldY, segment->endWorldZ);
+				localEndZ = Math_Dot3Q15(g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15, segment->endWorldX,
+										 segment->endWorldY, segment->endWorldZ);
 			}
 
 			patch->center.x = (float)(localStartX >> 1);
@@ -447,16 +448,16 @@ void GlowMark_ProcessPendingRequests(uint16_t objectIndex) {
 				float uAxisY;
 				float uAxisZ;
 
-				patch->normal.x = request->geom.plane.normal.x;
-				patch->normal.y = request->geom.plane.normal.y;
-				patch->normal.z = request->geom.plane.normal.z;
-				dx = g_glowMarkPlaneScratch.center.x - request->geom.plane.uAxis.x;
-				dy = g_glowMarkPlaneScratch.center.y - request->geom.plane.uAxis.y;
-				dz = g_glowMarkPlaneScratch.center.z - request->geom.plane.uAxis.z;
-				patch->center.x = request->geom.plane.center.x;
-				patch->center.y = request->geom.plane.center.y;
+				patch->normal.x = request->plane.normal.x;
+				patch->normal.y = request->plane.normal.y;
+				patch->normal.z = request->plane.normal.z;
+				dx = g_glowMarkPlaneScratch.center.x - request->plane.uAxis.x;
+				dy = g_glowMarkPlaneScratch.center.y - request->plane.uAxis.y;
+				dz = g_glowMarkPlaneScratch.center.z - request->plane.uAxis.z;
+				patch->center.x = request->plane.center.x;
+				patch->center.y = request->plane.center.y;
 				invLen = 1.0f / (float)sqrt(dx * dx + dy * dy + dz * dz);
-				patch->center.z = request->geom.plane.center.z;
+				patch->center.z = request->plane.center.z;
 				patch->planeD = -(patch->normal.x * patch->center.x + patch->normal.y * patch->center.y +
 								  patch->normal.z * patch->center.z);
 				uAxisX = dx * invLen;
@@ -469,20 +470,20 @@ void GlowMark_ProcessPendingRequests(uint16_t objectIndex) {
 				patch->vAxis.y = uAxisZ * patch->normal.x - uAxisX * patch->normal.z;
 				patch->vAxis.z = uAxisX * patch->normal.y - uAxisY * patch->normal.x;
 			} else {
-				patch->normal.x = request->geom.plane.normal.x;
-				patch->normal.y = request->geom.plane.normal.y;
-				patch->normal.z = request->geom.plane.normal.z;
-				patch->center.x = request->geom.plane.center.x;
-				patch->center.y = request->geom.plane.center.y;
-				patch->center.z = request->geom.plane.center.z;
+				patch->normal.x = request->plane.normal.x;
+				patch->normal.y = request->plane.normal.y;
+				patch->normal.z = request->plane.normal.z;
+				patch->center.x = request->plane.center.x;
+				patch->center.y = request->plane.center.y;
+				patch->center.z = request->plane.center.z;
 				patch->planeD = -(patch->normal.x * patch->center.x + patch->normal.y * patch->center.y +
 								  patch->normal.z * patch->center.z);
-				patch->uAxis.x = request->geom.plane.uAxis.x;
-				patch->uAxis.y = request->geom.plane.uAxis.y;
-				patch->uAxis.z = request->geom.plane.uAxis.z;
-				patch->vAxis.x = request->geom.plane.vAxis.x;
-				patch->vAxis.y = request->geom.plane.vAxis.y;
-				patch->vAxis.z = request->geom.plane.vAxis.z;
+				patch->uAxis.x = request->plane.uAxis.x;
+				patch->uAxis.y = request->plane.uAxis.y;
+				patch->uAxis.z = request->plane.uAxis.z;
+				patch->vAxis.x = request->plane.vAxis.x;
+				patch->vAxis.y = request->plane.vAxis.y;
+				patch->vAxis.z = request->plane.vAxis.z;
 			}
 		}
 
@@ -498,7 +499,7 @@ void GlowMark_ProcessPendingRequests(uint16_t objectIndex) {
 		patchMinZ = patch->center.z - patchRadius;
 		patchMaxZ = patchRadius + patch->center.z;
 
-		modelHandle = g_loadedModels.byObjectType[(uint16_t)obj->objectType];
+		modelHandle = g_loadedModels[(uint16_t)obj->objectType];
 		if (modelHandle == 0) {
 			return;
 		}
@@ -567,8 +568,8 @@ void GlowMark_ProcessPendingRequests(uint16_t objectIndex) {
 #else
 												GlowMark_CollectModelFaces(glowMarkTail, model, node);
 #endif
-												DebugPrintf((const char*)(uintptr_t)(uint16_t)obj->objectType,
-															g_glowMarkMeshOrdinal - 1);
+												ModelMesh_ReleaseObjectTypeMeshDescriptor(
+													obj->objectType, g_glowMarkMeshOrdinal - 1);
 											}
 										}
 									}
@@ -639,9 +640,6 @@ void RenderScene_DrawMesh(SceneMesh* mesh) {
 			if (queuedMesh->alphaFlag) {
 				int vertexCount;
 
-#ifdef XWA_MODERN
-				RenderScene_EnsureMeshBatches();
-#endif
 				vertexCount = g_meshDeferredBatch->vertexCount;
 				if (vertexCount != 0) {
 					int visFaceCount;
@@ -830,38 +828,6 @@ MeshClipFlags RenderScene_ComputeMeshDescriptorClipFlags(SceneMesh* mesh) {
 		return MESH_CLIP_FULLY_INSIDE;
 	}
 	return (MeshClipFlags)g_meshClipCornerOutcodes[0];
-}
-
-void RenderScene_SetMeshGapInt(SceneMesh* mesh, int offset, intptr_t value) {
-	mesh->nodeFlags[offset / (int)sizeof(mesh->nodeFlags[0])] = (int)value;
-}
-
-void RenderScene_ApplyRotationScale(SceneMesh* mesh, Vec3f* pivot, Vec3f* axis, float angle) {
-	Matrix3x3 rotMatrix;
-	float axisAngle[4];
-
-	mesh->pos.x -= pivot->x;
-	mesh->pos.y -= pivot->y;
-	mesh->pos.z -= pivot->z;
-	mesh->viewPos.x += Math3D_RotateVec3X(pivot, (Matrix3x3*)mesh->viewOrient);
-	mesh->viewPos.y += Math3D_RotateVec3Y(pivot, (Matrix3x3*)mesh->viewOrient);
-	mesh->viewPos.z += Math3D_RotateVec3Z(pivot, (Matrix3x3*)mesh->viewOrient);
-
-	axisAngle[0] = axis->x * 0.000030517578f;
-	axisAngle[1] = axis->y * 0.000030517578f;
-	axisAngle[2] = axis->z * 0.000030517578f;
-	axisAngle[3] = angle;
-	Math3D_BuildAxisAngleMatrix(&rotMatrix, axisAngle);
-	Math3D_MulMatrix3x3((Matrix3x3*)mesh->orient, &rotMatrix);
-	Math3D_RotateVec3(&mesh->pos, &rotMatrix);
-	Math3D_MulMatrix3x3T((Matrix3x3*)mesh->viewOrient, &rotMatrix);
-
-	mesh->pos.x += pivot->x;
-	mesh->pos.y += pivot->y;
-	mesh->pos.z += pivot->z;
-	mesh->viewPos.x -= Math3D_RotateVec3X(pivot, (Matrix3x3*)mesh->viewOrient);
-	mesh->viewPos.y -= Math3D_RotateVec3Y(pivot, (Matrix3x3*)mesh->viewOrient);
-	mesh->viewPos.z -= Math3D_RotateVec3Z(pivot, (Matrix3x3*)mesh->viewOrient);
 }
 
 // FUNCTION: XWA 0x482000
@@ -1216,7 +1182,7 @@ void RenderScene_DrawModelNode(OptimizedPolyObject* model, OptNode* node, SceneM
 					g_curTextureDesc = mesh->pMaterial;
 					mesh->pTexels = (uint8_t*)mesh->pMaterial + sizeof(OptTextureData);
 #ifdef XWA_MODERN
-					g_curTexturePalette = OptModel_ResolveTexturePalette(
+					g_curTexturePalette = XwaOptNative_GetTexturePalette(
 						g_modelTextureOverrideSlots[(uint16_t)g_curTextureId].textureNode);
 					mesh->pPalette = g_curTexturePalette;
 #else
@@ -1230,7 +1196,7 @@ void RenderScene_DrawModelNode(OptimizedPolyObject* model, OptNode* node, SceneM
 					g_curTextureDesc = mesh->pMaterial;
 					mesh->pTexels = (uint8_t*)mesh->pMaterial + sizeof(OptTextureData);
 #ifdef XWA_MODERN
-					g_curTexturePalette = OptModel_ResolveTexturePalette(curNode);
+					g_curTexturePalette = XwaOptNative_GetTexturePalette(curNode);
 					mesh->pPalette = g_curTexturePalette;
 #else
 					mesh->pPalette = (void*)(uintptr_t)((OptTextureData*)g_curTextureDesc)->paletteAddress;
@@ -1301,7 +1267,7 @@ void RenderScene_DrawModelNode(OptimizedPolyObject* model, OptNode* node, SceneM
 				g_curTextureDesc = (OptTextureData*)curNode->param2;
 				mesh->pTexels = (uint8_t*)mesh->pMaterial + sizeof(OptTextureData);
 #ifdef XWA_MODERN
-				g_curTexturePalette = OptModel_ResolveTexturePalette(curNode);
+				g_curTexturePalette = XwaOptNative_GetTexturePalette(curNode);
 				mesh->pPalette = g_curTexturePalette;
 #else
 				mesh->pPalette = (void*)(uintptr_t)((OptTextureData*)g_curTextureDesc)->paletteAddress;
@@ -1744,33 +1710,6 @@ void RenderScene_DrawModelNodeHardware(OptimizedPolyObject* model, OptNode* node
 	}
 }
 
-static __inline float RenderScene_RoughDistance3(float x, float y, float z, float zero, float minorScale) {
-	float absX;
-	float absY;
-	float absZ;
-
-	absX = x;
-	absY = y;
-	absZ = z;
-	if (absX < zero) {
-		absX = -absX;
-	}
-	if (absY < zero) {
-		absY = -absY;
-	}
-	if (absZ < zero) {
-		absZ = -absZ;
-	}
-
-	if (absX >= absY && absX >= absZ) {
-		return (absZ + absY) * minorScale + absX;
-	}
-	if (absY >= absX && absY >= absZ) {
-		return (absZ + absX) * minorScale + absY;
-	}
-	return (absY + absX) * minorScale + absZ;
-}
-
 // FUNCTION: XWA 0x442480
 void RenderScene_ComputeVertexLighting(SceneMesh* mesh, ProjVertex* outVert, Vec3f* normal, Vec3f* pos,
 									   Vec3f* eyePos) {
@@ -1829,6 +1768,9 @@ void RenderScene_ComputeVertexLighting(SceneMesh* mesh, ProjVertex* outVert, Vec
 
 	for (lightIdx = 0; lightIdx < g_objectPointLightCount; ++lightIdx) {
 		Vec3f delta;
+		float absX;
+		float absY;
+		float absZ;
 		float distance;
 		float invDistance;
 		float dot;
@@ -1840,8 +1782,25 @@ void RenderScene_ComputeVertexLighting(SceneMesh* mesh, ProjVertex* outVert, Vec
 		dot = delta.y * normal->y + delta.x * normal->x;
 		dot += delta.z * normal->z;
 
-		distance = RenderScene_RoughDistance3(delta.x, delta.y, delta.z, g_renderZeroFloat,
-											  g_renderRoughDistanceScale);
+		absX = delta.x;
+		absY = delta.y;
+		absZ = delta.z;
+		if (absX < g_renderZeroFloat) {
+			absX = -absX;
+		}
+		if (absY < g_renderZeroFloat) {
+			absY = -absY;
+		}
+		if (absZ < g_renderZeroFloat) {
+			absZ = -absZ;
+		}
+		if (absX >= absY && absX >= absZ) {
+			distance = (absZ + absY) * g_renderRoughDistanceScale + absX;
+		} else if (absY >= absX && absY >= absZ) {
+			distance = (absZ + absX) * g_renderRoughDistanceScale + absY;
+		} else {
+			distance = (absY + absX) * g_renderRoughDistanceScale + absZ;
+		}
 		invDistance = g_renderUnitFloat / distance;
 		if (invDistance * dot >= g_renderPointLightFacingThreshold) {
 			scale = invDistance * g_renderHalfFloat;
@@ -1966,9 +1925,9 @@ int RenderScene_ProjectDistantMeshVertices(SceneMesh* mesh) {
 				outVert->sy += (float)(g_projOffsetY + (g_flightVpHeight >> 1));
 				RenderScene_ComputeVertexLighting(mesh, outVert, &mesh->pVertNormals[normalIdx],
 												  &mesh->pModelVerts[vertexIdx], &g_meshEyePos);
+				outVert->tu = mesh->pUVs[uvIdx].u;
+				outVert->tv = mesh->pUVs[uvIdx].v;
 				++outVert;
-				outVert[-1].tu = mesh->pUVs[uvIdx].u;
-				outVert[-1].tv = mesh->pUVs[uvIdx].v;
 			} else {
 				remappedVert = &g_projVertList[mesh->vertBaseIndex + remappedIdx];
 				w = remappedVert->w;
@@ -2157,12 +2116,6 @@ void RenderScene_TransformProjectVertices(SceneMesh* mesh) {
 	g_projVertCount += mesh->projVertCursor;
 }
 
-static inline void RenderScene_CopyTextureGradient(float* outGradient, const Vec3f* gradient) {
-	outGradient[0] = gradient->x;
-	outGradient[1] = gradient->y;
-	outGradient[2] = gradient->z;
-}
-
 // FUNCTION: XWA 0x439A00
 SceneFace* RenderScene_TransformFaceTextureGradients(SceneFace* face,
 													 const FaceTextureGradients* faceTexGradients,
@@ -2171,7 +2124,7 @@ SceneFace* RenderScene_TransformFaceTextureGradients(SceneFace* face,
 	double y;
 	double z;
 
-	RenderScene_CopyTextureGradient(&face->gradients[0], &faceTexGradients->gradient0);
+	*(Vec3f*)&face->gradients[0] = faceTexGradients->gradient0;
 
 	x = face->gradients[0];
 	z = face->gradients[2];
@@ -2181,7 +2134,7 @@ SceneFace* RenderScene_TransformFaceTextureGradients(SceneFace* face,
 	face->gradients[1] = viewPosAndOrient[7] * y + viewPosAndOrient[10] * z + viewPosAndOrient[4] * x;
 	face->gradients[2] = viewPosAndOrient[11] * z + viewPosAndOrient[8] * y + viewPosAndOrient[5] * x;
 
-	RenderScene_CopyTextureGradient(&face->gradients[3], &faceTexGradients->gradient1);
+	*(Vec3f*)&face->gradients[3] = faceTexGradients->gradient1;
 
 	x = face->gradients[3];
 	z = face->gradients[5];
@@ -2470,13 +2423,33 @@ static void sw3d_ComputeVertexLightIntensity(SceneMesh* mesh, ProjVertex* outVer
 		dotXY = deltaX * normal->x + deltaY * normal->y;
 		dot = dotXY + deltaZ * normal->z;
 		if (dot >= g_sw3dLightZero) {
+			float absX;
+			float absY;
+			float absZ;
 			float distance;
 			float distanceSquared;
 			float scale;
 			float specular;
 
-			distance = RenderScene_RoughDistance3(deltaX, deltaY, deltaZ, g_sw3dLightZero,
-												  g_sw3dLightRoughDistanceScale);
+			absX = deltaX;
+			absY = deltaY;
+			absZ = deltaZ;
+			if (absX < g_sw3dLightZero) {
+				absX = -absX;
+			}
+			if (absY < g_sw3dLightZero) {
+				absY = -absY;
+			}
+			if (absZ < g_sw3dLightZero) {
+				absZ = -absZ;
+			}
+			if (absX >= absY && absX >= absZ) {
+				distance = (absZ + absY) * g_sw3dLightRoughDistanceScale + absX;
+			} else if (absY >= absX && absY >= absZ) {
+				distance = (absZ + absX) * g_sw3dLightRoughDistanceScale + absY;
+			} else {
+				distance = (absY + absX) * g_sw3dLightRoughDistanceScale + absZ;
+			}
 			distanceSquared = distance * distance;
 			scale = dot / distanceSquared;
 			if (g_specularEnabled) {

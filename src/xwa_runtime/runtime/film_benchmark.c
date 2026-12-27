@@ -13,12 +13,13 @@
 #include "xwa/frontend/flight_loading.h"
 #include "xwa/frontend/frontend_flight.h"
 #include "xwa/frontend/frontend_mission_session.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/mission_setup.h"
+#include "xwa/net/frontend_net.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/time.h"
 #include "xwa_runtime/runtime/flight_task.h"
+#include "xwa_runtime/runtime/world_state.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 
@@ -128,7 +129,7 @@ static int s_recordFailed;
 
 /* --state-hash-out: the hashes of one film step. The game time at the end of
    the step, then the XXH64 of each part of the serialized world state (see
-   FlightWorldStateSections), and of all of it. */
+   XwaWorldStateSections), and of all of it. */
 typedef struct FilmStateHashRecord {
 	int32_t gameTime;
 	uint64_t objects;
@@ -224,7 +225,7 @@ int XwaFilmBenchmark_StartScreen(int frameCounter) {
 	}
 	strcpy(g_mpRoster[0].name, g_pilotData.name);
 	g_mpRoster[0].playerId = 1;
-	g_mpRoster[0].rating = g_pilotData.pilotRating;
+	g_mpRoster[0].pilotRating = g_pilotData.pilotRating;
 	g_frontendMissionSessionMode = FRONTEND_MISSION_SESSION_SINGLEPLAYER;
 	g_pilotData.campaignMode = 0;
 	g_unusedFrontendMissionLaunchPrepared = 1;
@@ -241,7 +242,7 @@ void XwaFilmBenchmark_NoteFlight(int flightFrameRan, uint64_t flightUs) {
 void XwaFilmBenchmark_NoteCapture(uint64_t captureUs) { s_pendingCaptureUs = FilmBenchmark_Clamp(captureUs); }
 
 void XwaFilmBenchmark_NoteSimStep(void) {
-	FlightWorldStateSections sections;
+	XwaWorldStateSections sections;
 	FilmStateHashRecord* record;
 	size_t size;
 
@@ -260,7 +261,7 @@ void XwaFilmBenchmark_NoteSimStep(void) {
 		s_stateHashes = records;
 		s_stateHashCapacity = capacity;
 	}
-	size = Flight_SerializeWorldState(s_stateBuffer, s_stateBufferSize, &sections);
+	size = XwaWorldState_Serialize(s_stateBuffer, s_stateBufferSize, &sections);
 	if (size > s_stateBufferSize) {
 		/* The state grew: serialize it again in a buffer of its size. */
 		uint8_t* buffer = realloc(s_stateBuffer, size);
@@ -271,7 +272,7 @@ void XwaFilmBenchmark_NoteSimStep(void) {
 		}
 		s_stateBuffer = buffer;
 		s_stateBufferSize = size;
-		size = Flight_SerializeWorldState(s_stateBuffer, s_stateBufferSize, &sections);
+		size = XwaWorldState_Serialize(s_stateBuffer, s_stateBufferSize, &sections);
 	}
 	record = &s_stateHashes[s_stateHashCount++];
 	record->gameTime = g_gameTime;

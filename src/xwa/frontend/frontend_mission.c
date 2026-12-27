@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_mission.h"
 
 #include "aeron/aeron.h"
@@ -12,14 +14,16 @@
 #include "xwa/frontend/briefing_script.h"
 #include "xwa/frontend/frontend_draw.h"
 #include "xwa/frontend/frontend_mission_session.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/mission_briefing.h"
 #include "xwa/frontend/mission_setup.h"
-#include "xwa/frontend/net_transport.h"
 #include "xwa/frontend/skirmish.h"
+#include "xwa/net/frontend_net.h"
+#include "xwa/net/net.h"
 #include "xwa/util/memory.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/frontend/briefing_text_times.h"
 #include "xwa_runtime/models/craft_names.h"
 #include "xwa_runtime/models/mission_backdrops.h"
 #include "xwa_runtime/models/mission_file.h"
@@ -27,6 +31,8 @@
 #include "xwa_runtime/models/model_swaps.h"
 #include "xwa_runtime/models/object_profiles.h"
 #include "xwa_runtime/models/skins.h"
+#include "xwa_runtime/net/coop_missions.h"
+#include "xwa_runtime/runtime/fatal_error.h"
 #endif
 
 #include <stdint.h>
@@ -41,26 +47,8 @@ enum {
 	FRONTEND_MISSION_LOCALIZE_NAME_SIZE = 128,
 	FRONTEND_MISSION_LOCALIZE_TEXT_SIZE = 4096,
 	FRONTEND_MISSION_LOCALIZE_KEY_SIZE = 0x8000,
-	FRONTEND_MISSION_ORDER_STRING_SIZE = 64,
 };
 
-static int FrontendMission_IsSupportedFormat(uint16_t formatVersion) {
-	return formatVersion == FRONTEND_MISSION_FORMAT_V18 || formatVersion == FRONTEND_MISSION_FORMAT_V17;
-}
-
-static __inline unsigned int FrontendMission_ConvertLegacyDelayValue(unsigned int value) {
-	if (value < 4) {
-		return 5 * value;
-	}
-
-	if (value < 0xB4) {
-		return value + 16;
-	}
-
-	return (value >> 1) + 106;
-}
-
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x56BAB0
 int FrontendMission_ConvertLegacyDelayValues(FrontendMission* mission) {
 	unsigned int flightGroupIndex;
@@ -105,14 +93,14 @@ int FrontendMission_ConvertLegacyDelayValues(FrontendMission* mission) {
 						case 0x39:
 						case 0x3A:
 						case 0x3D:
-							order->variable1 = FrontendMission_ConvertLegacyDelayValue(order->variable1);
+							order->variable1 = Mission_ConvertLegacyDelayValue(order->variable1);
 							break;
 						case 0x2A:
-							order->variable2 = FrontendMission_ConvertLegacyDelayValue(order->variable2);
+							order->variable2 = Mission_ConvertLegacyDelayValue(order->variable2);
 							break;
 						case 0x10:
-							order->variable1 = FrontendMission_ConvertLegacyDelayValue(order->variable1);
-							order->variable3 = FrontendMission_ConvertLegacyDelayValue(order->variable3);
+							order->variable1 = Mission_ConvertLegacyDelayValue(order->variable1);
+							order->variable3 = Mission_ConvertLegacyDelayValue(order->variable3);
 							break;
 						default:
 							break;
@@ -121,8 +109,8 @@ int FrontendMission_ConvertLegacyDelayValues(FrontendMission* mission) {
 			}
 
 			for (goalIndex = 0; goalIndex < 8; ++goalIndex) {
-				flightGroup->fgGoals[goalIndex].payload.parameter = FrontendMission_ConvertLegacyDelayValue(
-					flightGroup->fgGoals[goalIndex].payload.parameter);
+				flightGroup->fgGoals[goalIndex].payload.parameter =
+					Mission_ConvertLegacyDelayValue(flightGroup->fgGoals[goalIndex].payload.parameter);
 			}
 
 			++flightGroup;
@@ -134,19 +122,18 @@ int FrontendMission_ConvertLegacyDelayValues(FrontendMission* mission) {
 
 		for (globalGoalIndex = 0; globalGoalIndex < 7; ++globalGoalIndex) {
 			mission->globalGoals[teamIndex][globalGoalIndex].rawDelay =
-				FrontendMission_ConvertLegacyDelayValue(
-					mission->globalGoals[teamIndex][globalGoalIndex].rawDelay);
+				Mission_ConvertLegacyDelayValue(mission->globalGoals[teamIndex][globalGoalIndex].rawDelay);
 		}
 
 		for (goalIndex = 0; goalIndex < 3; ++goalIndex) {
 			mission->teams[teamIndex].eomRawDelay[goalIndex] =
-				FrontendMission_ConvertLegacyDelayValue(mission->teams[teamIndex].eomRawDelay[goalIndex]);
+				Mission_ConvertLegacyDelayValue(mission->teams[teamIndex].eomRawDelay[goalIndex]);
 		}
 	}
 
 	for (messageIndex = 0; messageIndex < 64; ++messageIndex) {
 		mission->messages[messageIndex].rawDelay =
-			FrontendMission_ConvertLegacyDelayValue(mission->messages[messageIndex].rawDelay);
+			Mission_ConvertLegacyDelayValue(mission->messages[messageIndex].rawDelay);
 	}
 
 	return 1;
@@ -228,88 +215,12 @@ int FrontendMission_LoadForBriefing(void) {
 		XwaSkins_LoadMission(missionPath);
 		XwaModelSwaps_LoadMission(missionPath);
 	}
+	if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_MELEE) {
+		XwaBriefingTextTimes_Extend(&g_frontendBriefingContent);
+	}
 #endif
 	BriefingScript_ResetState();
 	return 1;
-}
-
-static void FrontendMission_CopyLocalized(char* dst, size_t dstSize, const char* key) {
-	strncpy(dst, Linez_ResolveString((char*)key), dstSize);
-	dst[dstSize - 1] = '\0';
-}
-
-static void FrontendMission_BuildNumberedKey(char* buffer, const char* format, const char* basename,
-											 int index, const char* originalText) {
-	sprintf(buffer, format, basename, index);
-	strcat(buffer, originalText);
-}
-
-static void FrontendMission_BuildBattleKey(char* buffer, const char* format, int battleIndex,
-										   int missionIndex, int textIndex, const char* originalText) {
-	sprintf(buffer, format, (uint8_t)battleIndex, (uint8_t)missionIndex, textIndex);
-	if (buffer[6] == ' ') {
-		buffer[6] = '0';
-	}
-	strcat(buffer, originalText);
-}
-
-static char* FrontendMission_OrderStringGate(FrontendMission* mission, int flightGroupIndex, int orderIndex) {
-	/* Original frontend code checks a 24-entry stride but localizes the 16-entry order array. */
-	return (char*)mission->textTail.orderStrings +
-		   ((flightGroupIndex * 24 + orderIndex) * FRONTEND_MISSION_ORDER_STRING_SIZE);
-}
-
-static void FrontendMission_LocalizeDelimitedText(char* text, const char* basename, int useNamedKeys,
-												  int battleIndex, int missionIndex, const char* namedFormat,
-												  const char* battleFormat) {
-	char saved[FRONTEND_MISSION_LOCALIZE_TEXT_SIZE];
-	char segment[FRONTEND_MISSION_LOCALIZE_TEXT_SIZE];
-	char key[FRONTEND_MISSION_LOCALIZE_KEY_SIZE];
-	unsigned int cursor;
-	int textIndex;
-
-	strcpy(saved, text);
-	*text = '\0';
-	cursor = 0;
-	textIndex = 1;
-	while (1) {
-		int segmentIndex;
-		char separator;
-
-		while (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE && saved[cursor] == '$') {
-			++cursor;
-		}
-
-		segmentIndex = 0;
-		while (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE) {
-			char ch;
-
-			ch = saved[cursor];
-			if (ch == '\0' || ch == '$') {
-				break;
-			}
-
-			segment[segmentIndex++] = ch;
-			++cursor;
-		}
-
-		segment[segmentIndex] = '\0';
-		if (useNamedKeys) {
-			sprintf(key, namedFormat, basename, textIndex);
-		} else {
-			sprintf(key, battleFormat, (uint8_t)battleIndex, (uint8_t)missionIndex, textIndex);
-		}
-		strcat(key, segment);
-		strcat(text, Linez_ResolveString(key));
-
-		separator = saved[cursor];
-		if (separator == '\0' || cursor >= FRONTEND_MISSION_LOCALIZE_TEXT_SIZE) {
-			break;
-		}
-
-		strcat(text, "$$");
-		++textIndex;
-	}
 }
 
 // FUNCTION: XWA 0x56BEE0
@@ -319,336 +230,396 @@ int FrontendMission_Localize(FrontendMission* mission, FrontendBriefingContent* 
 	char key[FRONTEND_MISSION_LOCALIZE_KEY_SIZE];
 	char saved[FRONTEND_MISSION_LOCALIZE_TEXT_SIZE];
 	char segment[FRONTEND_MISSION_LOCALIZE_TEXT_SIZE];
-	char firstChar;
-	char secondChar;
-	char separator;
+	char* text;
+	char* orderText;
+	char useNamedKeys;
+	char savedChar;
 	int battleIndex;
 	int missionIndex;
-	int useNamedKeys;
-	int i;
+	int textIndex;
+	int length;
 	unsigned int cursor;
+	unsigned int i;
+	unsigned int j;
 
+#ifdef XWA_MODERN
 	if (mission != NULL) {
 		XwaMissionFile_KeepFlightGroupNames(mission->flightGroups, sizeof mission->flightGroups[0],
 											mission->flightGroupCount);
 	}
+#endif
+	useNamedKeys = 0;
 	if (!Linez_IsLoaded()) {
 		return 0;
 	}
 
 	strcpy(basename, missionFileName);
-	for (i = 0; basename[i] != '\0'; ++i) {
+	for (i = 0; i < strlen(basename); ++i) {
 		if (basename[i] == '.') {
 			basename[i] = '\0';
 			break;
 		}
 	}
 
-	firstChar = 0;
-	secondChar = 0;
-	separator = 0;
-	battleIndex = 0;
-	missionIndex = 0;
-	sscanf(missionFileName, "%c%c%d%c%d", &firstChar, &secondChar, &battleIndex, &separator, &missionIndex);
-	useNamedKeys = secondChar != 'b' && secondChar != 'B';
+	sscanf(missionFileName, "%c%c%d%c%d", &key[0], &key[1], &battleIndex, &key[2], &missionIndex);
+	if (key[1] != 'b' && key[1] != 'B') {
+		useNamedKeys = 1;
+	}
 
 	if (mission != NULL) {
-		if (mission->textTail.missionDescriptionText[0] != '\0') {
-			char* destination;
-
-			destination = mission->textTail.missionDescriptionText;
-			strcpy(saved, destination);
-			cursor = 0;
-			while (1) {
-				char ch;
-
-				ch = saved[cursor];
-				if (ch == '#' || ch == '\0') {
-					break;
-				}
-				if (++cursor >= FRONTEND_MISSION_LOCALIZE_TEXT_SIZE) {
+		text = mission->textTail.missionDescriptionText;
+		if (text[0] != '\0') {
+			strcpy(saved, text);
+			for (cursor = 0; cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE; ++cursor) {
+				if (saved[cursor] == '#' || saved[cursor] == '\0') {
+					savedChar = saved[cursor];
+					saved[cursor] = '\0';
+					sprintf(key, "!%s_S00!", basename);
+					strcat(key, saved);
+					saved[cursor] = savedChar;
+					strncpy(text, Linez_ResolveString(key), FRONTEND_MISSION_LOCALIZE_TEXT_SIZE);
+					strcat(text, "#");
 					break;
 				}
 			}
-
-			if (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE) {
-				char separatorChar;
-
-				separatorChar = saved[cursor];
-				saved[cursor] = '\0';
-				sprintf(key, "!%s_S00!", basename);
-				strcat(key, saved);
-				saved[cursor] = separatorChar;
-				strncpy(destination, Linez_ResolveString(key), FRONTEND_MISSION_LOCALIZE_TEXT_SIZE);
-				strcat(destination, "#");
-
-				if (saved[cursor] != '\0') {
-					int textIndex;
-
-					++cursor;
-					textIndex = 1;
-					while (1) {
-						int segmentIndex;
-						char ch;
-
-						while (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE && saved[cursor] == '$') {
-							++cursor;
-						}
-
-						segmentIndex = 0;
-						while (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE) {
-							ch = saved[cursor];
-							if (ch == '\0' || ch == '$') {
-								break;
-							}
-							segment[segmentIndex++] = ch;
-							++cursor;
-						}
-						segment[segmentIndex] = '\0';
-
-						if (useNamedKeys) {
-							sprintf(key, "!S_%s_%d!", basename, textIndex);
-						} else {
-							sprintf(key, "!S0%d0%d0%d!", (uint8_t)battleIndex, (uint8_t)missionIndex,
-									textIndex);
-						}
-						strcat(key, segment);
-						strcat(destination, Linez_ResolveString(key));
-						ch = saved[cursor];
-						if (ch == '\0' || cursor >= FRONTEND_MISSION_LOCALIZE_TEXT_SIZE) {
-							break;
-						}
-						strcat(destination, "$$");
-						++textIndex;
+			if (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE && saved[cursor] != '\0') {
+				++cursor;
+				textIndex = 1;
+				while (1) {
+					while (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE && saved[cursor] == '$') {
+						++cursor;
 					}
+					length = 0;
+					while (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE && saved[cursor] != '\0' &&
+						   saved[cursor] != '$') {
+						segment[length++] = saved[cursor++];
+					}
+					segment[length] = '\0';
+					if (useNamedKeys) {
+						sprintf(key, "!S_%s_%d!", basename, textIndex);
+					} else {
+						sprintf(key, "!S0%d0%d0%d!", (uint8_t)battleIndex, (uint8_t)missionIndex, textIndex);
+					}
+					strcat(key, segment);
+					strcat(text, Linez_ResolveString(key));
+					if (saved[cursor] == '\0' || cursor >= FRONTEND_MISSION_LOCALIZE_TEXT_SIZE) {
+						break;
+					}
+					strcat(text, "$$");
+					++textIndex;
 				}
 			}
 		}
 
-		if (mission->textTail.missionSuccessfulText[0] != '\0') {
-			FrontendMission_LocalizeDelimitedText(mission->textTail.missionSuccessfulText, basename,
-												  useNamedKeys, battleIndex, missionIndex, "!W_%s_%d!",
-												  "!W0%d0%d0%d!");
+		text = mission->textTail.missionSuccessfulText;
+		if (text[0] != '\0') {
+			strcpy(saved, text);
+			text[0] = '\0';
+			cursor = 0;
+			textIndex = 1;
+			while (1) {
+				while (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE && saved[cursor] == '$') {
+					++cursor;
+				}
+				length = 0;
+				while (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE && saved[cursor] != '\0' &&
+					   saved[cursor] != '$') {
+					segment[length++] = saved[cursor++];
+				}
+				segment[length] = '\0';
+				if (useNamedKeys) {
+					sprintf(key, "!W_%s_%d!", basename, textIndex);
+				} else {
+					sprintf(key, "!W0%d0%d0%d!", (uint8_t)battleIndex, (uint8_t)missionIndex, textIndex);
+				}
+				strcat(key, segment);
+				strcat(text, Linez_ResolveString(key));
+				if (saved[cursor] == '\0' || cursor >= FRONTEND_MISSION_LOCALIZE_TEXT_SIZE) {
+					break;
+				}
+				strcat(text, "$$");
+				++textIndex;
+			}
 		}
 
-		if (mission->textTail.missionFailedText[0] != '\0') {
-			char* destination;
-			char original[FRONTEND_MISSION_LOCALIZE_TEXT_SIZE];
-			char firstSection[FRONTEND_MISSION_LOCALIZE_TEXT_SIZE];
-
-			destination = mission->textTail.missionFailedText;
+		text = mission->textTail.missionFailedText;
+		if (text[0] != '\0') {
 			memset(saved, 0, sizeof(saved));
-			strcpy(saved, destination);
-			strcpy(original, saved);
-			*destination = '\0';
+			strcpy(saved, text);
+			text[0] = '\0';
+			for (i = 0; i < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE; ++i) {
+				if (saved[i] == '#') {
+					saved[i] = '\0';
+					break;
+				}
+			}
 			cursor = 0;
-			while (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE && saved[cursor] != '#') {
-				++cursor;
+			textIndex = 1;
+			while (1) {
+				while (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE && saved[cursor] == '$') {
+					++cursor;
+				}
+				length = 0;
+				while (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE && saved[cursor] != '\0' &&
+					   saved[cursor] != '$') {
+					segment[length++] = saved[cursor++];
+				}
+				segment[length] = '\0';
+				if (useNamedKeys) {
+					sprintf(key, "!L_%s_%d!", basename, textIndex);
+				} else {
+					sprintf(key, "!L0%d0%d0%d!", (uint8_t)battleIndex, (uint8_t)missionIndex, textIndex);
+				}
+				strcat(key, segment);
+				strcat(text, Linez_ResolveString(key));
+				if (saved[cursor] == '\0' || cursor >= FRONTEND_MISSION_LOCALIZE_TEXT_SIZE) {
+					break;
+				}
+				strcat(text, "$$");
+				++textIndex;
 			}
-
-			if (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE) {
-				saved[cursor] = '\0';
-			}
-
-			strcpy(firstSection, saved);
-			FrontendMission_LocalizeDelimitedText(firstSection, basename, useNamedKeys, battleIndex,
-												  missionIndex, "!L_%s_%d!", "!L0%d0%d0%d!");
-			strcat(destination, firstSection);
-			strcat(destination, "#");
-			if (cursor + 1 < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE && original[cursor + 1] != '\0') {
-				++cursor;
-				while (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE && original[cursor] == '$') {
+			strcat(text, "#");
+			++cursor;
+			if (saved[cursor] != '\0') {
+				while (cursor < FRONTEND_MISSION_LOCALIZE_TEXT_SIZE && saved[cursor] == '$') {
 					++cursor;
 				}
 				sprintf(key, "!%s_L00!", basename);
-				strcat(key, &original[cursor]);
-				strcat(destination, Linez_ResolveString(key));
+				strcat(key, &saved[cursor]);
+				strcat(text, Linez_ResolveString(key));
 			}
 		}
 
 		for (i = 0; i < 64; ++i) {
 			if (mission->messages[i].message[0] != '\0') {
 				if (useNamedKeys) {
-					FrontendMission_BuildNumberedKey(key, "!R_%s_%d!", basename, i + 1,
-													 mission->messages[i].message);
+					sprintf(key, "!R_%s_%d!", basename, i + 1);
 				} else {
-					FrontendMission_BuildBattleKey(key, "!R0%d0%d%2d!", battleIndex, missionIndex, i + 1,
-												   mission->messages[i].message);
+					sprintf(key, "!R0%d0%d%2d!", (uint8_t)battleIndex, (uint8_t)missionIndex, i + 1);
 				}
-				FrontendMission_CopyLocalized(mission->messages[i].message,
-											  sizeof(mission->messages[i].message), key);
+				if (key[6] == ' ') {
+					key[6] = '0';
+				}
+				strcat(key, mission->messages[i].message);
+				strncpy(mission->messages[i].message, Linez_ResolveString(key), 80);
+				mission->messages[i].message[79] = '\0';
 			}
 		}
 
 		for (i = 0; i < 10; ++i) {
-			int messageIndex;
+			sprintf(key, "!%s_G%d!", basename, i + 1);
+			strcat(key, mission->teams[i].name);
+			strncpy(mission->teams[i].name, Linez_ResolveString(key), 16);
+			mission->teams[i].name[15] = '\0';
 
-			FrontendMission_BuildNumberedKey(key, "!%s_G%d!", basename, i + 1, mission->teams[i].name);
-			FrontendMission_CopyLocalized(mission->teams[i].name, sizeof(mission->teams[i].name), key);
-			for (messageIndex = 0; messageIndex < 6; ++messageIndex) {
-				if (mission->teams[i].endOfMissionMessages[messageIndex][0] != '\0') {
-					if (useNamedKeys) {
-						FrontendMission_BuildNumberedKey(
-							key, "!M_%s_%d!", basename, messageIndex + 1,
-							mission->teams[i].endOfMissionMessages[messageIndex]);
-					} else {
-						FrontendMission_BuildBattleKey(key, "!M0%d0%d0%d!", battleIndex, missionIndex,
-													   messageIndex + 1,
-													   mission->teams[i].endOfMissionMessages[messageIndex]);
-					}
-					FrontendMission_CopyLocalized(
-						mission->teams[i].endOfMissionMessages[messageIndex],
-						sizeof(mission->teams[i].endOfMissionMessages[messageIndex]), key);
+			if (mission->teams[i].endOfMissionMessages[0][0] != '\0') {
+				if (useNamedKeys) {
+					sprintf(key, "!M_%s_%d!", basename, 1);
+				} else {
+					sprintf(key, "!M0%d0%d0%d!", (uint8_t)battleIndex, (uint8_t)missionIndex, 1);
 				}
+				strcat(key, mission->teams[i].endOfMissionMessages[0]);
+				strncpy(mission->teams[i].endOfMissionMessages[0], Linez_ResolveString(key), 64);
+				mission->teams[i].endOfMissionMessages[0][63] = '\0';
+			}
+			if (mission->teams[i].endOfMissionMessages[1][0] != '\0') {
+				if (useNamedKeys) {
+					sprintf(key, "!M_%s_%d!", basename, 2);
+				} else {
+					sprintf(key, "!M0%d0%d0%d!", (uint8_t)battleIndex, (uint8_t)missionIndex, 2);
+				}
+				strcat(key, mission->teams[i].endOfMissionMessages[1]);
+				strncpy(mission->teams[i].endOfMissionMessages[1], Linez_ResolveString(key), 64);
+				mission->teams[i].endOfMissionMessages[1][63] = '\0';
+			}
+			if (mission->teams[i].endOfMissionMessages[2][0] != '\0') {
+				if (useNamedKeys) {
+					sprintf(key, "!M_%s_%d!", basename, 3);
+				} else {
+					sprintf(key, "!M0%d0%d0%d!", (uint8_t)battleIndex, (uint8_t)missionIndex, 3);
+				}
+				strcat(key, mission->teams[i].endOfMissionMessages[2]);
+				strncpy(mission->teams[i].endOfMissionMessages[2], Linez_ResolveString(key), 64);
+				mission->teams[i].endOfMissionMessages[2][63] = '\0';
+			}
+			if (mission->teams[i].endOfMissionMessages[3][0] != '\0') {
+				if (useNamedKeys) {
+					sprintf(key, "!M_%s_%d!", basename, 4);
+				} else {
+					sprintf(key, "!M0%d0%d0%d!", (uint8_t)battleIndex, (uint8_t)missionIndex, 4);
+				}
+				strcat(key, mission->teams[i].endOfMissionMessages[3]);
+				strncpy(mission->teams[i].endOfMissionMessages[3], Linez_ResolveString(key), 64);
+				mission->teams[i].endOfMissionMessages[3][63] = '\0';
+			}
+			if (mission->teams[i].endOfMissionMessages[4][0] != '\0') {
+				if (useNamedKeys) {
+					sprintf(key, "!M_%s_%d!", basename, 5);
+				} else {
+					sprintf(key, "!M0%d0%d0%d!", (uint8_t)battleIndex, (uint8_t)missionIndex, 5);
+				}
+				strcat(key, mission->teams[i].endOfMissionMessages[4]);
+				strncpy(mission->teams[i].endOfMissionMessages[4], Linez_ResolveString(key), 64);
+				mission->teams[i].endOfMissionMessages[4][63] = '\0';
+			}
+			if (mission->teams[i].endOfMissionMessages[5][0] != '\0') {
+				if (useNamedKeys) {
+					sprintf(key, "!M_%s_%d!", basename, 6);
+				} else {
+					sprintf(key, "!M0%d0%d0%d!", (uint8_t)battleIndex, (uint8_t)missionIndex, 6);
+				}
+				strcat(key, mission->teams[i].endOfMissionMessages[5]);
+				strncpy(mission->teams[i].endOfMissionMessages[5], Linez_ResolveString(key), 64);
+				mission->teams[i].endOfMissionMessages[5][63] = '\0';
 			}
 		}
 
-		for (i = 0; i < (int16_t)mission->flightGroupCount; ++i) {
-			int textIndex;
-
-			for (textIndex = 0; textIndex < 24; ++textIndex) {
-				char* text;
-
-				text = mission->textTail.fgGoalStrings[i][textIndex / 3][textIndex % 3];
+		for (i = 0; i < (unsigned int)mission->flightGroupCount; ++i) {
+			text = mission->textTail.fgGoalStrings[i][0][0];
+			for (j = 0; j < 24; ++j) {
 				if (text[0] != '\0') {
-					sprintf(key, "!%s_O%d_%d!", basename, i + 1, textIndex + 1);
+					sprintf(key, "!%s_O%d_%d!", basename, i + 1, j + 1);
 					strcat(key, text);
-					FrontendMission_CopyLocalized(text, 64, key);
+					strncpy(text, Linez_ResolveString(key), 64);
+					text[63] = '\0';
 				}
+				text += 64;
 			}
 		}
 
 		for (i = 0; i < 10; ++i) {
-			int textIndex;
-
-			for (textIndex = 0; textIndex < 84; ++textIndex) {
-				char* text;
-
-				text = mission->textTail.globalGoalStrings[i][textIndex / 3][textIndex % 3];
+			text = mission->textTail.globalGoalStrings[i][0][0];
+			for (j = 0; j < 84; ++j) {
 				if (text[0] != '\0') {
-					sprintf(key, "!%s_C%d_%d!", basename, i + 1, textIndex + 1);
+					sprintf(key, "!%s_C%d_%d!", basename, i + 1, j + 1);
 					strcat(key, text);
-					FrontendMission_CopyLocalized(text, 64, key);
+					strncpy(text, Linez_ResolveString(key), 64);
+					text[63] = '\0';
 				}
+				text += 64;
 			}
 		}
 
 		for (i = 0; i < 4; ++i) {
 			if (mission->header.iffNames[i][0] != '\0') {
-				FrontendMission_BuildNumberedKey(key, "!%s_N%d!", basename, i + 1,
-												 mission->header.iffNames[i]);
-				FrontendMission_CopyLocalized(mission->header.iffNames[i],
-											  sizeof(mission->header.iffNames[i]), key);
+				sprintf(key, "!%s_N%d!", basename, i + 1);
+				strcat(key, mission->header.iffNames[i]);
+				strncpy(mission->header.iffNames[i], Linez_ResolveString(key), 20);
+				mission->header.iffNames[i][19] = '\0';
 			}
 		}
 
 		for (i = 0; i < 4; ++i) {
 			if (mission->header.regions[i].name[0] != '\0') {
-				FrontendMission_BuildNumberedKey(key, "!%s_I%d!", basename, i + 1,
-												 mission->header.regions[i].name);
-				FrontendMission_CopyLocalized(mission->header.regions[i].name,
-											  sizeof(mission->header.regions[i].name), key);
+				sprintf(key, "!%s_I%d!", basename, i + 1);
+				strcat(key, mission->header.regions[i].name);
+				strncpy(mission->header.regions[i].name, Linez_ResolveString(key), 64);
+				mission->header.regions[i].name[63] = '\0';
 			}
 		}
 
 		for (i = 0; i < 32; ++i) {
 			if (mission->header.globalGroups[i].name[0] != '\0') {
-				FrontendMission_BuildNumberedKey(key, "!%s_S%d!", basename, i + 1,
-												 mission->header.globalGroups[i].name);
-				FrontendMission_CopyLocalized(mission->header.globalGroups[i].name,
-											  sizeof(mission->header.globalGroups[i].name), key);
+				sprintf(key, "!%s_S%d!", basename, i + 1);
+				strcat(key, mission->header.globalGroups[i].name);
+				strncpy(mission->header.globalGroups[i].name, Linez_ResolveString(key), 64);
+				mission->header.globalGroups[i].name[63] = '\0';
 			}
 			if (mission->header.globalGroups[i].specialCargo[0] != '\0') {
-				FrontendMission_BuildNumberedKey(key, "!%s_S%d!", basename, i + 1,
-												 mission->header.globalGroups[i].specialCargo);
-				FrontendMission_CopyLocalized(mission->header.globalGroups[i].specialCargo,
-											  sizeof(mission->header.globalGroups[i].specialCargo), key);
+				sprintf(key, "!%s_S%d!", basename, i + 1);
+				strcat(key, mission->header.globalGroups[i].specialCargo);
+				strncpy(mission->header.globalGroups[i].specialCargo, Linez_ResolveString(key), 20);
+				mission->header.globalGroups[i].specialCargo[19] = '\0';
 			}
 		}
 
 		for (i = 0; i < 40; ++i) {
 			if (mission->header.globalUnits[i].name[0] != '\0') {
-				FrontendMission_BuildNumberedKey(key, "!%s_S%d!", basename, i + 1,
-												 mission->header.globalUnits[i].name);
-				FrontendMission_CopyLocalized(mission->header.globalUnits[i].name,
-											  sizeof(mission->header.globalUnits[i].name), key);
+				sprintf(key, "!%s_S%d!", basename, i + 1);
+				strcat(key, mission->header.globalUnits[i].name);
+				strncpy(mission->header.globalUnits[i].name, Linez_ResolveString(key), 64);
+				mission->header.globalUnits[i].name[63] = '\0';
 			}
 			if (mission->header.globalUnits[i].specialCargo[0] != '\0') {
-				FrontendMission_BuildNumberedKey(key, "!%s_Q%d!", basename, i + 1,
-												 mission->header.globalUnits[i].specialCargo);
-				FrontendMission_CopyLocalized(mission->header.globalUnits[i].specialCargo,
-											  sizeof(mission->header.globalUnits[i].specialCargo), key);
+				sprintf(key, "!%s_Q%d!", basename, i + 1);
+				strcat(key, mission->header.globalUnits[i].specialCargo);
+				strncpy(mission->header.globalUnits[i].specialCargo, Linez_ResolveString(key), 20);
+				mission->header.globalUnits[i].specialCargo[19] = '\0';
 			}
 		}
 
 		for (i = 0; i < 16; ++i) {
 			if (mission->header.globalCargos[i].name[0] != '\0') {
-				FrontendMission_BuildNumberedKey(key, "!%s_X%d!", basename, i + 1,
-												 mission->header.globalCargos[i].name);
-				FrontendMission_CopyLocalized(mission->header.globalCargos[i].name,
-											  sizeof(mission->header.globalCargos[i].name), key);
+				sprintf(key, "!%s_X%d!", basename, i + 1);
+				strcat(key, mission->header.globalCargos[i].name);
+				strncpy(mission->header.globalCargos[i].name, Linez_ResolveString(key), 64);
+				mission->header.globalCargos[i].name[63] = '\0';
 			}
 		}
 
-		for (i = 0; i < (int16_t)mission->flightGroupCount; ++i) {
-			int orderIndex;
-
-			for (orderIndex = 0; orderIndex < 16; ++orderIndex) {
-				char* gate;
-				char* text;
-
-				gate = FrontendMission_OrderStringGate(mission, i, orderIndex);
-				text = mission->textTail.orderStrings[i][orderIndex];
-				if (gate[0] != '\0') {
-					sprintf(key, "!%s_A%d_%d!", basename, i + 1, orderIndex + 1);
-					strcat(key, text);
-					FrontendMission_CopyLocalized(text, 64, key);
+		for (i = 0; i < (unsigned int)mission->flightGroupCount; ++i) {
+			for (j = 0; j < 16; ++j) {
+				/* The original tests the text at 24 texts per flight group, but translates the one at 16. */
+				text = (char*)mission->textTail.orderStrings + (i * 24 + j) * 64;
+#ifdef XWA_MODERN
+				/* From flight group 137 on, the tested text is after the end of the mission data. */
+				if (text >= (char*)(mission + 1)) {
+					break;
+				}
+#endif
+				if (text[0] != '\0') {
+					sprintf(key, "!%s_A%d_%d!", basename, i + 1, j + 1);
+					orderText = mission->textTail.orderStrings[i][j];
+					strcat(key, orderText);
+					strncpy(orderText, Linez_ResolveString(key), 64);
+					mission->textTail.orderStrings[i][j][63] = '\0';
 				}
 			}
 		}
 
-		for (i = 0; i < (int16_t)mission->flightGroupCount; ++i) {
-			XwaFlightGroup* flightGroup;
-
-			flightGroup = &mission->flightGroups[i];
-			if (flightGroup->name[0] != '\0'
+		for (i = 0; i < (unsigned int)mission->flightGroupCount; ++i) {
+			if (mission->flightGroups[i].name[0] != '\0'
 #ifdef XWA_MODERN
 				/* Not the game data of a backdrop (XwaMissionBackdrops_IsBackdropFlightGroup). */
-				&& !XwaMissionBackdrops_IsBackdropFlightGroup(flightGroup)
+				&& !XwaMissionBackdrops_IsBackdropFlightGroup(&mission->flightGroups[i])
 #endif
 			) {
 				sprintf(key, "!%s_F%d_1!", basename, i + 1);
-				strcat(key, flightGroup->name);
-				FrontendMission_CopyLocalized(flightGroup->name, sizeof(flightGroup->name), key);
+				strcat(key, mission->flightGroups[i].name);
+				strncpy(mission->flightGroups[i].name, Linez_ResolveString(key), 20);
+				mission->flightGroups[i].name[19] = '\0';
 			}
-			if (flightGroup->cargo[0] != '\0'
+			if (mission->flightGroups[i].cargo[0] != '\0'
 #ifdef XWA_MODERN
-				&& !XwaMissionBackdrops_IsBackdropFlightGroup(flightGroup)
+				&& !XwaMissionBackdrops_IsBackdropFlightGroup(&mission->flightGroups[i])
 #endif
 			) {
 				sprintf(key, "!%s_F%d_3!", basename, i + 1);
-				strcat(key, flightGroup->cargo);
-				FrontendMission_CopyLocalized(flightGroup->cargo, sizeof(flightGroup->cargo), key);
+				strcat(key, mission->flightGroups[i].cargo);
+				strncpy(mission->flightGroups[i].cargo, Linez_ResolveString(key), 20);
+				mission->flightGroups[i].cargo[19] = '\0';
 			}
-			if (flightGroup->specialCargo[0] != '\0'
+			if (mission->flightGroups[i].specialCargo[0] != '\0'
 #ifdef XWA_MODERN
-				&& !XwaMissionBackdrops_IsBackdropFlightGroup(flightGroup)
+				&& !XwaMissionBackdrops_IsBackdropFlightGroup(&mission->flightGroups[i])
 #endif
 			) {
 				sprintf(key, "!%s_F%d_4!", basename, i + 1);
-				strcat(key, flightGroup->specialCargo);
-				FrontendMission_CopyLocalized(flightGroup->specialCargo, sizeof(flightGroup->specialCargo),
-											  key);
+				strcat(key, mission->flightGroups[i].specialCargo);
+				strncpy(mission->flightGroups[i].specialCargo, Linez_ResolveString(key), 20);
+				mission->flightGroups[i].specialCargo[19] = '\0';
 			}
-			if (flightGroup->craftRole[0] != '\0') {
+			if (mission->flightGroups[i].craftRole[0] != '\0') {
 				sprintf(key, "!%s_F%d_5!", basename, i + 1);
-				strcat(key, flightGroup->craftRole);
-				FrontendMission_CopyLocalized(flightGroup->craftRole, sizeof(flightGroup->craftRole), key);
+				strcat(key, mission->flightGroups[i].craftRole);
+				strncpy(mission->flightGroups[i].craftRole, Linez_ResolveString(key), 25);
+				mission->flightGroups[i].craftRole[24] = '\0';
 			}
-			if (flightGroup->pilotID[0] != '\0') {
+			if (mission->flightGroups[i].pilotID[0] != '\0') {
 				sprintf(key, "!%s_F%d_6!", basename, i + 1);
-				strcat(key, flightGroup->pilotID);
-				FrontendMission_CopyLocalized(flightGroup->pilotID, sizeof(flightGroup->pilotID), key);
+				strcat(key, mission->flightGroups[i].pilotID);
+				strncpy(mission->flightGroups[i].pilotID, Linez_ResolveString(key), 20);
+				mission->flightGroups[i].pilotID[19] = '\0';
 			}
 		}
 	}
@@ -657,13 +628,16 @@ int FrontendMission_Localize(FrontendMission* mission, FrontendBriefingContent* 
 		for (i = 0; i < 128; ++i) {
 			if (briefing->textBlocks[i][0] != '\0') {
 				if (useNamedKeys) {
-					FrontendMission_BuildNumberedKey(key, "!B_%s_%d!", basename, i + 1,
-													 briefing->textBlocks[i]);
+					sprintf(key, "!B_%s_%d!", basename, i + 1);
 				} else {
-					FrontendMission_BuildBattleKey(key, "!B0%d0%d%2d!", battleIndex, missionIndex, i + 1,
-												   briefing->textBlocks[i]);
+					sprintf(key, "!B0%d0%d%2d!", (uint8_t)battleIndex, (uint8_t)missionIndex, i + 1);
 				}
-				FrontendMission_CopyLocalized(briefing->textBlocks[i], 0x140u, key);
+				if (key[6] == ' ') {
+					key[6] = '0';
+				}
+				strcat(key, briefing->textBlocks[i]);
+				strncpy(briefing->textBlocks[i], Linez_ResolveString(key), 320);
+				briefing->textBlocks[i][319] = '\0';
 			}
 		}
 
@@ -671,7 +645,8 @@ int FrontendMission_Localize(FrontendMission* mission, FrontendBriefingContent* 
 			if (briefing->mapLabelTexts[i][0] != '\0') {
 				sprintf(key, "!%s_T%d_%d!", basename, teamIndex + 1, i + 1);
 				strcat(key, briefing->mapLabelTexts[i]);
-				FrontendMission_CopyLocalized(briefing->mapLabelTexts[i], 0x28u, key);
+				strncpy(briefing->mapLabelTexts[i], Linez_ResolveString(key), 40);
+				briefing->mapLabelTexts[i][39] = '\0';
 			}
 		}
 	}
@@ -734,7 +709,7 @@ int FrontendMission_LoadCurrentMissionData(void) {
 		g_frontendMission->formatVersion = formatVersion;
 	}
 
-	if (!FrontendMission_IsSupportedFormat(formatVersion)) {
+	if (formatVersion != FRONTEND_MISSION_FORMAT_V18 && formatVersion != FRONTEND_MISSION_FORMAT_V17) {
 		return File_Close(stream);
 	}
 
@@ -742,7 +717,7 @@ int FrontendMission_LoadCurrentMissionData(void) {
 	File_ReadWord(stream, &indexedRecord);
 	if (g_frontendMission != NULL) {
 		g_frontendMission->flightGroupCount = (uint16_t)count;
-		g_frontendMission->messageCount = (uint16_t)indexedRecord;
+		g_frontendMission->messageCount = indexedRecord;
 		File_ReadCount(stream, headerBuffer, sizeof(headerBuffer));
 		memcpy(&g_frontendMission->header, headerBuffer, sizeof(g_frontendMission->header));
 
@@ -867,67 +842,82 @@ int FrontendMission_LoadCurrentMissionData(void) {
 		}
 	}
 
-	if (g_frontendMission != NULL &&
-		(int16_t)g_frontendMission->formatVersion < FRONTEND_MISSION_FORMAT_V18) {
+	if (g_frontendMission != NULL && g_frontendMission->formatVersion < FRONTEND_MISSION_FORMAT_V18) {
 		FrontendMission_ConvertLegacyDelayValues(g_frontendMission);
 	}
 
 	File_Close(stream);
 	FrontendMission_Localize(g_frontendMission, &g_frontendBriefingContent, briefingTeamIndex,
 							 g_missionList[g_selectedMissionListIndex].fileName);
+#ifdef XWA_MODERN
+	if (g_frontendMission != NULL) {
+		g_frontendMission->flightGroupCount = (int16_t)XwaCoop_AddPlayers(
+			g_frontendMission->flightGroups, sizeof(g_frontendMission->flightGroups[0]),
+			g_frontendMission->flightGroupCount,
+			(int)(sizeof(g_frontendMission->flightGroups) / sizeof(g_frontendMission->flightGroups[0])));
+	}
+#endif
 	return 1;
 }
 
+#ifdef XWA_MODERN
 // FUNCTION: XWA 0x566F10
 int FrontendMission_LoadFile(char* fileName) {
+#else
+// FUNCTION: XWA 0x566F10
+void FrontendMission_LoadFile(char* fileName) {
+#endif
 	XwaFile* stream;
 	int flightGroupIndex;
 	int messageIndex;
 	int teamIndex;
 	int globalGoalIndex;
-	uint16_t indexedRecord;
+	int16_t indexedRecord;
 
 	stream = File_Open(AERON_VFS_ROOT_ASSET, fileName, "rb");
 	if (stream == NULL) {
+#ifdef XWA_MODERN
 		Aeron_LogError("xwa.frontend", "Failed to open frontend mission '%s'", fileName);
 		return 0;
+#else
+		return;
+#endif
 	}
 
 	memset(g_frontendMission, 0, sizeof(*g_frontendMission));
 	File_ReadWord(stream, &g_frontendMission->formatVersion);
-	if (!FrontendMission_IsSupportedFormat(g_frontendMission->formatVersion)) {
-		Aeron_LogError("xwa.frontend", "Unsupported frontend mission format %u in '%s'",
-					   (unsigned int)g_frontendMission->formatVersion, fileName);
+	if (g_frontendMission->formatVersion != FRONTEND_MISSION_FORMAT_V18 &&
+		g_frontendMission->formatVersion != FRONTEND_MISSION_FORMAT_V17) {
+#ifdef XWA_MODERN
+		Aeron_LogError("xwa.frontend", "Unsupported frontend mission format %d in '%s'",
+					   g_frontendMission->formatVersion, fileName);
+#endif
 		File_Close(stream);
+#ifdef XWA_MODERN
 		return 0;
+#else
+		return;
+#endif
 	}
 
 	File_ReadWord(stream, &g_frontendMission->flightGroupCount);
 	File_ReadWord(stream, &g_frontendMission->messageCount);
 	File_ReadCount(stream, &g_frontendMission->header, FRONTEND_MISSION_HEADER_SIZE);
 
-	if ((int16_t)g_frontendMission->flightGroupCount > 0) {
-		for (flightGroupIndex = 0; flightGroupIndex < (int16_t)g_frontendMission->flightGroupCount;
-			 ++flightGroupIndex) {
-			File_ReadCount(stream, &g_frontendMission->flightGroups[flightGroupIndex],
-						   sizeof(XwaFlightGroup));
-		}
+	for (flightGroupIndex = 0; flightGroupIndex < g_frontendMission->flightGroupCount; ++flightGroupIndex) {
+		File_ReadCount(stream, &g_frontendMission->flightGroups[flightGroupIndex], sizeof(XwaFlightGroup));
 	}
 
-	if ((int16_t)g_frontendMission->messageCount > 0) {
-		for (messageIndex = 0; messageIndex < (int16_t)g_frontendMission->messageCount; ++messageIndex) {
-			File_ReadWord(stream, &indexedRecord);
-			File_ReadCount(stream, &g_frontendMission->messages[(int16_t)indexedRecord], sizeof(XwaMessage));
-		}
+	for (messageIndex = 0; messageIndex < g_frontendMission->messageCount; ++messageIndex) {
+		File_ReadWord(stream, &indexedRecord);
+		File_ReadCount(stream, &g_frontendMission->messages[indexedRecord], sizeof(XwaMessage));
 	}
 
 	for (teamIndex = 0; teamIndex < 10; ++teamIndex) {
 		File_ReadWord(stream, &indexedRecord);
-		if ((int16_t)indexedRecord > 0) {
-			for (globalGoalIndex = 0; globalGoalIndex < (int16_t)indexedRecord; ++globalGoalIndex) {
-				File_ReadCount(stream, &g_frontendMission->globalGoals[teamIndex][globalGoalIndex],
-							   sizeof(XwaGlobalGoal));
-			}
+		for (globalGoalIndex = 0; globalGoalIndex < indexedRecord; ++globalGoalIndex) {
+			File_ReadCount(stream, &g_frontendMission->globalGoals[teamIndex][globalGoalIndex],
+						   sizeof(XwaGlobalGoal));
 		}
 	}
 
@@ -938,33 +928,28 @@ int FrontendMission_LoadFile(char* fileName) {
 		}
 	}
 
-	if ((int16_t)g_frontendMission->formatVersion < FRONTEND_MISSION_FORMAT_V18) {
+	if (g_frontendMission->formatVersion < FRONTEND_MISSION_FORMAT_V18) {
 		FrontendMission_ConvertLegacyDelayValues(g_frontendMission);
 	}
 
 	File_Close(stream);
 	FrontendMission_Localize(g_frontendMission, NULL, 0, g_missionList[g_selectedMissionListIndex].fileName);
+#ifdef XWA_MODERN
+	g_frontendMission->flightGroupCount = (int16_t)XwaCoop_AddPlayers(
+		g_frontendMission->flightGroups, sizeof(g_frontendMission->flightGroups[0]),
+		g_frontendMission->flightGroupCount,
+		(int)(sizeof(g_frontendMission->flightGroups) / sizeof(g_frontendMission->flightGroups[0])));
 	return 1;
+#endif
 }
 
 #ifdef XWA_MODERN
-/* Shows a fatal error when the pilot's current mission can't be found, and
-   asks the game to quit. */
-static void FrontendMission_ReportMissingMission(int missionDirectoryId, int listMissing) {
-	char message[512];
-
-	snprintf(message, sizeof(message),
-			 "Cannot load the pilot's current mission.\n\n%s\\mission.lst %s.\n\n"
-			 "The pilot file may come from the original game or from a mod with different missions. "
-			 "Use this pilot with the mod it was created with, or create a new pilot.",
-			 g_campaignDirNames[missionDirectoryId],
-			 listMissing ? "is missing or empty" : "doesn't list the mission that the pilot file selects");
-	Aeron_RequestFatalError("OpenXWA", message);
-}
-#endif
-
 // FUNCTION: XWA 0x566D90
 int FrontendMission_LoadCurrent(void) {
+#else
+// FUNCTION: XWA 0x566D90
+void FrontendMission_LoadCurrent(void) {
+#endif
 	unsigned int missionListIndex;
 	MissionListEntry* missionList;
 	int missionDirectoryId;
@@ -985,12 +970,9 @@ int FrontendMission_LoadCurrent(void) {
 		}
 	} else {
 #ifdef XWA_MODERN
-		Aeron_LogError("xwa.frontend",
-					   "Cannot load current frontend mission: mission list for directory %d is missing",
-					   missionDirectoryId);
 		/* The original game reads the missing list anyway and crashes. Show an
 		   error and quit instead. */
-		FrontendMission_ReportMissingMission(missionDirectoryId, 1);
+		XwaFatalError_ReportMissingMission(missionDirectoryId, 1);
 		return 0;
 #else
 		missionListIndex = (unsigned int)g_selectedMissionListIndex;
@@ -1000,7 +982,6 @@ int FrontendMission_LoadCurrent(void) {
 	if (missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
 		int teamIndex;
 		int flightGroupIndex;
-		int result;
 
 		Skirmish_InitMissionDefaults();
 		g_frontendMission->header.missionType = XWA_MISSION_TYPE_SKIRMISH;
@@ -1014,18 +995,19 @@ int FrontendMission_LoadCurrent(void) {
 		}
 
 		for (flightGroupIndex = 0; flightGroupIndex < 16; ++flightGroupIndex) {
-			result = flightGroupIndex / (16 / g_gameConfig.numberOfTeams);
-			g_frontendMission->flightGroups[flightGroupIndex].team = (uint8_t)result;
+			g_frontendMission->flightGroups[flightGroupIndex].team =
+				(uint8_t)(flightGroupIndex / (16 / g_gameConfig.numberOfTeams));
 		}
 
-		return result;
+#ifdef XWA_MODERN
+		return 1;
+#else
+		return;
+#endif
 	}
 
 #ifdef XWA_MODERN
 	if (missionListIndex >= (unsigned int)g_missionCount) {
-		Aeron_LogError("xwa.frontend",
-					   "Cannot load current frontend mission: mission id %d not found in directory %d",
-					   g_pilotData.missionDescriptionIds[missionDirectoryId], missionDirectoryId);
 		/* This happens when the pilot file names a mission that the current
 		   mission.lst doesn't have, for example a pilot from the original game
 		   used with a mod that has other missions. The original game reads
@@ -1033,7 +1015,7 @@ int FrontendMission_LoadCurrent(void) {
 		   this frame, so point it at a real entry, then show an error and
 		   quit. */
 		g_selectedMissionListIndex = 0;
-		FrontendMission_ReportMissingMission(missionDirectoryId, 0);
+		XwaFatalError_ReportMissingMission(missionDirectoryId, 0);
 		return 0;
 	}
 #endif
@@ -1050,8 +1032,10 @@ int FrontendMission_LoadCurrent(void) {
 		XwaMissionSettings_LoadMission(buffer);
 		XwaCraftNames_LoadMission(buffer);
 		XwaModelSwaps_LoadMission(buffer);
-#endif
 		return FrontendMission_LoadFile(buffer);
+#else
+		FrontendMission_LoadFile(buffer);
+#endif
 	}
 }
 
@@ -1127,7 +1111,7 @@ int FrontendMission_InitPlayerState(void) {
 			}
 
 			g_pilotData.networkPlayers[rosterIndex].directPlayId = playerId;
-			g_pilotData.networkPlayers[rosterIndex].rating = g_mpRoster[rosterIndex].rating;
+			g_pilotData.networkPlayers[rosterIndex].rating = g_mpRoster[rosterIndex].pilotRating;
 			g_pilotData.networkPlayers[rosterIndex].totalScore = 0;
 			g_pilotData.networkPlayers[rosterIndex].kills = 0;
 			g_pilotData.networkPlayers[rosterIndex].killsShared = 0;

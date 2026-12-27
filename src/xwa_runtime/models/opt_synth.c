@@ -4,12 +4,13 @@
 #include "aeron/log.h"
 #include "aeron/vfs.h"
 #include "xwa/assets/model_mesh.h"
-#include "xwa/assets/opt_model_native.h"
+#include "xwa/flight/object/object.h"
 #include "xwa/util/memory.h"
 #include "xwa_runtime/models/model_roles.h"
 #include "xwa_runtime/models/model_source.h"
 #include "xwa_runtime/models/model_swaps.h"
 #include "xwa_runtime/models/names.h"
+#include "xwa_runtime/models/opt_native.h"
 #include "xwa_runtime/models/render_model.h"
 
 #include <math.h>
@@ -63,6 +64,61 @@ static int OptSynth_IsKnownName(const char* name, const char* const* names, size
 		}
 	}
 	return 0;
+}
+
+XwaArticulationGroup OptSynth_ArticulationGroup(const char* name) {
+	static const struct {
+		const char* name;
+		XwaArticulationGroup group;
+	} groups[] = {
+		{ "sfoils", XWA_ARTICULATION_GROUP_SFOILS },
+		{ "landing_gear", XWA_ARTICULATION_GROUP_LANDING_GEAR },
+		{ "hangar_doors", XWA_ARTICULATION_GROUP_HANGAR_DOORS },
+		{ "hatches", XWA_ARTICULATION_GROUP_HATCHES },
+		{ "warheads_bay", XWA_ARTICULATION_GROUP_WARHEADS_BAY },
+		{ "crew", XWA_ARTICULATION_GROUP_CREW },
+		{ "hangar_droid", XWA_ARTICULATION_GROUP_HANGAR_DROID },
+	};
+	size_t index;
+
+	for (index = 0; index < sizeof groups / sizeof groups[0]; ++index) {
+		if (strcmp(name, groups[index].name) == 0) {
+			return groups[index].group;
+		}
+	}
+	return XWA_ARTICULATION_GROUP_OTHER;
+}
+
+static XwaArticulationBehavior OptSynth_ArticulationBehavior(const char* name) {
+	static const struct {
+		const char* name;
+		XwaArticulationBehavior behavior;
+	} behaviors[] = {
+		{ "", XWA_ARTICULATION_BEHAVIOR_NONE },
+		{ "swing", XWA_ARTICULATION_BEHAVIOR_SWING },
+		{ "random", XWA_ARTICULATION_BEHAVIOR_RANDOM },
+		{ "random_pause", XWA_ARTICULATION_BEHAVIOR_RANDOM_PAUSE },
+		{ "nod", XWA_ARTICULATION_BEHAVIOR_NOD },
+		{ "spin", XWA_ARTICULATION_BEHAVIOR_SPIN },
+	};
+	size_t index;
+
+	for (index = 0; index < sizeof behaviors / sizeof behaviors[0]; ++index) {
+		if (strcmp(name, behaviors[index].name) == 0) {
+			return behaviors[index].behavior;
+		}
+	}
+	return XWA_ARTICULATION_BEHAVIOR_OTHER;
+}
+
+static void OptSynth_SetArticulation(XwaOptArticulation* out, const AeronFlightArticulation* source) {
+	out->group = (uint8_t)OptSynth_ArticulationGroup(source->group);
+	out->behavior = (uint8_t)OptSynth_ArticulationBehavior(source->behavior);
+	out->component = source->component;
+	out->speed = source->speed;
+	out->speed_back = source->speed_back;
+	out->angle = source->angle;
+	snprintf(out->groupName, sizeof out->groupName, "%s", source->group);
 }
 
 static int OptSynth_Fail(const char* key, const char* reason) {
@@ -355,6 +411,7 @@ static XwaOptSynthData* OptSynth_CreateData(const char* key, const AeronFlightMo
 	uint32_t tagTotal;
 	uint32_t component;
 	uint32_t setIndex;
+	uint32_t articulationIndex;
 	const uint32_t articulationCount = model->articulation_count;
 	const uint32_t settingCount = model->articulation_setting_count;
 	const uint32_t setCount = model->component_set_count;
@@ -377,10 +434,9 @@ static XwaOptSynthData* OptSynth_CreateData(const char* key, const AeronFlightMo
 	}
 	synth->meshes = (XwaOptSynthMesh*)calloc(simulation->mesh_count, sizeof *synth->meshes);
 	synth->tagStorage = tagTotal != 0 ? (AeronFlightTag*)calloc(tagTotal, sizeof *synth->tagStorage) : NULL;
-	synth->articulations =
-		articulationCount != 0
-			? (AeronFlightArticulation*)calloc(articulationCount, sizeof *synth->articulations)
-			: NULL;
+	synth->articulations = articulationCount != 0
+							   ? (XwaOptArticulation*)calloc(articulationCount, sizeof *synth->articulations)
+							   : NULL;
 	synth->articulationSettings =
 		settingCount != 0
 			? (AeronFlightArticulationSetting*)calloc(settingCount, sizeof *synth->articulationSettings)
@@ -410,8 +466,9 @@ static XwaOptSynthData* OptSynth_CreateData(const char* key, const AeronFlightMo
 			synth->targetable = &synth->componentSets[setIndex];
 		}
 	}
-	if (articulationCount != 0) {
-		memcpy(synth->articulations, model->articulations, articulationCount * sizeof *synth->articulations);
+	for (articulationIndex = 0; articulationIndex < articulationCount; ++articulationIndex) {
+		OptSynth_SetArticulation(&synth->articulations[articulationIndex],
+								 &model->articulations[articulationIndex]);
 	}
 	synth->articulationCount = articulationCount;
 	if (settingCount != 0) {
@@ -714,10 +771,10 @@ uint16_t OptSynth_LoadToHandle(const char* fileName, int* outVersion) {
 		return 0;
 	}
 
-	if (!OptModel_InitNativeModelFromBytes(native, payload, payloadSize)) {
+	if (!XwaOptNative_InitFromBytes(native, payload, payloadSize)) {
 		Aeron_LogError("xwa.assets", "Failed to parse synthesized OPT '%s' payload size %d", fileName,
 					   payloadSize);
-		OptModel_DestroyNativeModel(native);
+		XwaOptNative_Destroy(native);
 		Memory_UnlockHandle(handle);
 		Memory_FreeHandle(0, handle);
 		OptSynth_Free(synth);
@@ -841,7 +898,7 @@ int OptSynth_MeshCollides(const OptimizedPolyObject* model, int mesh) {
 }
 
 int OptSynth_TypeMeshTargetable(unsigned int objectType, int mesh) {
-	const MemoryHandle handle = objectType < OBJ_Count ? g_loadedModels.byObjectType[objectType] : 0;
+	const MemoryHandle handle = objectType < OBJ_Count ? g_loadedModels[objectType] : 0;
 	const OptimizedPolyObject* model;
 	const XwaOptSynthData* synth;
 
@@ -854,8 +911,17 @@ int OptSynth_TypeMeshTargetable(unsigned int objectType, int mesh) {
 	return synth == NULL || synth->targetable == NULL || OptSynth_SetHasComponent(synth->targetable, mesh);
 }
 
+int OptSynth_ObjectMeshTargetable(unsigned int objIdx, unsigned int mesh) {
+	const MobileObject* mobj = g_objectTable[objIdx].mobj;
+
+	if (mobj != NULL && mobj->pCraft != NULL && mobj->pCraft->componentState[mesh] != 0) {
+		return 0;
+	}
+	return OptSynth_TypeMeshTargetable((unsigned int)g_objectTable[objIdx].objectType, (int)mesh);
+}
+
 float OptSynth_TypeCockpitVerticalFov(unsigned int objectType) {
-	const MemoryHandle handle = objectType < OBJ_Count ? g_loadedModels.byObjectType[objectType] : 0;
+	const MemoryHandle handle = objectType < OBJ_Count ? g_loadedModels[objectType] : 0;
 	const OptimizedPolyObject* model;
 	const XwaOptSynthData* synth;
 	float fov;

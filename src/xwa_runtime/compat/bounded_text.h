@@ -8,6 +8,7 @@
  * globals after the array. The port calls these functions at those places
  * instead, and they cut the text. */
 
+#ifdef XWA_MODERN
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -24,6 +25,12 @@ void XwaBoundedText_Append(char* out, size_t size, const char* text);
 
 #ifdef __cplusplus
 }
+#endif
+#else
+#include <string.h>
+
+#define XwaBoundedText_Copy(out, size, text) strcpy(out, text)
+#define XwaBoundedText_Append(out, size, text) strcat(out, text)
 #endif
 
 #endif

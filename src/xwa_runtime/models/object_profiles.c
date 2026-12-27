@@ -11,6 +11,7 @@
 #include "xwa_runtime/models/model_roles.h"
 #include "xwa_runtime/models/names.h"
 #include "xwa_runtime/models/opt_synth.h"
+#include "xwa_runtime/net/coop_missions.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -233,7 +234,7 @@ static int ObjectProfiles_Collect(uint16_t objectType, const char* profile, int*
 	}
 	name[length] = '\0';
 
-	handle = objectType < OBJ_Count ? g_loadedModels.byObjectType[objectType] : 0;
+	handle = objectType < OBJ_Count ? g_loadedModels[objectType] : 0;
 	model = handle != 0 ? (const OptimizedPolyObject*)Memory_LockHandle(handle) : NULL;
 	if (model == NULL) {
 		return 0;
@@ -265,7 +266,7 @@ int XwaObjectProfiles_HideWithoutCraft(uint16_t objectType, uint16_t sourceType,
 	int index;
 
 	if (states == NULL || objectType >= OBJ_Count || !XwaModelRole_IsReplacement(objectType) ||
-		g_loadedModels.byObjectType[objectType] == 0) {
+		g_loadedModels[objectType] == 0) {
 		return 0;
 	}
 	entry = NULL;
@@ -334,6 +335,7 @@ static int ObjectProfiles_CollectHidden(uint16_t objectType, int flightGroupIdx,
 	}
 
 	/* The flight group's profile. */
+	flightGroupIdx = XwaCoop_SourceFlightGroup(flightGroupIdx);
 	selected = flightGroupIdx >= 0 && flightGroupIdx < OBJECT_PROFILE_FLIGHT_GROUPS
 				   ? s_profiles[flightGroupIdx]
 				   : NULL;

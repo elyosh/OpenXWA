@@ -18,6 +18,9 @@
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/random.h"
+#ifdef XWA_MODERN
+#include "xwa_runtime/camera/camera_shadow.h"
+#endif
 
 #include <math.h>
 #include <string.h>
@@ -81,9 +84,9 @@ uint16_t g_flightVpCenterX;
 // GLOBAL: XWA 0x7B6FEE
 uint16_t g_flightVpCenterY;
 // GLOBAL: XWA 0x5AA080
-const float flt_5AA080 = 0.2f;
+const float g_modelPreviewProjScaleFactor = 0.2f;
 // GLOBAL: XWA 0x5AA088
-const float flt_5AA088 = 0.000030518509f;
+const float g_modelPreviewQ15ToFloatScale = 0.000030518509f;
 // GLOBAL: XWA 0x5A9AAC
 const float g_flightViewportProjectionFactor = 0.2f;
 // GLOBAL: XWA 0x5AA090
@@ -228,7 +231,7 @@ unsigned int PushFlightViewport(unsigned int width, unsigned int height, int unu
 	g_savedFlightViewport.camMatR1_Z = g_camMatR1_Z;
 	g_savedFlightViewport.camMatR2_Z = g_camMatR2_Z;
 #ifdef XWA_MODERN
-	FVIEW_SaveRenderCameraStateForViewport();
+	XwaCameraShadow_SaveForViewport();
 #endif
 
 	g_flightVpWidth = width;
@@ -260,7 +263,7 @@ int PopFlightViewport(void) {
 	g_camMatR1_Z = g_savedFlightViewport.camMatR1_Z;
 	g_camMatR2_Z = g_savedFlightViewport.camMatR2_Z;
 #ifdef XWA_MODERN
-	FVIEW_RestoreRenderCameraStateForViewport();
+	XwaCameraShadow_RestoreForViewport();
 #endif
 
 	g_flightVpWidth = g_savedFlightViewport.width;
@@ -534,16 +537,6 @@ int g_sw3dLightSampleCacheSceneStampBase;
 uint16_t g_sw3dFpuControlWordScratch;
 // GLOBAL: XWA 0x6934F0
 SceneFace g_sw3dCockpitMaskSentinelFace;
-// GLOBAL: XWA 0x69353C
-float g_sw3dCockpitMaskSentinelMaxX;
-// GLOBAL: XWA 0x693540
-float g_sw3dCockpitMaskSentinelMaxY;
-// GLOBAL: XWA 0x69351C
-float g_sw3dCockpitMaskSentinelStartX;
-// GLOBAL: XWA 0x693520
-float g_sw3dCockpitMaskSentinelEndX;
-// GLOBAL: XWA 0x693524
-float g_sw3dCockpitMaskSentinelDepthZ;
 // GLOBAL: XWA 0x693598
 uint32_t g_renderSceneVirtualProtectOldProtect;
 // GLOBAL: XWA 0x693568
@@ -571,24 +564,23 @@ int g_sw3dSpanStartX;
 // GLOBAL: XWA 0x69285C
 int g_sw3dSpanLength;
 // GLOBAL: XWA 0x693590
-Sw3dFloatInt g_sw3dSpanStepUQ8;
+int g_sw3dSpanStepUQ8;
 // GLOBAL: XWA 0x692852
-Sw3dFloatInt g_sw3dSpanStepVQ8;
+int g_sw3dSpanStepVQ8;
 // GLOBAL: XWA 0x69358C
-Sw3dFloatInt g_sw3dSpanShadeQ8;
+int g_sw3dSpanShadeQ8;
 // GLOBAL: XWA 0x69284C
-Sw3dFloatInt g_sw3dSpanShadeStepQ8;
+int g_sw3dSpanShadeStepQ8;
 // GLOBAL: XWA 0x692830
-Sw3dFloatInt g_sw3dSpanUQ8;
+int g_sw3dSpanUQ8;
 // GLOBAL: XWA 0x69283E
-Sw3dFloatInt g_sw3dSpanVQ8;
+int g_sw3dSpanVQ8;
 // GLOBAL: XWA 0x5B6338
-const Sw3dFloatInt g_sw3dTexCoordBiasByShift[12] = {
-	{ 49152.0f }, { 24576.0f }, { 12288.0f }, { 6144.0f }, { 3072.0f }, { 1536.0f },
-	{ 768.0f },   { 384.0f },   { 192.0f },   { 96.0f },   { 48.0f },   { 24.0f },
+const float g_sw3dTexCoordBiasByShift[12] = {
+	49152.0f, 24576.0f, 12288.0f, 6144.0f, 3072.0f, 1536.0f, 768.0f, 384.0f, 192.0f, 96.0f, 48.0f, 24.0f,
 };
 // GLOBAL: XWA 0x5B6318
-const Sw3dFloatInt g_sw3dFloatToIntRoundBias = { 12582912.0f };
+const float g_sw3dFloatToIntRoundBias = 12582912.0f;
 // GLOBAL: XWA 0x5B6310
 const float g_sw3dOneFloat = 1.0f;
 // GLOBAL: XWA 0x5A9A58
@@ -617,8 +609,6 @@ int g_curLayerId;
 int g_faceIdCounter;
 // GLOBAL: XWA 0x68CA60
 void* g_curTextureDesc;
-/* XWA_MODERN companion to g_curTextureDesc; no original counterpart. */
-void* g_curTexturePalette;
 // GLOBAL: XWA 0x68CA30
 intptr_t g_curMeshFlags;
 // GLOBAL: XWA 0x68CA70
@@ -748,6 +738,7 @@ int g_d3dMaxVerts;
 Std3DViewportRect g_std3DQuadRect;
 // GLOBAL: XWA 0xB0D040
 D3DTLVERTEX g_std3DQuadVerts[4];
+// GLOBAL: XWA 0xB0D000
 Std3DRenderTri g_std3DQuadTris[2];
 // GLOBAL: XWA 0x7B1CD8
 Std3DRenderStateFlags g_d3dStateFlags;
@@ -769,9 +760,6 @@ D3DInfoNode* g_d3dInfoListHead;
 int g_d3dInfoActiveCount;
 // GLOBAL: XWA 0x662968
 D3DInfoNode g_d3dInfoPool[XWA_D3DINFO_POOL_COUNT];
-#ifdef XWA_MODERN
-uint32_t g_nextD3DInfoBridgeRefId = 1;
-#endif
 // GLOBAL: XWA 0x9EA970
 float g_totalTexSwitches;
 // GLOBAL: XWA 0x9EA974
@@ -830,9 +818,8 @@ OptTexCoord g_mfdFrameQuadTexCoords[4] = {
 OptTexCoord g_backdropStripTexCoords[4];
 // GLOBAL: XWA 0x9CF73C
 OptTexCoord* g_currentQuadTexCoords = g_defaultQuadTexCoords;
-static RenderObjectListEntry g_renderObjectListEntryStorage[RENDER_OBJECT_LIST_CAPACITY];
 // GLOBAL: XWA 0x8C1638
-RenderObjectListEntry* g_renderObjectListEntries = g_renderObjectListEntryStorage;
+RenderObjectListEntry* g_renderObjectListEntries;
 // GLOBAL: XWA 0x7D4B74
 RenderObjectListEntry* g_renderListHead;
 // GLOBAL: XWA 0x8C1A80
@@ -1108,14 +1095,8 @@ RenderBatch* g_meshMultiTexBatch;
 // GLOBAL: XWA 0x7B4C00
 XwaMissionHeader g_missionHeader;
 
-static Std3DDevice g_defaultStd3DDevice = {
-	{
-		1, 1, 1, 1, 1, 0, 1, 0, 1, 1, { 0 }, 0, 0, 0, 0, 0, 4096, 4096, 0x10000, 256, 6, { 0 },
-	},
-};
-
 // GLOBAL: XWA 0x7B1CE0
-Std3DDevice* g_pStd3DCurDevice = &g_defaultStd3DDevice;
+Std3DDevice* g_pStd3DCurDevice;
 
 // GLOBAL: XWA 0x9B6CCE
 uint16_t g_sceneEdgeListHandle;
@@ -1171,35 +1152,6 @@ char std3D_SetMipmapFilter(char filterType) {
 #ifndef XWA_MODERN
 #pragma optimize("", on)
 #endif
-
-void Renderer_InitHardwareMaxQualitySettings(void) {
-	/* Port replacement for the config-to-render-global setup in Flight_Main @
-	   0x50AC9A..0x50AEFF, fixed to the highest-quality hardware profile. */
-	g_useHardware3D = 1;
-	g_bilinearEnabled = 1;
-	g_hwMipmapFilter = std3D_SetMipmapFilter(2);
-	g_lodDistanceScale = 0.4f;
-	g_mipLodScale = 0.94736844f;
-	g_keepFullResTextures = 2;
-	g_localLightsLevel = 2;
-	g_specularEnabled = 1;
-	g_dirLightingEnabled = 1;
-	g_forcedLodLevel = 0;
-	Renderer_InitD3DRenderStatePresets();
-}
-
-void Renderer_InitFrontendHardwareSettings(void) {
-	/* Original frontend render globals before Flight_Main applies flight graphics config. */
-	g_useHardware3D = 1;
-	g_bilinearEnabled = 1;
-	g_hwMipmapFilter = std3D_SetMipmapFilter(2);
-	g_keepFullResTextures = 1;
-	g_localLightsLevel = 1;
-	g_specularEnabled = 1;
-	g_dirLightingEnabled = 1;
-	g_forcedLodLevel = 0;
-	Renderer_InitD3DRenderStatePresets();
-}
 
 // FUNCTION: XWA 0x4531D0
 int16_t Renderer_CanUseBilinearFiltering(void) {

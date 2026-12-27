@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_button.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/frontend_geometry.h"
@@ -38,6 +40,7 @@ void FrontendButton_EnableOverlayText(void) {
 // FUNCTION: XWA 0x556AF0
 void FrontendButton_DisableOverlayText(void) { g_buttonOverlayTextEnabled = 0; }
 
+// FUNCTION: XWA 0x556B00
 void FrontendButton_UsePressedOverlayStyle(void) { g_buttonOverlayPressedStyle = 1; }
 
 // FUNCTION: XWA 0x556B10
@@ -147,7 +150,6 @@ void FrontendButton_DrawSpriteAndTooltip(FrontendRect* rect, const char* spriteN
 	}
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x5568E0
 int FrontendButton_DrawCenteredTintedSpriteWithTooltip(FrontendRect* rect, const char* spriteName,
 													   const char* tooltipText, unsigned int tintColor) {
@@ -179,7 +181,6 @@ int FrontendButton_DrawCenteredTintedSpriteWithTooltip(FrontendRect* rect, const
 	return result;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x555FE0
 int FrontendButton_HandleTextButton(FrontendRect* rect, char* text, unsigned int fontSize, int normalColor,
 									int hoverSlot, char* clickSoundName) {
@@ -218,7 +219,6 @@ int FrontendButton_HandleTextButton(FrontendRect* rect, char* text, unsigned int
 	return 0;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x556100
 int FrontendButton_DrawMenuButton(int x, int y, const char* str, unsigned int fontSize, int color,
 								  int buttonId, int rightAlign, char* soundName) {
@@ -306,7 +306,6 @@ int FrontendButton_DrawSimpleSpriteHitTest(FrontendRect* rect, const char* norma
 	}
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x556660
 int FrontendButton_DrawSpriteHitTest(FrontendRect* rect, const char* normalSprite, const char* pressedSprite,
 									 const char* tooltipText, int fontSize, int textColor, int hoverSlot,

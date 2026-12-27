@@ -2,7 +2,6 @@
 #define XWA_ASSETS_STRING_TABLE_H
 
 #include "xwa/assets/object_type.h"
-#include "xwa/assets/ui_string.h"
 #include "xwa/util/memory.h"
 
 #ifdef __cplusplus
@@ -14,6 +13,12 @@ enum {
 	XWA_GOAL_CONDITION_TEXT_SLOTS = 15,
 	XWA_GOAL_CONDITION_TEXT_COUNT = XWA_GOAL_CONDITION_COUNT * XWA_GOAL_CONDITION_TEXT_SLOTS,
 	XWA_CRAFT_GENDER_COUNT = 222,
+#ifdef XWA_MODERN
+	/* The exe writes the name of record 234 past the end of its table. */
+	XWA_SPECIES_NAME_PLURAL_COUNT = 235,
+#else
+	XWA_SPECIES_NAME_PLURAL_COUNT = 225,
+#endif
 };
 
 typedef enum PanelStringId {
@@ -135,18 +140,11 @@ typedef enum HangarMiscStringId {
 } HangarMiscStringId;
 
 extern MemoryHandle g_stringDataHandle;
-extern int g_gameStringCount;
-extern int g_stringDataBufferSize;
-extern int g_stringDataBufferUsed;
-extern int* g_uiStringOffsets;
-extern char* g_uiStringData;
-extern int g_uiStringCount;
-extern int g_uiStringCapacity;
 
 extern char* g_strDamageSystemNames[12];
 extern char* g_strFileErrorMessages[5];
 extern char* g_strDiskIoMessages[43];
-extern char* g_strPressSpaceBar;
+extern char* g_strGoalEscape[1];
 extern char* g_strGoalCondMasculine[XWA_GOAL_CONDITION_TEXT_COUNT];
 extern char* g_strGoalCondFeminine[XWA_GOAL_CONDITION_TEXT_COUNT];
 extern char* g_strGoalCondNeutered[XWA_GOAL_CONDITION_TEXT_COUNT];
@@ -179,10 +177,7 @@ extern char* g_strWarheadNames[16];
 extern char* g_strWarheadUnknown;
 extern char* g_strWarheadSurvivors;
 extern char* g_strBuoyNames[14];
-extern char* g_strSpeciesNamesLong[222];
-extern char* g_strSpeciesNamesPlural[225];
-extern char* g_strDefaultModelName;
-extern char* g_strSpeciesNames[222];
+extern char* g_strSpeciesNamesPlural[XWA_SPECIES_NAME_PLURAL_COUNT];
 extern char* g_strWingmanCommands[11];
 extern char* g_strFlightCmdMainMenu[10];
 extern char* g_strFlightCmdSubMenu[5];
@@ -199,10 +194,7 @@ extern char* g_strYardStrings[19];
 extern char* g_strDiStrings[12];
 extern unsigned char g_craftGender[XWA_CRAFT_GENDER_COUNT];
 
-int StringTable_LoadGameStrings(void);
-int FrontendString_LoadTable(char* fileName);
-void FrontendString_UnloadTable(void);
-const char* FrontendString_Get(UIString index);
+void StringTable_LoadGameStrings(void);
 
 #ifdef __cplusplus
 }

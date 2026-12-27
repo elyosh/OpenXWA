@@ -1,5 +1,6 @@
 #include "xwa/flight/fediskio.h"
-#include "xwa/flight/net_session.h"
+#include "xwa/flight/object/collision_opt.h"
+#include "xwa/net/net_session.h"
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer_internal.h"
 
@@ -17,16 +18,10 @@
 #include "xwa/assets/model_bounds.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/object/laser.h"
+#include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/model_roles.h"
-
-#ifndef XWA_MODERN
-__declspec(dllimport) void __stdcall OutputDebugStringA(const char* outputString);
-extern void(__stdcall* g_OutputDebugStringA)(const char* outputString);
-#else
-static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", outputString); }
-#define g_OutputDebugStringA OutputDebugStringA
-#endif
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 // GLOBAL: XWA 0x5A9EEC
 static float g_shieldGlowTurboScale = 0.60000002f;
@@ -68,7 +63,7 @@ const float g_engineGlowFlickerScale = 0.0040000002f;
 // GLOBAL: XWA 0x5A9420
 const float g_engineGlowOne = 1.0f;
 // GLOBAL: XWA 0x5A9428
-const double g_engineGlowThrottleScale = 0.00001525902189669642;
+const double g_engineGlowThrottleScale = 1.5259021896696422e-05;
 // GLOBAL: XWA 0x5A9430
 const float g_engineGlowMinimumScale = 0.34999999f;
 // GLOBAL: XWA 0x5A9438
@@ -960,7 +955,7 @@ void GlowMark_BeginMeshFacePatch(ObjectMeshTextureLayerBlock* patch) {
 	patch->meshVertexArrays[patch->facePatchCount] = (Vec3f*)g_glowMarkMeshVertexArray;
 
 	if (g_glowMarkMeshVertexCount > 511) {
-		g_OutputDebugStringA("TooManyVerts");
+		OutputDebugStringA("TooManyVerts");
 	}
 
 	coordinateIndex = 0;
@@ -1229,7 +1224,7 @@ void GlowMark_CreateEngineKnockoutBlastMark(unsigned int objectIndex, uint8_t em
 
 				request->worldSegmentMode = 0;
 				request->deriveUvAxesFromReference = 0;
-				memcpy(&request->geom.plane, &glow->position, sizeof(request->geom.plane));
+				memcpy(&request->plane, &glow->position, sizeof(request->plane));
 				request->scaleU = scaleU;
 				request->scaleV = scaleV;
 				request->persistentUntilCleared = 0;
@@ -1292,7 +1287,7 @@ char GlowMark_SpawnLocalPlayerHitEffects(void) {
 
 	spawnCount = (int)((uint16_t)GameRand2() % 5) + 5;
 	objectType = g_objectTable[objectIndex].objectType;
-	loadedModelSlot = &g_loadedModels.byObjectType[(uint16_t)objectType];
+	loadedModelSlot = &g_loadedModels[(uint16_t)objectType];
 	savedModelHandle = *loadedModelSlot;
 	if (g_players[g_localPlayer].currentSeatIdx != 0) {
 		ModelDefIndex modelIndex;
@@ -1308,9 +1303,9 @@ char GlowMark_SpawnLocalPlayerHitEffects(void) {
 			g_modelDefs[modelIndex].turretObjectType[g_players[g_localPlayer].currentSeatIdx - 1];
 #endif
 		if (turretObjectType != 0) {
-			*loadedModelSlot = g_loadedModels.byObjectType[turretObjectType];
+			*loadedModelSlot = g_loadedModels[turretObjectType];
 		} else {
-			g_OutputDebugStringA("Can't find cockpit model\n");
+			OutputDebugStringA("Can't find cockpit model\n");
 		}
 	} else {
 		*loadedModelSlot = g_cockpitModel;
@@ -1367,7 +1362,7 @@ char GlowMark_SpawnLocalPlayerHitEffects(void) {
 					request->scaleU = scale;
 					request->scaleV = scale;
 					request->worldSegmentMode = 0;
-					memcpy(&request->geom.plane, &geom, sizeof(request->geom.plane));
+					memcpy(&request->plane, &geom, sizeof(request->plane));
 					request->deriveUvAxesFromReference = 0;
 					request->objectIndex = objectIndex;
 					request->persistentUntilCleared = 0;
@@ -1410,7 +1405,7 @@ char GlowMark_SpawnLocalPlayerHitEffects(void) {
 					GlowMarkRequest* oldHead;
 
 					request->worldSegmentMode = 0;
-					memcpy(&request->geom.plane, &geom, sizeof(request->geom.plane));
+					memcpy(&request->plane, &geom, sizeof(request->plane));
 					request->deriveUvAxesFromReference = 0;
 					request->scaleU = 50.0f;
 					request->scaleV = 50.0f;
@@ -1755,9 +1750,9 @@ void EngineGlow_BuildRectQuadCorners(const OptEngineGlow* glow, int* viewQuad, f
 	upScale = (float)(glow->dimensions.x * clampedScale * g_engineGlowRectHalfScale);
 	rightScale = clampedScale * glow->dimensions.y * g_engineGlowRectHalfScale;
 
-	upX = (int)((double)upAxisView[0] * upScale * g_engineGlowRectQ15Scale);
-	upY = (int)((double)upAxisView[1] * upScale * g_engineGlowRectQ15Scale);
-	upZ = (int)((double)upAxisView[2] * upScale * g_engineGlowRectQ15Scale);
+	upX = (int)(upAxisView[0] * upScale * g_engineGlowRectQ15Scale);
+	upY = (int)(upAxisView[1] * upScale * g_engineGlowRectQ15Scale);
+	upZ = (int)(upAxisView[2] * upScale * g_engineGlowRectQ15Scale);
 
 	rightOffset.x = (int)((double)rightAxisView[0] * rightScale * g_engineGlowRectQ15Scale);
 	rightOffset.y = (int)((double)rightAxisView[1] * rightScale * g_engineGlowRectQ15Scale);
@@ -1788,20 +1783,9 @@ void EngineGlow_BuildRectQuadCorners(const OptEngineGlow* glow, int* viewQuad, f
 void EngineGlow_ExtrudeQuadAlongViewNormal(int* viewQuad, const int* lookAxisView, int depthScaleQ15) {
 	int centerDot;
 	int cornerIndex;
-	int lookX;
-	int lookY;
-	int lookZ;
-	int centerX;
-	int centerY;
-	int centerZ;
 
-	lookZ = lookAxisView[2];
-	lookY = lookAxisView[1];
-	lookX = lookAxisView[0];
-	centerZ = viewQuad[2];
-	centerY = viewQuad[1];
-	centerX = viewQuad[0];
-	centerDot = Xwa_Dot3Q15ReuseXSlot(lookX, lookY, lookZ, centerX, centerY, centerZ);
+	centerDot = Math_Dot3Q15(viewQuad[0], viewQuad[1], viewQuad[2], lookAxisView[0], lookAxisView[1],
+							 lookAxisView[2]);
 
 	for (cornerIndex = 1; cornerIndex < 5; ++cornerIndex) {
 		int zDelta;
@@ -1820,26 +1804,22 @@ void EngineGlow_ExtrudeQuadAlongViewNormal(int* viewQuad, const int* lookAxisVie
 		}
 		zDelta -= otherZ;
 
-		deltaX = Xwa_Q15MulReuseFirstSlot(zDelta, lookAxisView[0]);
-		deltaY = Xwa_Q15MulReuseFirstSlot(zDelta, lookAxisView[1]);
-		deltaZ = Xwa_Q15MulReuseFirstSlot(zDelta, lookAxisView[2]);
+		deltaX = Math_MulQ15(zDelta, lookAxisView[0]);
+		deltaY = Math_MulQ15(zDelta, lookAxisView[1]);
+		deltaZ = Math_MulQ15(zDelta, lookAxisView[2]);
 		if (zDelta < 0) {
 			scaleQ15 = 10000;
 		} else {
 			scaleQ15 = depthScaleQ15;
 		}
 
-		deltaX = Xwa_Q15MulReuseFirstSlot(deltaX, scaleQ15);
-		deltaY = Xwa_Q15MulReuseFirstSlot(deltaY, scaleQ15);
-		deltaZ = Xwa_Q15MulReuseFirstSlot(deltaZ, scaleQ15);
+		deltaX = Math_MulQ15(deltaX, scaleQ15);
+		deltaY = Math_MulQ15(deltaY, scaleQ15);
+		deltaZ = Math_MulQ15(deltaZ, scaleQ15);
 		viewQuad[cornerIndex * 3 + 2] += deltaZ;
 		viewQuad[cornerIndex * 3] += deltaX;
 		viewQuad[cornerIndex * 3 + 1] += deltaY;
 	}
-}
-
-static __inline int EngineGlow_MeshRotationAngleQ16(unsigned char meshRotation) {
-	return (int16_t)((uint16_t)(unsigned char)-meshRotation << 8);
 }
 
 // FUNCTION: XWA 0x42DB60
@@ -1875,9 +1855,8 @@ int16_t EngineGlow_BuildProjectedQuad(unsigned int objIdx, const OptEngineGlow* 
 	positionZ = (int)glow->position.z;
 	g_rotatedZ = positionZ;
 	if (meshRotation) {
-		ModelMesh_ApplyAnimatedMeshRotationToPoint(
-			(int16_t)EngineGlow_MeshRotationAngleQ16((unsigned char)meshRotation),
-			(uint16_t)objectTypeForMesh, meshIdx, g_rotatedX, g_rotatedY, positionZ);
+		ModelMesh_ApplyAnimatedMeshRotationToPoint((uint8_t)-meshRotation << 8, (uint16_t)objectTypeForMesh,
+												   meshIdx, g_rotatedX, g_rotatedY, positionZ);
 		positionZ = g_rotatedZ;
 	}
 
@@ -1915,9 +1894,8 @@ int16_t EngineGlow_BuildProjectedQuad(unsigned int objIdx, const OptEngineGlow* 
 	positionZ = (int)(glow->lookAxis.z * 32767.0);
 	g_rotatedZ = positionZ;
 	if (meshRotation) {
-		ModelMesh_ApplyAnimatedMeshRotationToPoint(
-			(int16_t)EngineGlow_MeshRotationAngleQ16((unsigned char)meshRotation),
-			(uint16_t)objectTypeForMesh, meshIdx, g_rotatedX, g_rotatedY, positionZ);
+		ModelMesh_ApplyAnimatedMeshRotationToPoint((uint8_t)-meshRotation << 8, (uint16_t)objectTypeForMesh,
+												   meshIdx, g_rotatedX, g_rotatedY, positionZ);
 		positionZ = g_rotatedZ;
 	}
 	pai_RotateLocalVectorToWorldScratchMaybeStatic(&g_objectTable[objIdx], g_rotatedX, positionZ,
@@ -1931,9 +1909,8 @@ int16_t EngineGlow_BuildProjectedQuad(unsigned int objIdx, const OptEngineGlow* 
 	positionZ = (int)(glow->rightAxis.z * 32767.0);
 	g_rotatedZ = positionZ;
 	if (meshRotation) {
-		ModelMesh_ApplyAnimatedMeshRotationToPoint(
-			(int16_t)EngineGlow_MeshRotationAngleQ16((unsigned char)meshRotation),
-			(uint16_t)objectTypeForMesh, meshIdx, g_rotatedX, g_rotatedY, positionZ);
+		ModelMesh_ApplyAnimatedMeshRotationToPoint((uint8_t)-meshRotation << 8, (uint16_t)objectTypeForMesh,
+												   meshIdx, g_rotatedX, g_rotatedY, positionZ);
 		positionZ = g_rotatedZ;
 	}
 	pai_RotateLocalVectorToWorldScratchMaybeStatic(&g_objectTable[objIdx], g_rotatedX, positionZ,
@@ -1947,9 +1924,8 @@ int16_t EngineGlow_BuildProjectedQuad(unsigned int objIdx, const OptEngineGlow* 
 	positionZ = (int)(glow->upAxis.z * 32767.0);
 	g_rotatedZ = positionZ;
 	if (meshRotation) {
-		ModelMesh_ApplyAnimatedMeshRotationToPoint(
-			(int16_t)EngineGlow_MeshRotationAngleQ16((unsigned char)meshRotation),
-			(uint16_t)objectTypeForMesh, meshIdx, g_rotatedX, g_rotatedY, positionZ);
+		ModelMesh_ApplyAnimatedMeshRotationToPoint((uint8_t)-meshRotation << 8, (uint16_t)objectTypeForMesh,
+												   meshIdx, g_rotatedX, g_rotatedY, positionZ);
 		positionZ = g_rotatedZ;
 	}
 	pai_RotateLocalVectorToWorldScratchMaybeStatic(&g_objectTable[objIdx], g_rotatedX, positionZ,
@@ -2002,10 +1978,10 @@ int16_t EngineGlow_BuildProjectedQuad(unsigned int objIdx, const OptEngineGlow* 
 		centerY = outViewQuad[1];
 		centerZ = outViewQuad[2];
 
-		dotFirst = Xwa_Q15Mul(firstAxisView[0], centerX) + Xwa_Q15Mul(firstAxisView[1], centerY) +
-				   Xwa_Q15Mul(firstAxisView[2], centerZ);
-		dotSecond = Xwa_Q15Mul(secondAxisView[0], centerX) + Xwa_Q15Mul(secondAxisView[1], centerY) +
-					Xwa_Q15Mul(secondAxisView[2], centerZ);
+		dotFirst = Math_Dot3Q15(outViewQuad[0], outViewQuad[1], outViewQuad[2], firstAxisView[0],
+								firstAxisView[1], firstAxisView[2]);
+		dotSecond = Math_Dot3Q15(outViewQuad[0], outViewQuad[1], outViewQuad[2], secondAxisView[0],
+								 secondAxisView[1], secondAxisView[2]);
 		dotSecondForLength = (float)dotSecond;
 		dotLength =
 			(float)sqrt((double)dotFirst * (double)dotFirst + dotSecondForLength * dotSecondForLength);
@@ -2074,9 +2050,7 @@ int EngineGlow_AdjustSuperStarDestroyerDepth(int objIdx, int sortDepth, const Op
 	int deltaX;
 	int deltaY;
 	int deltaZ;
-	int cachedUpX;
-	int cachedUpY;
-	int cachedUpZ;
+	int upDot;
 	int roughDistance;
 	double viewUpRatio;
 
@@ -2085,16 +2059,12 @@ int EngineGlow_AdjustSuperStarDestroyerDepth(int objIdx, int sortDepth, const Op
 	deltaX = g_players[g_localPlayer].viewState.savedTargetX - obj->world_x;
 	deltaY = g_players[g_localPlayer].viewState.savedTargetY - obj->world_y;
 	deltaZ = g_players[g_localPlayer].viewState.savedTargetZ - obj->world_z;
-	objIdx = deltaX;
 
 	mobj = obj->mobj;
-	cachedUpZ = mobj->cachedUpZ;
-	cachedUpY = mobj->cachedUpY;
-	cachedUpX = mobj->cachedUpX;
-	objIdx = Xwa_Dot3Q15ReuseXSlot(cachedUpX, cachedUpY, cachedUpZ, objIdx, deltaY, deltaZ);
+	upDot = Math_Dot3Q15(deltaX, deltaY, deltaZ, mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ);
 
 	roughDistance = collide_roughdistance3d(deltaX, deltaY, deltaZ);
-	viewUpRatio = (double)objIdx / (double)(unsigned int)roughDistance;
+	viewUpRatio = (double)upDot / (double)(unsigned int)roughDistance;
 	if (viewUpRatio > 0.15000001f) {
 		sortDepth += (int)(glow->dimensions.x * viewUpRatio);
 		return sortDepth;

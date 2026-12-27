@@ -1,9 +1,9 @@
 #ifndef XWA_FLIGHT_HANGAR_H
 #define XWA_FLIGHT_HANGAR_H
 
-#include <stdint.h>
+#include "xwa/flight/object/object.h"
 
-#include "xwa/flight/object/object.h" /* Q16Angle, ObjectTypeId, ObjectIndex */
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -106,17 +106,6 @@ void Hangar_RenderScene(void);
 void Hangar_RenderFourStepCameraTransition(void);
 void Hangar_LaunchPlayerCraft(void);
 int Hangar_UpdateLaunch(int dtMs);
-int Hangar_BeginEnterCraft(uint16_t fromObjIdx);
-#ifdef XWA_MODERN
-/* Consume a request to resume the original ready loop from the host task. */
-int Hangar_TakeReadyLoopRequest(void);
-/* Complete a pending nonblocking options modal before hangar timing resumes. */
-int Hangar_ContinueOptionsModal(void);
-/* Starts the hangar's high-rate cadence again, and reads the crane's and
-   droids' directions from their mesh rotations. Film recording and playback
-   call it at the film's first step. */
-void Hangar_ModernRestartCadence(void);
-#endif
 int Hangar_EnterCraft(uint16_t fromObjIdx);
 void Hangar_HandleInput(void);
 void Hangar_SetCameraShot(int shotIndex);
@@ -137,8 +126,8 @@ void Hangar_PopulateProvingGroundMenu(int level);
 void Hangar_BuildCraftSelectMenu(void);
 void Hangar_BuildCounterSelectMenu(void);
 ObjectIndex Hangar_SwitchPlayerCraft(int newObjectType);
-void Hangar_FormatCountermeasureName(int16_t cmTypeId, char* outBuf);
-void Hangar_FormatBeamSystemName(int16_t beamTypeId, char* outBuf);
+void Hangar_FormatCountermeasureName(uint16_t cmTypeId, char* outBuf);
+void Hangar_FormatBeamSystemName(uint16_t beamTypeId, char* outBuf);
 void Hangar_RenderReadyScreen(void);
 
 /* Hangar-TU globals with non-hangar names (grouped in the hangar data block). */

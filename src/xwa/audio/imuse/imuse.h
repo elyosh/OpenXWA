@@ -5,13 +5,11 @@
 extern "C" {
 #endif
 
+#include "aeron/compat/dsound.h"
+
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
-
-#ifdef XWA_MODERN
-#include "aeron/sync.h"
-#endif
 
 typedef int (*ImHostCallback)(void);
 
@@ -264,21 +262,6 @@ typedef struct ImScriptEntry {
 	int fadeMs;
 } ImScriptEntry;
 
-typedef struct ImWaveFormatEx {
-	uint16_t wFormatTag;
-	uint16_t nChannels;
-	uint32_t nSamplesPerSec;
-	uint32_t nAvgBytesPerSec;
-	uint16_t nBlockAlign;
-	uint16_t wBitsPerSample;
-	uint16_t cbSize;
-} ImWaveFormatEx;
-
-typedef struct ImTimeCaps {
-	unsigned int wPeriodMin;
-	unsigned int wPeriodMax;
-} ImTimeCaps;
-
 typedef struct ImCriticalSection {
 #ifdef XWA_MODERN
 	void* mutex; /* AeronMutex* */
@@ -292,30 +275,7 @@ typedef struct ImCriticalSection {
 #endif
 } ImCriticalSection;
 
-#ifdef XWA_MODERN
-/* Backs the wave, nav and mcmp critical sections. Enter/Leave on an
-   uninitialised section are no-ops. */
-void ImPlatformCsInit(ImCriticalSection* critSec);
-void ImPlatformCsEnter(ImCriticalSection* critSec);
-void ImPlatformCsLeave(ImCriticalSection* critSec);
-void ImPlatformCsDelete(ImCriticalSection* critSec);
-
-/* Marks globals shared between the game thread and the iMUSE timer thread. */
-#define IM_CROSS_THREAD volatile
-
-#define IM_ATOMIC_LOAD(v) Aeron_AtomicLoad((volatile int*)&(v))
-#define IM_ATOMIC_STORE(v, x) Aeron_AtomicStore((volatile int*)&(v), (int)(x))
-#define IM_ATOMIC_INC(v) ((void)Aeron_AtomicAdd((volatile int*)&(v), 1))
-#define IM_ATOMIC_DEC(v) ((void)Aeron_AtomicAdd((volatile int*)&(v), -1))
-#else
-#define IM_CROSS_THREAD
-#define IM_ATOMIC_LOAD(v) (v)
-#define IM_ATOMIC_STORE(v, x) ((void)((v) = (x)))
-#define IM_ATOMIC_INC(v) ((void)++(v))
-#define IM_ATOMIC_DEC(v) ((void)--(v))
-#endif
-
-extern IM_CROSS_THREAD int g_imBusyCount;
+extern int g_imBusyCount;
 extern void* g_imDirectSoundDevice;
 extern int g_imRunning;
 extern int g_imInitialized;
@@ -357,7 +317,7 @@ extern int g_imMaxTracks[7];
 extern ImTrack g_imTrackPool[16];
 extern int g_imEnginePaused;
 extern int g_imLastHeartbeatMs;
-extern IM_CROSS_THREAD int g_imHeartbeatGuard;
+extern int g_imHeartbeatGuard;
 extern int g_imPauseCount;
 extern int g_imTriggerClockAccum;
 extern int g_imVolDuckClockAccum;
@@ -399,7 +359,7 @@ extern ImSoundFile* g_imStreamSoundList;
 extern int g_imFilelistReady;
 extern unsigned char g_imPanVolTable[17 * 17];
 extern int g_imMixBuffer[4096];
-extern ImWaveFormatEx g_imOutputWaveFormat;
+extern DSWaveFormat g_imOutputWaveFormat;
 extern int g_imRenderRate;
 extern unsigned int g_imRenderFrameLen;
 extern int g_imRenderFramesPending;
@@ -408,18 +368,18 @@ extern int g_imDSWriteBlock;
 extern int g_imDSWriteCursor;
 extern uint32_t g_imDSLockBytes2;
 extern unsigned int uDelay;
-extern IM_CROSS_THREAD unsigned int g_imTimerTicks;
+extern unsigned int g_imTimerTicks;
 extern int g_imDSBlockCount;
 extern ImCriticalSection g_imWaveCritSec;
 extern int g_imDSPlayCursor;
 extern uint32_t g_imDSLockBytes1;
 extern unsigned int uPeriod;
 extern unsigned int uTimerID;
-extern void* g_imDirectSound;
-extern void* g_imDSoundBuffer;
-extern IM_CROSS_THREAD int g_imDSPaused;
+extern IDirectSound* g_imDirectSound;
+extern IDirectSoundBuffer* g_imDSoundBuffer;
+extern int g_imDSPaused;
 extern void* hObject;
-extern IM_CROSS_THREAD int g_imWaveCsInitialized;
+extern int g_imWaveCsInitialized;
 extern int g_imDSFillToggle;
 extern int g_imDSLocked;
 extern void* g_imDSLockPtr1;
@@ -557,12 +517,8 @@ ImStreamSlot* ImStreamOpen(unsigned int bufId, int soundId, unsigned int maxRead
 int ImWaveOutStart(void);
 void ImWaveOutStop(void);
 void ImCreateSoundBuffer(int blockCount);
-#ifndef XWA_MODERN
-void __stdcall ImTimerCallback(unsigned int timerId, unsigned int msg, uintptr_t user, uintptr_t dw1,
-							   uintptr_t dw2);
-#else
-void ImTimerCallback(unsigned int timerId, unsigned int msg, uintptr_t user, uintptr_t dw1, uintptr_t dw2);
-#endif
+void AERON_DXAPI ImTimerCallback(unsigned int timerId, unsigned int msg, uintptr_t user, uintptr_t dw1,
+								 uintptr_t dw2);
 void ImHeartbeat(void);
 int ImStreamGetOffset(ImStreamSlot* stream);
 int ImStreamGetFileSize(ImStreamSlot* stream);

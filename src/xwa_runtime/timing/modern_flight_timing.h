@@ -1,6 +1,9 @@
 #ifndef XWA_RUNTIME_MODERN_FLIGHT_TIMING_H
 #define XWA_RUNTIME_MODERN_FLIGHT_TIMING_H
 
+#ifdef XWA_MODERN
+#include "xwa_runtime/runtime/state_cursor.h"
+
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -18,9 +21,23 @@ typedef struct XwaModernAiCadence {
 } XwaModernAiCadence;
 
 void XwaModernFlightTiming_Configure(int requested_step_ticks);
+/* The step length of a multiplayer flight. The host chooses it and sends it
+   before the flight starts, because all computers must run the same steps.
+   XwaModernFlightTiming_SetNetworkStepTicks returns 0 if the length can't be
+   used: it must be 1, 2, 4 or 8. */
+int XwaModernFlightTiming_HostStepTicks(void);
+int XwaModernFlightTiming_SetNetworkStepTicks(int step_ticks);
 void XwaModernFlightTiming_BeginSession(int player_count);
 void XwaModernFlightTiming_EndSession(void);
 int XwaModernFlightTiming_StepTicks(void);
+
+/* Saves and restores the ticks that wait for the next step of 8 ticks, for a
+   multiplayer flight (flight_checkpoint.h). Those of the local transient
+   objects and the impact marks aren't saved: these only exist on this
+   computer. */
+enum { XWA_MODERN_FLIGHT_TIMING_STATE_SIZE = 5 };
+void XwaModernFlightTiming_PutState(XwaStateCursor* cursor);
+void XwaModernFlightTiming_RestoreState(XwaStateCursor* cursor);
 /* How much Sound_FlushQueuedEffects lowers the priority of the playing
    sounds at game time `game_time`. The original flushes once per flight
    frame, and its flight frames are 8 ticks apart, so a playing sound loses 1
@@ -45,6 +62,8 @@ void XwaModernFlightTiming_BeginAdvance(uint16_t elapsed_ticks);
    step. Film recording and playback call it at the same step, so that the
    cadences run on the same steps in both. */
 void XwaModernFlightTiming_RestartCadence(uint16_t elapsed_ticks);
+/* Whether this step is one of the 8-tick steps of the original. Always 1 in
+   compatibility timing. */
 int XwaModernFlightTiming_IsLegacyCadenceDue(void);
 XwaModernAiCadence XwaModernFlightTiming_BeginAiAdvance(uint16_t elapsed_ticks);
 /* Number of AI steps started by XwaModernFlightTiming_BeginAiAdvance since
@@ -57,6 +76,10 @@ int XwaModernFlightTiming_ScaleStepTicks(int step_start_time, uint16_t elapsed_t
 
 #ifdef __cplusplus
 }
+#endif
+#else
+#define XwaModernFlightTiming_ScaleStepTicks(stepStartTime, elapsedTicks, rate, divisor)                     \
+	((elapsedTicks) * (rate) / (divisor))
 #endif
 
 #endif

@@ -18,12 +18,15 @@
 #include "xwa/flight/object/laser.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
+#include "xwa/flight/user.h"
 #include "xwa/math/trig2.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/random.h"
 #include "xwa/util/string.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/compat/win32_api.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/audio/sound_banks.h"
 #include "xwa_runtime/models/craft_definitions.h"
@@ -36,15 +39,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#ifndef XWA_MODERN
-__declspec(dllimport) void __stdcall OutputDebugStringA(const char* lpOutputString);
-extern void(__stdcall* g_OutputDebugStringA)(const char* outputString);
-#define FSFX_OUTPUT_DEBUG_STRING g_OutputDebugStringA
-#else
-static void Fsfx_OutputDebugString(const char* outputString) { DebugPrintf("%s", outputString); }
-#define FSFX_OUTPUT_DEBUG_STRING Fsfx_OutputDebugString
-#endif
 
 // GLOBAL: XWA 0x7B6FF4
 unsigned char g_fsfxVoiceQueueCount;
@@ -96,12 +90,12 @@ uint8_t g_fsfxVoiceQueueCategory[128];
 int g_fsfxVoiceQueueSfxSlot[128];
 // GLOBAL: XWA 0x9E8D40
 int g_fsfxVoiceQueueObjIdx[128];
-// GLOBAL: XWA 0x9CFD60
 #ifdef XWA_MODERN
 /* One entry for each slot of the object table, which can have more than the
  * original's 1664 slots. */
 int g_fsfxTacOfficerLastSpeakSecondsByObj[XWA_MAX_OBJECTS];
 #else
+// GLOBAL: XWA 0x9CFD60
 int g_fsfxTacOfficerLastSpeakSecondsByObj[1664];
 #endif
 // GLOBAL: XWA 0x9D1AA0
@@ -211,6 +205,7 @@ const float g_fsfxHighQualityPitchFrequency = 22050.0f;
 // GLOBAL: XWA 0x5A94B4
 const float g_fsfxLowQualityPitchFrequency = 11025.0f;
 
+// FUNCTION: XWA 0x43A090
 void fsfx_UnloadAllEffects_Thunk(void) { Sound_UnloadAllEffects(); }
 
 // FUNCTION: XWA 0x43A0A0
@@ -293,11 +288,7 @@ int fsfx_LoadSfxList(char* fileName, int baseSoundId, const char* waveDir) {
 	loadedCount = 0;
 	currentSfxSlot = baseSoundId;
 
-#ifdef XWA_MODERN
-	if (File_ReadLine(stream, buffer, sizeof(buffer))) {
-#else
-	if (fgets(buffer, sizeof(buffer), stream) != NULL) {
-#endif
+	if (File_ReadLine(stream, buffer, sizeof(buffer)) != NULL) {
 		voiceVariantCount = g_fsfxVoiceCategoryVariantCount;
 		voiceLoadFlags = g_fsfxVoiceCategoryLoadFlags;
 		do {
@@ -456,11 +447,7 @@ int fsfx_LoadSfxList(char* fileName, int baseSoundId, const char* waveDir) {
 			++currentSfxSlot;
 			++loadedCount;
 			g_fsfxLoaded = 1;
-#ifdef XWA_MODERN
-		} while (File_ReadLine(stream, buffer, sizeof(buffer)));
-#else
-		} while (fgets(buffer, sizeof(buffer), stream) != NULL);
-#endif
+		} while (File_ReadLine(stream, buffer, sizeof(buffer)) != NULL);
 	}
 
 	FeDiskIo_CloseGlobalStream(0);
@@ -470,31 +457,6 @@ int fsfx_LoadSfxList(char* fileName, int baseSoundId, const char* waveDir) {
 
 	return loadedCount;
 }
-
-#define FSFX_LOAD_NAMED_MISSION_VOICE(slotIdx, filePath, displayLabel)                                       \
-	do {                                                                                                     \
-		int baseSoundIdForVoice;                                                                             \
-		strcpy(fileName, filePath);                                                                          \
-		g_fsfxMissionVoiceFgSlots[(slotIdx)].flightGroupIdx = (int16_t)fgIdx;                                \
-		g_fsfxVoiceLoadFilter = -3;                                                                          \
-		DebugPrintfChannel(0x4000, "Loading wingman %s...\n", displayLabel);                                 \
-		baseSoundIdForVoice = 196 * voiceSlot + 266;                                                         \
-		fsfx_LoadSfxList(fileName, baseSoundIdForVoice, g_fsfxWaveDir);                                      \
-		g_fsfxMissionVoiceBaseSfxSlot[(slotIdx)] = baseSoundIdForVoice;                                      \
-		++g_fsfxLoadedWingmanVoiceCount;                                                                     \
-		++voiceSlot;                                                                                         \
-	} while (0)
-
-#define FSFX_LOAD_REBEL_PILOT_VOICE(usedIndex, slotIdx, filePath, displayLabel, duplicateText)               \
-	do {                                                                                                     \
-		if (usedVoice[(usedIndex)]) {                                                                        \
-			FSFX_OUTPUT_DEBUG_STRING(duplicateText);                                                         \
-		} else {                                                                                             \
-			usedVoice[(usedIndex)] = 1;                                                                      \
-			namedLeaderLoaded = 1;                                                                           \
-		}                                                                                                    \
-		FSFX_LOAD_NAMED_MISSION_VOICE((slotIdx), filePath, displayLabel);                                    \
-	} while (0)
 
 // FUNCTION: XWA 0x43A590
 void fsfx_LoadMissionVoiceSfx(void) {
@@ -668,65 +630,258 @@ void fsfx_LoadMissionVoiceSfx(void) {
 						namedLeaderLoaded = 0;
 						if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "AERON") == 0) {
 							namedLeaderLoaded = 1;
-							FSFX_LOAD_NAMED_MISSION_VOICE(0, "wave\\aeron.lst", "Aeron");
+							strcpy(fileName, "wave\\aeron.lst");
+							g_fsfxMissionVoiceFgSlots[0].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Aeron");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[0] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "EMON") == 0) {
 							namedLeaderLoaded = 1;
-							FSFX_LOAD_NAMED_MISSION_VOICE(1, "wave\\emon.lst", "Emon");
+							strcpy(fileName, "wave\\emon.lst");
+							g_fsfxMissionVoiceFgSlots[1].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Emon");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[1] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "EMKAY") == 0) {
 							namedLeaderLoaded = 1;
-							FSFX_LOAD_NAMED_MISSION_VOICE(2, "wave\\emkay.lst", "Emkay");
+							strcpy(fileName, "wave\\emkay.lst");
+							g_fsfxMissionVoiceFgSlots[2].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Emkay");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[2] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "OLIN") == 0) {
-							FSFX_LOAD_REBEL_PILOT_VOICE(
-								9, 3, "wave\\Rspxwa10.lst", "Olin/Rebel_Pilot10",
-								"Rebel_Pilot10/Olin voice is specified as being used twice!!!\n");
+							if (usedVoice[9]) {
+								OutputDebugStringA(
+									"Rebel_Pilot10/Olin voice is specified as being used twice!!!\n");
+							} else {
+								usedVoice[9] = 1;
+								namedLeaderLoaded = 1;
+							}
+							strcpy(fileName, "wave\\Rspxwa10.lst");
+							g_fsfxMissionVoiceFgSlots[3].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Olin/Rebel_Pilot10");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[3] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "RP1") == 0) {
-							FSFX_LOAD_REBEL_PILOT_VOICE(
-								0, 4, "wave\\Rspxwa1.lst", "Rebel_Pilot1",
-								"Rebel_Pilot1 voice is specified as being used twice!!!\n");
+							if (usedVoice[0]) {
+								OutputDebugStringA(
+									"Rebel_Pilot1 voice is specified as being used twice!!!\n");
+							} else {
+								usedVoice[0] = 1;
+								namedLeaderLoaded = 1;
+							}
+							strcpy(fileName, "wave\\Rspxwa1.lst");
+							g_fsfxMissionVoiceFgSlots[4].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Rebel_Pilot1");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[4] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "RP2") == 0) {
-							FSFX_LOAD_REBEL_PILOT_VOICE(
-								1, 5, "wave\\Rspxwa2.lst", "Rebel_Pilot2",
-								"Rebel_Pilot2 voice is specified as being used twice!!!\n");
+							if (usedVoice[1]) {
+								OutputDebugStringA(
+									"Rebel_Pilot2 voice is specified as being used twice!!!\n");
+							} else {
+								usedVoice[1] = 1;
+								namedLeaderLoaded = 1;
+							}
+							strcpy(fileName, "wave\\Rspxwa2.lst");
+							g_fsfxMissionVoiceFgSlots[5].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Rebel_Pilot2");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[5] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "RP3") == 0) {
-							FSFX_LOAD_REBEL_PILOT_VOICE(
-								2, 6, "wave\\Rspxwa3.lst", "Rebel_Pilot3",
-								"Rebel_Pilot3 voice is specified as being used twice!!!\n");
+							if (usedVoice[2]) {
+								OutputDebugStringA(
+									"Rebel_Pilot3 voice is specified as being used twice!!!\n");
+							} else {
+								usedVoice[2] = 1;
+								namedLeaderLoaded = 1;
+							}
+							strcpy(fileName, "wave\\Rspxwa3.lst");
+							g_fsfxMissionVoiceFgSlots[6].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Rebel_Pilot3");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[6] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "RP4") == 0) {
-							FSFX_LOAD_REBEL_PILOT_VOICE(
-								3, 7, "wave\\Rspxwa4.lst", "Rebel_Pilot4",
-								"Rebel_Pilot4 voice is specified as being used twice!!!\n");
+							if (usedVoice[3]) {
+								OutputDebugStringA(
+									"Rebel_Pilot4 voice is specified as being used twice!!!\n");
+							} else {
+								usedVoice[3] = 1;
+								namedLeaderLoaded = 1;
+							}
+							strcpy(fileName, "wave\\Rspxwa4.lst");
+							g_fsfxMissionVoiceFgSlots[7].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Rebel_Pilot4");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[7] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "RP5") == 0) {
-							FSFX_LOAD_REBEL_PILOT_VOICE(
-								4, 8, "wave\\Rspxwa5.lst", "Rebel_Pilot5",
-								"Rebel_Pilot5 voice is specified as being used twice!!!\n");
+							if (usedVoice[4]) {
+								OutputDebugStringA(
+									"Rebel_Pilot5 voice is specified as being used twice!!!\n");
+							} else {
+								usedVoice[4] = 1;
+								namedLeaderLoaded = 1;
+							}
+							strcpy(fileName, "wave\\Rspxwa5.lst");
+							g_fsfxMissionVoiceFgSlots[8].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Rebel_Pilot5");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[8] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "RP6") == 0) {
-							FSFX_LOAD_REBEL_PILOT_VOICE(
-								5, 9, "wave\\Rspxwa6.lst", "Rebel_Pilot6",
-								"Rebel_Pilot6 voice is specified as being used twice!!!\n");
+							if (usedVoice[5]) {
+								OutputDebugStringA(
+									"Rebel_Pilot6 voice is specified as being used twice!!!\n");
+							} else {
+								usedVoice[5] = 1;
+								namedLeaderLoaded = 1;
+							}
+							strcpy(fileName, "wave\\Rspxwa6.lst");
+							g_fsfxMissionVoiceFgSlots[9].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Rebel_Pilot6");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[9] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "RP7") == 0) {
-							FSFX_LOAD_REBEL_PILOT_VOICE(
-								6, 10, "wave\\Rspxwa7.lst", "Rebel_Pilot7",
-								"Rebel_Pilot7 voice is specified as being used twice!!!\n");
+							if (usedVoice[6]) {
+								OutputDebugStringA(
+									"Rebel_Pilot7 voice is specified as being used twice!!!\n");
+							} else {
+								usedVoice[6] = 1;
+								namedLeaderLoaded = 1;
+							}
+							strcpy(fileName, "wave\\Rspxwa7.lst");
+							g_fsfxMissionVoiceFgSlots[10].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Rebel_Pilot7");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[10] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "RP8") == 0) {
-							FSFX_LOAD_REBEL_PILOT_VOICE(
-								7, 11, "wave\\Rspxwa8.lst", "Rebel_Pilot8",
-								"Rebel_Pilot8 voice is specified as being used twice!!!\n");
+							if (usedVoice[7]) {
+								OutputDebugStringA(
+									"Rebel_Pilot8 voice is specified as being used twice!!!\n");
+							} else {
+								usedVoice[7] = 1;
+								namedLeaderLoaded = 1;
+							}
+							strcpy(fileName, "wave\\Rspxwa8.lst");
+							g_fsfxMissionVoiceFgSlots[11].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Rebel_Pilot8");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[11] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "RP9") == 0) {
-							FSFX_LOAD_REBEL_PILOT_VOICE(
-								8, 12, "wave\\Rspxwa9.lst", "Rebel_Pilot9",
-								"Rebel_Pilot9 voice is specified as being used twice!!!\n");
+							if (usedVoice[8]) {
+								OutputDebugStringA(
+									"Rebel_Pilot9 voice is specified as being used twice!!!\n");
+							} else {
+								usedVoice[8] = 1;
+								namedLeaderLoaded = 1;
+							}
+							strcpy(fileName, "wave\\Rspxwa9.lst");
+							g_fsfxMissionVoiceFgSlots[12].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Rebel_Pilot9");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[12] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "RP10") == 0) {
-							FSFX_LOAD_REBEL_PILOT_VOICE(
-								9, 13, "wave\\Rspxwa10.lst", "Rebel_Pilot10",
-								"Rebel_Pilot10/Olin voice is specified as being used twice!!!\n");
+							if (usedVoice[9]) {
+								OutputDebugStringA(
+									"Rebel_Pilot10/Olin voice is specified as being used twice!!!\n");
+							} else {
+								usedVoice[9] = 1;
+								namedLeaderLoaded = 1;
+							}
+							strcpy(fileName, "wave\\Rspxwa10.lst");
+							g_fsfxMissionVoiceFgSlots[13].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Rebel_Pilot10");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[13] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "RP11") == 0) {
-							FSFX_LOAD_REBEL_PILOT_VOICE(
-								10, 14, "wave\\Rspxwa11.lst", "Rebel_Pilot11",
-								"Rebel_Pilot11 voice is specified as being used twice!!!\n");
+							if (usedVoice[10]) {
+								OutputDebugStringA(
+									"Rebel_Pilot11 voice is specified as being used twice!!!\n");
+							} else {
+								usedVoice[10] = 1;
+								namedLeaderLoaded = 1;
+							}
+							strcpy(fileName, "wave\\Rspxwa11.lst");
+							g_fsfxMissionVoiceFgSlots[14].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Rebel_Pilot11");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[14] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (StrCmpI(g_missionFlightGroups[fgIdx].fg.pilotID, "RP12") == 0) {
-							FSFX_LOAD_REBEL_PILOT_VOICE(
-								11, 15, "wave\\Rspxwa12.lst", "Rebel_Pilot12",
-								"Rebel_Pilot12 voice is specified as being used twice!!!\n");
+							if (usedVoice[11]) {
+								OutputDebugStringA(
+									"Rebel_Pilot12 voice is specified as being used twice!!!\n");
+							} else {
+								usedVoice[11] = 1;
+								namedLeaderLoaded = 1;
+							}
+							strcpy(fileName, "wave\\Rspxwa12.lst");
+							g_fsfxMissionVoiceFgSlots[15].flightGroupIdx = (int16_t)fgIdx;
+							g_fsfxVoiceLoadFilter = -3;
+							DebugPrintfChannel(0x4000, "Loading wingman %s...\n", "Rebel_Pilot12");
+							baseSoundId = 196 * voiceSlot + 266;
+							fsfx_LoadSfxList(fileName, baseSoundId, g_fsfxWaveDir);
+							g_fsfxMissionVoiceBaseSfxSlot[15] = baseSoundId;
+							++g_fsfxLoadedWingmanVoiceCount;
+							++voiceSlot;
 						} else if (g_missionFlightGroups[fgIdx].fg.numberOfCraft != 0) {
 							do {
 								strcpy(fileName, "wave\\");
@@ -830,9 +985,6 @@ void fsfx_LoadMissionVoiceSfx(void) {
 	}
 }
 
-#undef FSFX_LOAD_REBEL_PILOT_VOICE
-#undef FSFX_LOAD_NAMED_MISSION_VOICE
-
 // FUNCTION: XWA 0x43E370
 int fsfx_speakorderack(int playerIdx, int speakerObjIdx, int voiceCategory, int voiceVariant,
 					   unsigned int relatedObjIdx, uint16_t probability) {
@@ -850,6 +1002,12 @@ int fsfx_speakorderack(int playerIdx, int speakerObjIdx, int voiceCategory, int 
 	char forcedAnonymousSpeaker;
 	unsigned int candidateObjects[12];
 
+#ifdef XWA_MODERN
+	/* Voices are silent in predicted steps, so don't count the line as played. */
+	if (g_flightSimSideEffectsSuppressed) {
+		return 0;
+	}
+#endif
 	isMissionLeaderVoice = 0;
 	forcedAnonymousSpeaker = 0;
 	if (!g_gameConfig.voicePilotEnabled) {
@@ -1352,9 +1510,6 @@ int fsfx_speakorderack(int playerIdx, int speakerObjIdx, int voiceCategory, int 
 // FUNCTION: XWA 0x43F4C0
 int fsfx_QueueVoiceSfx(int sfxSlot, uint8_t speakerType, uint8_t voiceCategory, uint8_t chainFlag,
 					   uint16_t objectSerial, int objIdx) {
-	uint8_t queueCount;
-	uint8_t queueIndex;
-
 	if (g_flightSimSideEffectsSuppressed) {
 		return 0;
 	}
@@ -1367,35 +1522,29 @@ int fsfx_QueueVoiceSfx(int sfxSlot, uint8_t speakerType, uint8_t voiceCategory, 
 	if (!g_gameConfig.voiceVolume) {
 		return 0;
 	}
-
-	queueCount = g_fsfxVoiceQueueCount;
-	if (queueCount == 128) {
+	if (g_fsfxVoiceQueueCount == 128) {
 		return 0;
 	}
 	if (!g_flightSideEffectsEnabled) {
 		return 0;
 	}
 
-	if (queueCount != 0 && speakerType == 2 && voiceCategory == 4 && chainFlag == 0) {
-		unsigned int prevIndex;
-
-		prevIndex = (unsigned int)queueCount - 1;
-		if (g_fsfxVoiceQueueSpeakerType[prevIndex] == speakerType &&
-			g_fsfxVoiceQueueCategory[prevIndex] == 4 &&
-			g_fsfxVoiceQueueObjectSerial[prevIndex] == (uint16_t)objectSerial &&
-			g_fsfxVoiceQueueObjIdx[prevIndex] == objIdx) {
+	if (g_fsfxVoiceQueueCount != 0 && speakerType == 2 && voiceCategory == 4 && chainFlag == 0) {
+		if (g_fsfxVoiceQueueSpeakerType[g_fsfxVoiceQueueCount - 1] == 2 &&
+			g_fsfxVoiceQueueCategory[g_fsfxVoiceQueueCount - 1] == 4 &&
+			g_fsfxVoiceQueueObjectSerial[g_fsfxVoiceQueueCount - 1] == objectSerial &&
+			g_fsfxVoiceQueueObjIdx[g_fsfxVoiceQueueCount - 1] == objIdx) {
 			return 0;
 		}
 	}
 
-	queueIndex = queueCount;
-	g_fsfxVoiceQueueCount = (uint8_t)(queueCount + 1);
-	g_fsfxVoiceQueueSpeakerType[queueIndex] = speakerType;
-	g_fsfxVoiceQueueObjectSerial[queueIndex] = (uint16_t)objectSerial;
-	g_fsfxVoiceQueueObjIdx[queueIndex] = objIdx;
-	g_fsfxVoiceQueueSfxSlot[queueIndex] = sfxSlot;
-	g_fsfxVoiceQueueCategory[queueIndex] = voiceCategory;
-	g_fsfxVoiceQueueChainFlag[queueIndex] = chainFlag;
+	g_fsfxVoiceQueueSfxSlot[g_fsfxVoiceQueueCount] = sfxSlot;
+	g_fsfxVoiceQueueSpeakerType[g_fsfxVoiceQueueCount] = speakerType;
+	g_fsfxVoiceQueueCategory[g_fsfxVoiceQueueCount] = voiceCategory;
+	g_fsfxVoiceQueueChainFlag[g_fsfxVoiceQueueCount] = chainFlag;
+	g_fsfxVoiceQueueObjectSerial[g_fsfxVoiceQueueCount] = objectSerial;
+	g_fsfxVoiceQueueObjIdx[g_fsfxVoiceQueueCount] = objIdx;
+	++g_fsfxVoiceQueueCount;
 	return 1;
 }
 
@@ -1664,6 +1813,13 @@ void fsfx_UpdateMissileThreatWarning(void) {
 	MobileObject* mobj;
 	CraftData* craft;
 
+#ifdef XWA_MODERN
+	/* The predicted steps are ahead of the confirmed ones. If both control the tone, it restarts each time
+	   they disagree. */
+	if (g_flightSimSideEffectsSuppressed) {
+		return;
+	}
+#endif
 	if (g_players[g_localPlayer].objectIndex == 0xffff) {
 		return;
 	}
@@ -2339,7 +2495,7 @@ void fsfx_UpdateBeamEffectLoops(void) {
 		if (Sound_CountPlayingInstances(g_sfxIds[91]) == 0 &&
 			Sound_CountPlayingInstances(g_sfxIds[92]) == 0 &&
 #ifdef XWA_MODERN
-			(!XwaModernFlightTiming_IsHighRate() || XwaModernFlightTiming_IsLegacyCadenceDue()) &&
+			XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 			(uint16_t)GameRand2() < 0x1000u) {
 			Sound_QueueEffect(g_sfxIds[90 + (GameRand2() & 1u)], 1, 1, 125, volume, 64, -1, 0xffffu);
@@ -2779,6 +2935,12 @@ int fsfx_SpeakTacticalOfficerEvent(int voiceCategory, int messageId, unsigned in
 								   unsigned int probability) {
 	uint16_t objectSerial;
 
+#ifdef XWA_MODERN
+	/* Voices are silent in predicted steps, and the time of the last message must not change there. */
+	if (g_flightSimSideEffectsSuppressed) {
+		return 0;
+	}
+#endif
 	if (g_gameConfig.voiceTacticalOfficerEnabled == 0) {
 		return 0;
 	}
@@ -2802,8 +2964,8 @@ int fsfx_SpeakTacticalOfficerEvent(int voiceCategory, int messageId, unsigned in
 		{
 			int nowSeconds;
 
-			nowSeconds = Mission_GameTimeToSeconds(g_missionElapsedClock.hours, g_missionElapsedClock.minutes,
-												   g_missionElapsedClock.seconds);
+			nowSeconds = Mission_GameTimeToSeconds(
+				g_missionElapsedClock.time[0], g_missionElapsedClock.time[1], g_missionElapsedClock.time[2]);
 			if (messageId != 89 && messageId != 93) {
 				int lastSpeakSeconds;
 
@@ -3275,32 +3437,14 @@ unsigned int fsfx_ComputeDistanceVolume(int dx, int dy, int dz, unsigned int sfx
 	return result;
 }
 
-static __inline int fsfx_ComputeCameraDotQ15(int x, int y, int z, int rowX, int rowY, int rowZ) {
-#ifdef XWA_MODERN
-	x = (int32_t)((uint32_t)x * (uint32_t)rowX + (uint32_t)y * (uint32_t)rowY + (uint32_t)z * (uint32_t)rowZ);
-#else
-	x = x * rowX + y * rowY + z * rowZ;
-#endif
-	if (x >= 0x40000000) {
-		x = 0x3fffffff;
-	}
-	if (x <= -0x40000000) {
-		x = -0x3fff0000;
-	}
-	return x >> 15;
-}
-
-static __inline int16_t fsfx_ComputeListenerAngle(const int listener[2]) {
-	return trig2_arctan((int16_t)listener[1], (int16_t)listener[0]);
-}
-
 #ifndef XWA_MODERN
 #pragma optimize("y", off)
 #endif
 // FUNCTION: XWA 0x43C5C0
 int fsfx_ComputeSoftwarePan(int dx, int dy, int dz, unsigned int* volumeInOut) {
+	int sideDistance;
+	int forwardDistance;
 	int16_t panAngle;
-	int listener[2];
 
 	if (g_sound3DEnabled) {
 		return 64;
@@ -3309,19 +3453,19 @@ int fsfx_ComputeSoftwarePan(int dx, int dy, int dz, unsigned int* volumeInOut) {
 	dx = (int16_t)dx;
 	dy = (int16_t)dy;
 	dz = (int16_t)dz;
-	listener[1] = fsfx_ComputeCameraDotQ15(dx, dy, dz, g_camMatR0_X, g_camMatR0_Y, g_camMatR0_Z);
-
-	listener[0] = fsfx_ComputeCameraDotQ15(dx, dy, dz, g_camMatR2_X, g_camMatR2_Y, g_camMatR2_Z);
-	panAngle = fsfx_ComputeListenerAngle(listener);
+	sideDistance = Math_Dot3Q15Wrapped(dx, dy, dz, g_camMatR0_X, g_camMatR0_Y, g_camMatR0_Z);
+	forwardDistance = Math_Dot3Q15Wrapped(dx, dy, dz, g_camMatR2_X, g_camMatR2_Y, g_camMatR2_Z);
+	panAngle = trig2_arctan((int16_t)sideDistance, (int16_t)forwardDistance);
 
 	if (panAngle >= 0x4000 || panAngle <= -0x4000) {
+		int verticalDistance;
 		int16_t verticalAngle;
 		int16_t rearAngle;
 		int16_t rearScale;
 		int16_t reduction;
 
-		listener[1] = fsfx_ComputeCameraDotQ15(dx, dy, dz, g_camMatR1_X, g_camMatR1_Y, g_camMatR1_Z);
-		verticalAngle = -32768 - fsfx_ComputeListenerAngle(listener);
+		verticalDistance = Math_Dot3Q15Wrapped(dx, dy, dz, g_camMatR1_X, g_camMatR1_Y, g_camMatR1_Z);
+		verticalAngle = -32768 - trig2_arctan((int16_t)verticalDistance, (int16_t)forwardDistance);
 		panAngle = -32768 - panAngle;
 		rearAngle = panAngle;
 		if (verticalAngle < 0) {

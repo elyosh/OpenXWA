@@ -29,18 +29,33 @@ enum {
 #define XWA_FLIGHT_SCREEN_HUD_SCALE 1.44f
 
 int XwaFlightTask_Init(char* missionCmdLine, const char* filmFilePath);
+/* In a multiplayer game, the flight starts when all players have left the
+ * briefing. While IsWaitingForPlayers returns 1, call WaitForPlayers on each
+ * frame instead of XwaFlightTask_Tick. It returns XWA_NETWORK_PENDING, then 1
+ * when the flight can start. Any other value is the result of a flight that
+ * can't start. */
+int XwaFlightTask_IsWaitingForPlayers(void);
+int XwaFlightTask_WaitForPlayers(void);
 void XwaFlightTask_Tick(void);
 int XwaFlightTask_Shutdown(void);
 int XwaFlightTask_IsActive(void);
 int XwaFlightTask_IsComplete(void);
-/* True while the loading screen is kept visible after loading ends, to meet
- * the minimum loading-screen time. The task runs no frames during this time,
+/* True while the last image is kept on screen: before loading, to wait for the
+ * other players, and after loading, to meet the minimum loading-screen time. The task runs no frames during this time,
  * and presentation keeps showing the last loading image. */
 int XwaFlightTask_IsHoldingLoadingScreen(void);
+int XwaFlightTask_AreFrontendSurfacesAttached(void);
+/* Called by Hangar_EnterCraft where the original runs its ready loop. The task runs the loop instead, one
+ * frame per tick. */
+void XwaFlightTask_RequestHangarReadyLoop(void);
+void XwaFlightTask_FreeSurfaces(void);
 int XwaFlightTask_GetResult(void);
 uint64_t XwaFlightTask_NextWakeDelayUs(void);
 /* The number of flight frames that the task ran in this session. */
 uint32_t XwaFlightTask_FramesRun(void);
+/* Whether the last tick of a multiplayer flight left the last picture on the
+   screen: no step was due, or the world is between two pictures. */
+int XwaFlightTask_KeepsPicture(void);
 /* Runs the next frame no sooner than `delayUs` from now. Film playback uses
  * it to play the recorded steps at their real speed. */
 void XwaFlightTask_DelayNextFrame(uint64_t delayUs);

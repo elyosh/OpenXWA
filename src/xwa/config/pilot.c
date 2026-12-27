@@ -1,8 +1,9 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/config/pilot.h"
 
 #include "xwa/assets/file_io.h"
 #include "xwa/assets/ship_list.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/config/game_config.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/mission/mission.h"
@@ -11,11 +12,16 @@
 #include "xwa/frontend/frontend_file_list.h"
 #include "xwa/frontend/frontend_mission_session.h"
 #include "xwa/frontend/frontend_scratch.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/string.h"
 #include "xwa/util/time.h"
 #include "xwa/xwa_options.h"
+
+#ifdef XWA_MODERN
+#include "xwa_runtime/compat/crt_random.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,7 +42,6 @@ const char* const g_defaultPilotNames[40] = {
 	"Zaarin",      "Harkov",    "Tarrak",       "Xizor",      "Guri",
 };
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x528CF0
 int Pilot_CreateNew(const char* pilotName) {
 	int i;
@@ -50,14 +55,24 @@ int Pilot_CreateNew(const char* pilotName) {
 	previousSessionMode = g_frontendMissionSessionMode;
 #endif
 
-	for (i = 0;; ++i) {
+	i = 0;
+	while (1) {
 		sprintf(fileName, "%s%d.plt", pilotName, i);
+#ifdef XWA_MODERN
 		stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE(fileName), "rb");
+#else
+		stream = fopen(fileName, "rb");
+#endif
 		if (stream == NULL) {
 			break;
 		}
 
+#ifdef XWA_MODERN
 		File_Close(stream);
+#else
+		fclose(stream);
+#endif
+		++i;
 	}
 
 	stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE(fileName), "wb");
@@ -165,13 +180,13 @@ int Pilot_LoadFile(const char* fileName) {
 	memset(&g_pilotData, 0, sizeof(g_pilotData));
 	strcpy(localFileName, fileName);
 	stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE(localFileName), "rb");
-	if (stream == NULL) {
-		return 0;
+	if (stream != NULL) {
+		File_ReadCount(stream, &g_pilotData, sizeof(g_pilotData));
+		File_Close(stream);
+		return 1;
 	}
 
-	File_ReadCount(stream, &g_pilotData, sizeof(g_pilotData));
-	File_Close(stream);
-	return 1;
+	return 0;
 }
 
 // FUNCTION: XWA 0x529200
@@ -327,7 +342,7 @@ int Pilot_Save(int toTempFile) {
 					if (stream != NULL) {
 						File_ReadCount(stream, g_frontendScratchBuffer, sizeof(g_pilotData.name));
 						File_Close(stream);
-						if (!Xwa_Stricmp(g_frontendScratchBuffer, g_pilotData.name)) {
+						if (!Xwa_CrtStricmp(g_frontendScratchBuffer, g_pilotData.name)) {
 							strcpy(fileName, node->fileName);
 							break;
 						}

@@ -1,6 +1,10 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/mission_briefing.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/compat/crt_random.h"
 #include "xwa_runtime/frontend/family_missions.h"
+#include "xwa_runtime/frontend/modal_dialogs.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 #endif
 #include "xwa/flight/fediskio.h"
@@ -9,11 +13,9 @@
 #include "xwa/assets/flight_model.h"
 #include "xwa/assets/model_bounds.h"
 #include "xwa/assets/ship_list.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/assets/ui_string.h"
 #include "xwa/audio/music.h"
 #include "xwa/config/game_config.h"
-#include "xwa/flight/net_session.h"
 #include "xwa/frontend/briefing_script.h"
 #include "xwa/frontend/concourse.h"
 #include "xwa/frontend/family_transport_room.h"
@@ -30,24 +32,28 @@
 #include "xwa/frontend/frontend_mission.h"
 #include "xwa/frontend/frontend_mission_list.h"
 #include "xwa/frontend/frontend_mission_session.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_scratch.h"
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_scrollbar.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/frontend_wave_stream.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/frontend/model_preview.h"
-#include "xwa/frontend/net_transport.h"
 #include "xwa/frontend/tech_library.h"
+#include "xwa/net/frontend_net.h"
+#include "xwa/net/net.h"
+#include "xwa/net/net_packets.h"
+#include "xwa/net/net_session.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/time.h"
 
 #include "xwa/util/debug.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/model_source.h"
+#include "xwa_runtime/net/coop_missions.h"
 #endif
 
 #include <stdio.h>
@@ -134,10 +140,6 @@ const double g_briefingKilometersScale = 0.001;
 CraftTechStats stats;
 extern int g_currentCdDisk;
 
-static __inline int BriefingMap_GetSelectedCraftType(void) {
-	return (uint8_t)g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType;
-}
-
 static __inline void BriefingMap_SetPreviewOrientation(int craftType) {
 	int category;
 
@@ -151,70 +153,6 @@ static __inline void BriefingMap_SetPreviewOrientation(int craftType) {
 	ModelPreview_SetObjectAngleDDegrees((float)angleDeg);
 }
 
-static __inline void BriefingMap_DrawDatapadBeams(FrontendRect* rect, int y, int count) {
-	int i;
-	int width;
-	int16_t x;
-
-	if (count <= 0) {
-		return;
-	}
-
-	width = (int16_t)(rect->right - rect->left - 9);
-	for (i = 0; i < count; ++i) {
-		x = (int16_t)(rand() % width + rect->left + 5);
-		if (g_pilotData.campaignMode) {
-			if (g_frontendMission->header.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
-				FrontendDraw_LineAntialiased(x, (int16_t)y, 616, 338, g_textShadeRamps[3][rand() % 6]);
-			} else {
-				FrontendDraw_LineAntialiased(x, (int16_t)y, 320, 450, g_textShadeRamps[3][rand() % 6]);
-			}
-		} else {
-			FrontendDraw_LineAntialiased(x, (int16_t)y, 358, 443, g_textShadeRamps[3][rand() % 6]);
-		}
-	}
-}
-
-static __inline void BriefingMap_DrawDatapadBeamsFromX(FrontendRect* rect, int x, int count) {
-	int i;
-	int height;
-	int16_t y;
-
-	if (count <= 0) {
-		return;
-	}
-
-	height = (int16_t)(rect->bottom - rect->top - 9);
-	for (i = 0; i < count; ++i) {
-		y = (int16_t)(rand() % height + rect->top + 5);
-		if (g_pilotData.campaignMode) {
-			if (g_frontendMission->header.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
-				FrontendDraw_LineAntialiased((int16_t)x, y, 616, 338, g_textShadeRamps[3][rand() % 6]);
-			} else {
-				FrontendDraw_LineAntialiased((int16_t)x, y, 320, 450, g_textShadeRamps[3][rand() % 6]);
-			}
-		} else {
-			FrontendDraw_LineAntialiased((int16_t)x, y, 358, 443, g_textShadeRamps[3][rand() % 6]);
-		}
-	}
-}
-
-static __inline void BriefingMap_ClearPreviewScratchRect(void* buffer, const FrontendRect* rect) {
-	int row;
-	int rowCount;
-	unsigned char* pixels;
-	int byteCount;
-
-	rowCount = (int16_t)(rect->bottom - rect->top + 1);
-	pixels = (unsigned char*)buffer + BRIEFING_PREVIEW_SCRATCH_PITCH * rect->top + 2 * rect->left;
-	byteCount = (int16_t)(2 * (rect->right - rect->left) + 2);
-	for (row = 0; row < rowCount; ++row) {
-		memset(pixels, 0x20, (size_t)byteCount);
-		pixels += BRIEFING_PREVIEW_SCRATCH_PITCH;
-	}
-}
-
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x567BD0
 int16_t BriefingMap_MouseInputStub(FrontendRect* viewportRect, FrontendRect* clipRect, int leftDown,
 								   int rightDown, int mouseX, int mouseY) {
@@ -360,7 +298,9 @@ void BriefingMap_AnimateViewState(void) {
 }
 
 // FUNCTION: XWA 0x5665D0
-void BriefingMap_UpdatePlaybackAnimation(void) {
+void BriefingMap_UpdatePlaybackAnimation(int frameCounter) {
+	(void)frameCounter;
+
 	if (g_briefingPlaybackActive) {
 		if (!g_briefingMapRegionTransitionState) {
 			BriefingMap_AnimateViewState();
@@ -573,7 +513,7 @@ void BriefingMap_DrawCraftIconHighlight(FrontendRect* viewportRect, int unused, 
 	iconIndex = (int16_t)briefingIconIndex;
 	mapX = g_briefingMapCurrentRegionIcons[iconIndex].mapX;
 	mapY = g_briefingMapCurrentRegionIcons[iconIndex].mapY;
-	craftType = (uint8_t)g_briefingMapCurrentRegionIcons[iconIndex].craftType;
+	craftType = g_briefingMapCurrentRegionIcons[iconIndex].craftType;
 	switch (g_briefingMapCurrentRegionIcons[iconIndex].iconClass) {
 		case 0:
 			colorBase = 0;
@@ -765,7 +705,7 @@ void BriefingMap_DrawOverlays(FrontendRect* viewportRect, int unused) {
 			int16_t craftType;
 
 			iconIndex = i;
-			craftType = (uint8_t)g_briefingMapCurrentRegionIcons[iconIndex].craftType;
+			craftType = g_briefingMapCurrentRegionIcons[iconIndex].craftType;
 			if (craftType) {
 				int shipListIndex;
 				int iconWidth;
@@ -857,8 +797,19 @@ int MissionBriefing_PlayTextBlockVoice(int textBlockIndex) {
 	char separator;
 	char waveId[12];
 
+#ifdef XWA_MODERN
+	battleNumber = -1;
+	missionNumber = -1;
+#endif
 	sscanf(g_missionList[g_selectedMissionListIndex].fileName, "%d%c%d%c%d", &missionPrefix, &separator,
 		   &battleNumber, &separator, &missionNumber);
+#ifdef XWA_MODERN
+	/* A file name such as 8YARDA.TIE doesn't have these numbers. The original game doesn't check them here,
+	   and can write past the end of waveId. */
+	if ((unsigned int)battleNumber > 99u || (unsigned int)missionNumber > 99u) {
+		return 0;
+	}
+#endif
 	sprintf(waveId, "%2d%2d%2d", battleNumber, missionNumber, textBlockIndex + 1);
 	if (waveId[0] == ' ') {
 		waveId[0] = '0';
@@ -1186,6 +1137,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 	int revealHeight;
 	int16_t solidRevealWidth;
 	int16_t solidRevealHeight;
+	int16_t clearBytes;
+	int16_t clearHeight;
 	FrontendRect clipBounds;
 	FrontendRect textRect;
 	FrontendRect titleRect;
@@ -1194,6 +1147,11 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 	int transitionStep;
 	int count;
 	int col;
+	int i;
+	int beamCount;
+	int16_t beamRange;
+	int16_t beamEndX;
+	int16_t beamEndY;
 	unsigned char* previewRow;
 	const char* pageLabel;
 	char* craftModelName;
@@ -1247,7 +1205,20 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 		} else {
 			rect.bottom = outY;
 			FrontendDraw_Line(rect.left + 5, outY, rect.right - 5, outY, g_textShadeRamps[3][7]);
-			BriefingMap_DrawDatapadBeams(&rect, outY, rand() % 5 + 7);
+			beamCount = rand() % 5 + 7;
+			beamRange = (int16_t)(rect.right - rect.left - 9);
+			for (i = 0; i < beamCount; ++i) {
+				outX = (int16_t)(rand() % beamRange + rect.left + 5);
+				if (g_pilotData.campaignMode) {
+					if (g_frontendMission->header.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
+						FrontendDraw_LineAntialiased(outX, outY, 616, 338, g_textShadeRamps[3][rand() % 6]);
+					} else {
+						FrontendDraw_LineAntialiased(outX, outY, 320, 450, g_textShadeRamps[3][rand() % 6]);
+					}
+				} else {
+					FrontendDraw_LineAntialiased(outX, outY, 358, 443, g_textShadeRamps[3][rand() % 6]);
+				}
+			}
 			if (g_briefingPlaybackActive) {
 				++g_briefingMapRegionTransitionFrame;
 			}
@@ -1307,7 +1278,20 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 		} else {
 			rect.bottom = outY;
 			FrontendDraw_Line(rect.left + 5, outY, rect.right - 5, outY, g_textShadeRamps[3][7]);
-			BriefingMap_DrawDatapadBeams(&rect, outY, rand() % 5 + 7);
+			beamCount = rand() % 5 + 7;
+			beamRange = (int16_t)(rect.right - rect.left - 9);
+			for (i = 0; i < beamCount; ++i) {
+				outX = (int16_t)(rand() % beamRange + rect.left + 5);
+				if (g_pilotData.campaignMode) {
+					if (g_frontendMission->header.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
+						FrontendDraw_LineAntialiased(outX, outY, 616, 338, g_textShadeRamps[3][rand() % 6]);
+					} else {
+						FrontendDraw_LineAntialiased(outX, outY, 320, 450, g_textShadeRamps[3][rand() % 6]);
+					}
+				} else {
+					FrontendDraw_LineAntialiased(outX, outY, 358, 443, g_textShadeRamps[3][rand() % 6]);
+				}
+			}
 			if (g_briefingPlaybackActive) {
 				++g_briefingMapRegionTransitionFrame;
 			}
@@ -1384,7 +1368,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 
 		if (g_briefingSelectionRevealComplete) {
 			if (g_briefingPlaybackActive) {
-				if (BriefingMap_GetSelectedCraftType() == CRAFT_TYPE_DEATH_STAR_2) {
+				if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType ==
+					CRAFT_TYPE_DEATH_STAR_2) {
 					if (!(g_briefingDsBriefAnimTick % 2)) {
 						FrontImage_AdvanceSpriteFrame("dsbrief", 1);
 					}
@@ -1396,11 +1381,13 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 					}
 				}
 			}
-			BriefingMap_SetPreviewOrientation(BriefingMap_GetSelectedCraftType());
+			BriefingMap_SetPreviewOrientation(
+				g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 			ModelPreview_SetObjectWorldPosition(
 				0, g_briefingSelectionPreviewBaseY + 800 * (17 - g_briefingMapPrimaryHighlightPhase), 0);
 			if (g_briefingMapPrimaryHighlightPhase == 17) {
-				if (BriefingMap_GetSelectedCraftType() == CRAFT_TYPE_DEATH_STAR_2) {
+				if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType ==
+					CRAFT_TYPE_DEATH_STAR_2) {
 					FrontImage_DrawSprite("dsbrief", 188, 88);
 				} else {
 					ModelPreview_SetObjectWorldPosition(0, g_briefingSelectionPreviewBaseY - 600, 0);
@@ -1409,7 +1396,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 					ModelPreview_RenderViewport(rect.left, rect.top, rect.right - rect.left + 1,
 												rect.bottom - rect.top + 1, NULL, 0, 0);
 				}
-			} else if (BriefingMap_GetSelectedCraftType() != CRAFT_TYPE_DEATH_STAR_2) {
+			} else if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType !=
+					   CRAFT_TYPE_DEATH_STAR_2) {
 #ifdef XWA_MODERN
 				DebugPrintf(NULL);
 #else
@@ -1422,8 +1410,10 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 											rect.bottom - rect.top + 1, NULL, 0, 0);
 			}
 		} else if (g_briefingMapPrimaryHighlightPhase < 17 &&
-				   BriefingMap_GetSelectedCraftType() != CRAFT_TYPE_DEATH_STAR_2) {
-			BriefingMap_SetPreviewOrientation(BriefingMap_GetSelectedCraftType());
+				   g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType !=
+					   CRAFT_TYPE_DEATH_STAR_2) {
+			BriefingMap_SetPreviewOrientation(
+				g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 			ModelPreview_SetObjectWorldPosition(
 				0, g_briefingSelectionPreviewBaseY + 800 * (17 - g_briefingMapPrimaryHighlightPhase), 0);
 			if (g_briefingMapPrimaryHighlightPhase == 17) {
@@ -1467,7 +1457,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 				revealWidth = outX - rect.left + 1;
 				revealHeight = outY - rect.top + 1;
 
-				if (BriefingMap_GetSelectedCraftType() == CRAFT_TYPE_DEATH_STAR_2) {
+				if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType ==
+					CRAFT_TYPE_DEATH_STAR_2) {
 					FrontendDisplay_GetScreenClipRect(&outRect);
 					FrontendDraw_RectCopy(&previewClip, viewportRect);
 					previewClip.right = outX;
@@ -1476,7 +1467,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 					FrontImage_DrawSprite("dsbrief", 188, 88);
 					FrontendDisplay_SetScreenClipRect640x480(&outRect);
 				} else if (g_gameConfig.use3dHardware[0]) {
-					BriefingMap_SetPreviewOrientation(BriefingMap_GetSelectedCraftType());
+					BriefingMap_SetPreviewOrientation(
+						g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 					ModelPreview_SetObjectWorldPosition(0, g_briefingSelectionPreviewBaseY - 600, 0);
 					ModelPreview_SetWhiteDirectionalLight(g_briefingModelLightDx, g_briefingModelLightDy,
 														  g_briefingModelLightDz);
@@ -1496,7 +1488,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 					}
 				}
 #ifdef XWA_MODERN
-				if (BriefingMap_GetSelectedCraftType() != CRAFT_TYPE_DEATH_STAR_2) {
+				if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType !=
+					CRAFT_TYPE_DEATH_STAR_2) {
 					/* Remaster: the loop below composites the SCRATCH
 					 * wireframe over the solid model in the L-shaped
 					 * unrevealed remainder. */
@@ -1562,7 +1555,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 								default:
 									break;
 							}
-						} else if (BriefingMap_GetSelectedCraftType() != CRAFT_TYPE_DEATH_STAR_2) {
+						} else if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex]
+									   .craftType != CRAFT_TYPE_DEATH_STAR_2) {
 							sourcePixel = *(unsigned short*)&selectionRow[2 * col];
 							if (sourcePixel != BRIEFING_TRANSPARENT_WORD) {
 								*(unsigned short*)&drawRow[2 * col] = sourcePixel;
@@ -1607,11 +1601,47 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 				FrontendDraw_RectCopy(&rect, &viewport);
 				outY = (int16_t)(rect.top + g_briefingSelectionRevealRow + 10 * g_briefingSelectionRevealRow);
 				if (outY < rect.bottom) {
-					BriefingMap_DrawDatapadBeams(&rect, outY, rand() % 5 + 7);
+					beamCount = rand() % 5 + 7;
+					beamRange = (int16_t)(rect.right - rect.left - 9);
+					for (i = 0; i < beamCount; ++i) {
+						outX = (int16_t)(rand() % beamRange + rect.left + 5);
+						if (g_pilotData.campaignMode) {
+							if (g_frontendMission->header.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
+								beamEndX = 616;
+								beamEndY = 338;
+							} else {
+								beamEndX = 320;
+								beamEndY = 450;
+							}
+						} else {
+							beamEndX = 358;
+							beamEndY = 443;
+						}
+						FrontendDraw_LineAntialiased(outX, outY, beamEndX, beamEndY,
+													 g_textShadeRamps[3][rand() % 6]);
+					}
 				}
 				outX = (int16_t)(rect.left + 16 * Seed);
 				if (outX < rect.right) {
-					BriefingMap_DrawDatapadBeamsFromX(&rect, outX, rand() % 3 + 5);
+					beamCount = rand() % 3 + 5;
+					beamRange = (int16_t)(rect.bottom - rect.top - 9);
+					for (i = 0; i < beamCount; ++i) {
+						outY = (int16_t)(rand() % beamRange + rect.top + 5);
+						if (g_pilotData.campaignMode) {
+							if (g_frontendMission->header.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
+								beamEndX = 616;
+								beamEndY = 338;
+							} else {
+								beamEndX = 320;
+								beamEndY = 450;
+							}
+						} else {
+							beamEndX = 358;
+							beamEndY = 443;
+						}
+						FrontendDraw_LineAntialiased(outX, outY, beamEndX, beamEndY,
+													 g_textShadeRamps[3][rand() % 6]);
+					}
 				}
 				if (g_briefingPlaybackActive) {
 					++g_briefingSelectionRevealRow;
@@ -1627,7 +1657,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 				if (++g_briefingMapPrimaryHighlightPhase == 12) {
 					g_briefingSelectionRevealComplete = 0;
 					yawDeg = 225.0;
-					if (BriefingMap_GetSelectedCraftType() == CRAFT_TYPE_DEATH_STAR_2) {
+					if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType ==
+						CRAFT_TYPE_DEATH_STAR_2) {
 						if (g_pilotData.campaignMode) {
 							FrontImage_RegisterResourceDefault("frontres\\dsbrief\\dsbrief.flc", "dsbrief");
 						} else {
@@ -1637,8 +1668,9 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 						g_briefingDsBriefAnimTick = 0;
 						FrontImage_SetSpriteFrame("dsbrief", 0);
 					} else {
-						craftModelName =
-							FeDiskIo_GetCraftModelName((unsigned int)BriefingMap_GetSelectedCraftType());
+						craftModelName = FeDiskIo_GetCraftModelName(
+							g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex]
+								.craftType);
 						if (craftModelName) {
 							strcpy(g_frontendScratchBuffer, craftModelName);
 							g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 4] = '\0';
@@ -1651,21 +1683,28 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 							stream = File_Open(AERON_VFS_ROOT_ASSET, g_frontendScratchBuffer, "rb");
 #endif
 							if (stream == NULL) {
-								ModelPreview_LoadModel(craftModelName, BriefingMap_GetSelectedCraftType());
+								ModelPreview_LoadModel(
+									craftModelName,
+									g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex]
+										.craftType);
 							} else {
 								File_Close(stream);
-								ModelPreview_LoadModel(g_frontendScratchBuffer,
-													   BriefingMap_GetSelectedCraftType());
+								ModelPreview_LoadModel(
+									g_frontendScratchBuffer,
+									g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex]
+										.craftType);
 							}
 						}
 						memset(&stats, 0, sizeof(stats));
-						stats.craftType = BriefingMap_GetSelectedCraftType();
+						stats.craftType =
+							g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType;
 						BuildCraftTechStats(&stats);
 						ModelBounds_ComputeMaxMinExtentRatio(0);
 						g_briefingSelectionPreviewBaseY = 600;
 						ModelPreview_SetWhiteDirectionalLight(g_briefingModelLightDx, g_briefingModelLightDy,
 															  g_briefingModelLightDz);
-						if (BriefingMap_GetSelectedCraftType() == 127) {
+						if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex]
+								.craftType == 127) {
 							ModelPreview_SetNodeSwitchIndex(1);
 						} else {
 							ModelPreview_SetNodeSwitchIndex(0);
@@ -1680,10 +1719,13 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 					Seed = 0;
 					FrontendDraw_RectCopy(&rect, &viewport);
 					FrontendDisplay_SetScreenClipRect640x480(&rect);
-					if (BriefingMap_GetSelectedCraftType() != CRAFT_TYPE_DEATH_STAR_2) {
+					if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType !=
+						CRAFT_TYPE_DEATH_STAR_2) {
 						ModelPreview_SetWhiteDirectionalLight(g_briefingModelLightDx, g_briefingModelLightDy,
 															  g_briefingModelLightDz);
-						BriefingMap_SetPreviewOrientation(BriefingMap_GetSelectedCraftType());
+						BriefingMap_SetPreviewOrientation(
+							g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex]
+								.craftType);
 						ModelPreview_SetObjectWorldPosition(0, g_briefingSelectionPreviewBaseY - 600, 0);
 #ifdef XWA_MODERN
 						DebugPrintf(NULL);
@@ -1708,11 +1750,21 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 
 					FrontendDraw_RectCopy(&rect, &viewport);
 					FrontendDisplay_SetScreenClipRect640x480(&rect);
-					if (BriefingMap_GetSelectedCraftType() != CRAFT_TYPE_DEATH_STAR_2) {
+					if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType !=
+						CRAFT_TYPE_DEATH_STAR_2) {
 						ModelPreview_SetWhiteDirectionalLight(g_briefingModelLightDx, g_briefingModelLightDy,
 															  g_briefingModelLightDz);
-						BriefingMap_SetPreviewOrientation(BriefingMap_GetSelectedCraftType());
-						BriefingMap_ClearPreviewScratchRect(g_briefingPreviewImageBuffer, &rect);
+						BriefingMap_SetPreviewOrientation(
+							g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex]
+								.craftType);
+						clearBytes = (int16_t)(2 * (rect.right - rect.left) + 2);
+						clearHeight = (int16_t)(rect.bottom - rect.top + 1);
+						previewRow = (unsigned char*)g_briefingPreviewImageBuffer +
+									 BRIEFING_PREVIEW_SCRATCH_PITCH * rect.top + 2 * rect.left;
+						for (row = 0; row < clearHeight; ++row) {
+							memset(previewRow, 0x20, clearBytes);
+							previewRow += BRIEFING_PREVIEW_SCRATCH_PITCH;
+						}
 						ModelPreview_SetObjectWorldPosition(0, g_briefingSelectionPreviewBaseY - 600, 0);
 						if (g_gameConfig.use3dHardware[0]) {
 							ModelPreview_SetWhiteDirectionalLight(
@@ -1731,7 +1783,14 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 					}
 
 					FrontendDraw_RectCopy(&rect, &viewport);
-					BriefingMap_ClearPreviewScratchRect(g_briefingSelectionImageBuffer, &rect);
+					clearBytes = (int16_t)(2 * (rect.right - rect.left) + 2);
+					clearHeight = (int16_t)(rect.bottom - rect.top + 1);
+					selectionRow = (unsigned char*)g_briefingSelectionImageBuffer +
+								   BRIEFING_PREVIEW_SCRATCH_PITCH * rect.top + 2 * rect.left;
+					for (row = 0; row < clearHeight; ++row) {
+						memset(selectionRow, 0x20, clearBytes);
+						selectionRow += BRIEFING_PREVIEW_SCRATCH_PITCH;
+					}
 #ifdef XWA_MODERN
 					/* Remaster: clear the external render target before the
 					 * wireframe is drawn into it, as the classic code clears
@@ -1739,7 +1798,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 					XwaSnapshot_EmitSurfaceEvent(XWA_SURFACE_EVENT_EXTERNAL_CLEAR, rect.left, rect.top,
 												 rect.right, rect.bottom);
 #endif
-					BriefingMap_SetPreviewOrientation(BriefingMap_GetSelectedCraftType());
+					BriefingMap_SetPreviewOrientation(
+						g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 					ModelPreview_SetObjectWorldPosition(0, g_briefingSelectionPreviewBaseY - 600, 0);
 #ifdef XWA_MODERN
 					DebugPrintf(NULL);
@@ -2017,7 +2077,6 @@ int MissionBriefing_DrawPlaybackControls(void) {
 	return 0;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x566540
 int16_t MissionBriefing_HandleMapMouseInput(FrontendRect* viewportRect, FrontendRect* clipRect,
 											int suppressInput, int leftDown, int rightDown, int mouseX,
@@ -2281,8 +2340,9 @@ int MissionBriefing_Update(int frameCounter) {
 		if (g_briefingMapPrimaryHighlightActive && g_briefingMapPrimaryHighlightPhase <= 17 &&
 			g_briefingMapPrimaryHighlightPhase >= 12 &&
 			g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType !=
-				(int8_t)CRAFT_TYPE_DEATH_STAR_2) {
-			craftModelName = FeDiskIo_GetCraftModelName((unsigned int)BriefingMap_GetSelectedCraftType());
+				CRAFT_TYPE_DEATH_STAR_2) {
+			craftModelName = FeDiskIo_GetCraftModelName(
+				g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 			if (craftModelName != NULL) {
 				strcpy(g_frontendScratchBuffer, craftModelName);
 				g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 4] = '\0';
@@ -2295,13 +2355,18 @@ int MissionBriefing_Update(int frameCounter) {
 				stream = File_Open(AERON_VFS_ROOT_ASSET, g_frontendScratchBuffer, "rb");
 #endif
 				if (stream == NULL) {
-					ModelPreview_LoadModel(craftModelName, BriefingMap_GetSelectedCraftType());
+					ModelPreview_LoadModel(
+						craftModelName,
+						g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 				} else {
 					File_Close(stream);
-					ModelPreview_LoadModel(g_frontendScratchBuffer, BriefingMap_GetSelectedCraftType());
+					ModelPreview_LoadModel(
+						g_frontendScratchBuffer,
+						g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 				}
 				memset(&stats, 0, sizeof(stats));
-				stats.craftType = BriefingMap_GetSelectedCraftType();
+				stats.craftType =
+					g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType;
 				BuildCraftTechStats(&stats);
 			}
 		}
@@ -2379,7 +2444,7 @@ int MissionBriefing_Update(int frameCounter) {
 			if (!packetType) {
 				break;
 			}
-			if (packetType == 'F') {
+			if (packetType == NET_PACKET_HOST_CANCELLED) {
 				Net_ShutdownDirectPlaySession();
 				if (!Net_IsHost()) {
 					FrontendDialog_ShowConfirmDialog(FrontendString_Get(STR_HOST_QUIT1),
@@ -2394,19 +2459,19 @@ int MissionBriefing_Update(int frameCounter) {
 				g_missionBriefingPendingExitAction = 1;
 				break;
 			}
-			if (packetType == 'A') {
+			if (packetType == NET_PACKET_STATE) {
 #ifdef XWA_MODERN
 				DebugPrintf(NULL);
 #else
 				DebugPrintf();
 #endif
-			} else if (packetType != 'p') {
-				if (packetType != 'S') {
-					if (packetType == 'e') {
+			} else if (packetType != NET_PACKET_LAUNCH_MISSION) {
+				if (packetType != NET_PACKET_RETURN_TO_SETUP) {
+					if (packetType == NET_PACKET_LAUNCH_COUNTDOWN) {
 						if (g_frontendNetPacketArg0 < g_missionBriefingLaunchCountdownMs) {
 							g_missionBriefingLaunchCountdownMs = g_frontendNetPacketArg0;
 						}
-					} else if (packetType == 'j') {
+					} else if (packetType == NET_PACKET_BRIEFING_PLAYER_UNREADY) {
 						readyIndex = 0;
 						while (readyIndex < g_missionBriefingReadyPlayerCount &&
 							   g_missionBriefingReadyPlayerIds[readyIndex] != g_frontendNetPacketArg0) {
@@ -2421,7 +2486,7 @@ int MissionBriefing_Update(int frameCounter) {
 							}
 						}
 						g_missionBriefingReadyPlayerIds[7] = 0;
-					} else if (packetType == 'k') {
+					} else if (packetType == NET_PACKET_BRIEFING_PLAYER_READY) {
 						readyIndex = 0;
 						while (readyIndex < g_missionBriefingReadyPlayerCount &&
 							   g_missionBriefingReadyPlayerIds[readyIndex] != g_frontendNetPacketArg0) {
@@ -2432,10 +2497,10 @@ int MissionBriefing_Update(int frameCounter) {
 								g_frontendNetPacketArg0;
 							++g_missionBriefingReadyPlayerCount;
 						}
-					} else if (packetType == 'u') {
+					} else if (packetType == NET_PACKET_PILOT_RATING) {
 						for (i = 0; i < 8; ++i) {
 							if (g_mpRoster[i].playerId == g_frontendNetPacketSenderPlayerId) {
-								g_mpRoster[i].rating = g_frontendNetPacketArg0;
+								g_mpRoster[i].pilotRating = g_frontendNetPacketArg0;
 								break;
 							}
 						}
@@ -2469,11 +2534,7 @@ int MissionBriefing_Update(int frameCounter) {
 		FrontendCursor_GetPos(&outX, &outY);
 		MissionBriefing_HandleMapMouseInput(&rect, &rc, 0, FrontendMouse_GetLeftDown(),
 											FrontendMouse_GetRightDown(), outX, outY);
-#ifdef XWA_MODERN
-		BriefingMap_UpdatePlaybackAnimation();
-#else
 		BriefingMap_UpdatePlaybackAnimation(frameCounter);
-#endif
 		MissionBriefing_DrawMapViewport(&rect, &rc, 1);
 		FrontendDisplay_SetScreenClipRect640x480(&src);
 		if (!g_briefingMapPrimaryHighlightActive && !g_pilotData.campaignMode) {
@@ -2497,7 +2558,12 @@ int MissionBriefing_Update(int frameCounter) {
 	}
 
 	if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER && g_teamCount > 1) {
+#ifdef XWA_MODERN
+		/* The original draws the countdown at x 507 to 562, where the button bar then covers it. */
+		FrontendDraw_RectAssign(&rect, 433, 452, 488, 464);
+#else
 		FrontendDraw_RectAssign(&rect, 507, 452, 562, 464);
+#endif
 		Frontend_FormatSecondsToClockString((unsigned int)(g_missionBriefingLaunchCountdownMs / 1000));
 		FrontendText_DrawCentered(12, g_frontendScratchBuffer, &rect, 0xffff);
 	}
@@ -2507,7 +2573,7 @@ int MissionBriefing_Update(int frameCounter) {
 		if (Net_IsHost() &&
 			g_missionBriefingLaunchCountdownMs / 1000 != g_missionBriefingLastCountdownSecondSent) {
 			g_missionBriefingLastCountdownSecondSent = g_missionBriefingLaunchCountdownMs / 1000;
-			g_frontendNetPacketScratch.packetType = 'e';
+			g_frontendNetPacketScratch.packetType = NET_PACKET_LAUNCH_COUNTDOWN;
 			*(int*)g_frontendNetPacketScratch.payload = g_missionBriefingLaunchCountdownMs;
 			Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 8u);
 		}
@@ -2521,9 +2587,16 @@ int MissionBriefing_Update(int frameCounter) {
 				if (g_combatSimSlots[slotIndex].ownerPlayerId &&
 					g_frontendMission->flightGroups[g_combatSimSlots[slotIndex].fgIndex].team ==
 						g_pilotData.team) {
-					g_frontendNetPacketScratch.packetType = 'p';
+					g_frontendNetPacketScratch.packetType = NET_PACKET_LAUNCH_MISSION;
 					Net_SendPacketAndFlush(g_combatSimSlots[slotIndex].ownerPlayerId,
 										   &g_frontendNetPacketScratch, 4u);
+#ifdef XWA_MODERN
+					/* The original sends this only to the pilots, and the gunners stay in the briefing. */
+					if (g_combatSimSlots[slotIndex].gunnerPlayerId) {
+						Net_SendPacketAndFlush(g_combatSimSlots[slotIndex].gunnerPlayerId,
+											   &g_frontendNetPacketScratch, 4u);
+					}
+#endif
 				}
 			}
 			return 0;
@@ -2570,7 +2643,12 @@ int MissionBriefing_Update(int frameCounter) {
 				if (g_frontendRightBarAnimState == 1) {
 					int clicked;
 
-					if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR) {
+					if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR
+#ifdef XWA_MODERN
+						/* The flight of a session starts in space. */
+						&& !XwaCoop_IsTourSession()
+#endif
+					) {
 						clicked = FrontendButton_DrawSpriteWithHoverText(
 							&rect, "begin", "begin", (void*)FrontendString_Get(STR_MAP_TO_HANGAR),
 							(unsigned int)g_colorPaleBlue, (unsigned int)g_colorLightBlue, 7, "flysound");
@@ -2584,9 +2662,15 @@ int MissionBriefing_Update(int frameCounter) {
 							if (g_combatSimSlots[slotIndex].ownerPlayerId &&
 								g_frontendMission->flightGroups[g_combatSimSlots[slotIndex].fgIndex].team ==
 									g_pilotData.team) {
-								g_frontendNetPacketScratch.packetType = 'p';
+								g_frontendNetPacketScratch.packetType = NET_PACKET_LAUNCH_MISSION;
 								Net_SendPacketAndFlush(g_combatSimSlots[slotIndex].ownerPlayerId,
 													   &g_frontendNetPacketScratch, 4u);
+#ifdef XWA_MODERN
+								if (g_combatSimSlots[slotIndex].gunnerPlayerId) {
+									Net_SendPacketAndFlush(g_combatSimSlots[slotIndex].gunnerPlayerId,
+														   &g_frontendNetPacketScratch, 4u);
+								}
+#endif
 							}
 						}
 					}
@@ -2643,8 +2727,8 @@ int MissionBriefing_Update(int frameCounter) {
 			if (Net_IsHost()) {
 #ifdef XWA_MODERN
 				{
-					if (FrontendDialog_ConfirmClick(
-							FRONTEND_CONFIRM_CLICK_RESTART_HOSTED_BRIEFING,
+					if (XwaModalDialog_ConfirmClick(
+							XWA_CONFIRM_CLICK_RESTART_HOSTED_BRIEFING,
 							FrontendButton_DrawSpriteWithHoverText(
 								&rect, "back", "back", (void*)FrontendString_Get(STR_RETURN_SELECT_MISSION),
 								(unsigned int)g_colorPaleBlue, (unsigned int)g_colorLightBlue, 8,
@@ -2663,15 +2747,15 @@ int MissionBriefing_Update(int frameCounter) {
 														 FrontendString_Get(STR_OKAY),
 														 FrontendString_Get(STR_CANCEL))) {
 #endif
-						g_frontendNetPacketScratch.packetType = 'S';
+						g_frontendNetPacketScratch.packetType = NET_PACKET_RETURN_TO_SETUP;
 						Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 4u);
 					}
 				}
 			} else {
 #ifdef XWA_MODERN
 				{
-					if (FrontendDialog_ConfirmClick(
-							FRONTEND_CONFIRM_CLICK_LEAVE_JOINED_BRIEFING,
+					if (XwaModalDialog_ConfirmClick(
+							XWA_CONFIRM_CLICK_LEAVE_JOINED_BRIEFING,
 							FrontendButton_DrawSpriteWithHoverText(
 								&rect, "back", "back", (void*)FrontendString_Get(STR_LEAVE),
 								(unsigned int)g_colorPaleBlue, (unsigned int)g_colorLightBlue, 8,
@@ -2691,7 +2775,7 @@ int MissionBriefing_Update(int frameCounter) {
 														 FrontendString_Get(STR_CANCEL))) {
 #endif
 						g_skipFrontendEntryMovie = 1;
-						g_frontendNetPacketScratch.packetType = 'G';
+						g_frontendNetPacketScratch.packetType = NET_PACKET_PLAYER_LEFT;
 						Net_SendPacketAndFlush(Net_GetHostPlayerId(), &g_frontendNetPacketScratch, 4u);
 						Net_ShutdownDirectPlaySession();
 						g_frontendLeftBarAnimState = 2;
@@ -2743,8 +2827,9 @@ int MissionBriefing_Update(int frameCounter) {
 		if (g_briefingMapPrimaryHighlightActive && g_briefingMapPrimaryHighlightPhase <= 17 &&
 			g_briefingMapPrimaryHighlightPhase >= 12 &&
 			g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType !=
-				(int8_t)CRAFT_TYPE_DEATH_STAR_2) {
-			craftModelName = FeDiskIo_GetCraftModelName((unsigned int)BriefingMap_GetSelectedCraftType());
+				CRAFT_TYPE_DEATH_STAR_2) {
+			craftModelName = FeDiskIo_GetCraftModelName(
+				g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 			if (craftModelName != NULL) {
 				strcpy(g_frontendScratchBuffer, craftModelName);
 				g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 4] = '\0';
@@ -2757,13 +2842,18 @@ int MissionBriefing_Update(int frameCounter) {
 				stream = File_Open(AERON_VFS_ROOT_ASSET, g_frontendScratchBuffer, "rb");
 #endif
 				if (stream == NULL) {
-					ModelPreview_LoadModel(craftModelName, BriefingMap_GetSelectedCraftType());
+					ModelPreview_LoadModel(
+						craftModelName,
+						g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 				} else {
 					File_Close(stream);
-					ModelPreview_LoadModel(g_frontendScratchBuffer, BriefingMap_GetSelectedCraftType());
+					ModelPreview_LoadModel(
+						g_frontendScratchBuffer,
+						g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 				}
 				memset(&stats, 0, sizeof(stats));
-				stats.craftType = BriefingMap_GetSelectedCraftType();
+				stats.craftType =
+					g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType;
 				BuildCraftTechStats(&stats);
 			}
 		}

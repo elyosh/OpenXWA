@@ -21,10 +21,6 @@ extern "C" {
 
 typedef struct IDirectSound3DBuffer IDirectSound3DBuffer;
 
-/* Runtime-only sound definition. The original stored 32-bit DirectSound
- * pointers in 4-byte fields; the port stores native pointers, so the struct is
- * wider on 64-bit hosts. It is never serialized, so the exact layout is free. */
-#pragma pack(push, 1)
 typedef struct SoundEffectDef {
 	char name[64];
 	char fileName[128];
@@ -32,7 +28,6 @@ typedef struct SoundEffectDef {
 	IDirectSound3DBuffer* buffer3D;
 	uint8_t currentPriority;
 } SoundEffectDef;
-#pragma pack(pop)
 
 typedef struct IDirectSound3DBufferVtbl {
 	void* QueryInterface;                                                                     /* 0 */
@@ -93,7 +88,6 @@ struct IDirectSound3DListener {
 	const IDirectSound3DListenerVtbl* lpVtbl;
 };
 
-#pragma pack(push, 1)
 typedef struct ActiveSoundInstance {
 	int soundId;
 	int sequence;
@@ -118,14 +112,12 @@ typedef struct SoundQueueEntry {
 	int worldZ;
 	uint8_t hasWorldPosition;
 } SoundQueueEntry;
-#pragma pack(pop)
 
-/* SoundEffectDef size/offset asserts intentionally dropped: the port widens the
- * buffer pointers to native width, so the original 32-bit byte layout no longer
- * applies (the struct is runtime-only and never serialized). */
+#ifdef _M_IX86
 typedef char active_sound_instance_buffer_offset[(offsetof(ActiveSoundInstance, buffer) == 0x12) ? 1 : -1];
 typedef char sound_queue_entry_size[(sizeof(SoundQueueEntry) == 0x2D) ? 1 : -1];
 typedef char sound_queue_entry_priority_offset[(offsetof(SoundQueueEntry, priority) == 0x14) ? 1 : -1];
+#endif
 
 #ifdef XWA_MODERN
 /* Slots 2872 and up are for a mod's sound banks, which also need room for more

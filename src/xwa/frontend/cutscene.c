@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/cutscene.h"
 
 #include "xwa/assets/file_io.h"
@@ -32,7 +34,6 @@ static int g_cutscenePlaybackIndex;
 static int g_cutsceneMoviePending;
 #endif
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x55FAA0
 int Cutscene_LoadTable(char* fileName) {
 	XwaFile* stream;
@@ -58,11 +59,7 @@ int Cutscene_LoadTable(char* fileName) {
 
 		linePrefix = '*';
 		while (1) {
-#ifdef XWA_MODERN
-			line = File_ReadLine(stream, g_frontendScratchBuffer, 255) ? g_frontendScratchBuffer : NULL;
-#else
-			line = fgets(g_frontendScratchBuffer, 255, stream);
-#endif
+			line = File_ReadLine(stream, g_frontendScratchBuffer, 255);
 			if (line == NULL) {
 				break;
 			}
@@ -87,11 +84,7 @@ int Cutscene_LoadTable(char* fileName) {
 
 		while ((unsigned int)g_cutsceneCount < (unsigned int)recordCount) {
 			do {
-#ifdef XWA_MODERN
-				line = File_ReadLine(stream, g_frontendScratchBuffer, 255) ? g_frontendScratchBuffer : NULL;
-#else
-				line = fgets(g_frontendScratchBuffer, 255, stream);
-#endif
+				line = File_ReadLine(stream, g_frontendScratchBuffer, 255);
 				if (line == NULL) {
 					File_Close(stream);
 					return 1;
@@ -105,11 +98,7 @@ int Cutscene_LoadTable(char* fileName) {
 				   sizeof(g_cutsceneTable[g_cutsceneCount].movieName));
 
 			do {
-#ifdef XWA_MODERN
-				line = File_ReadLine(stream, g_frontendScratchBuffer, 255) ? g_frontendScratchBuffer : NULL;
-#else
-				line = fgets(g_frontendScratchBuffer, 255, stream);
-#endif
+				line = File_ReadLine(stream, g_frontendScratchBuffer, 255);
 				if (line == NULL) {
 					File_Close(stream);
 					return 1;
@@ -123,11 +112,7 @@ int Cutscene_LoadTable(char* fileName) {
 				   sizeof(g_cutsceneTable[g_cutsceneCount].thumbnailSprite));
 
 			do {
-#ifdef XWA_MODERN
-				line = File_ReadLine(stream, g_frontendScratchBuffer, 255) ? g_frontendScratchBuffer : NULL;
-#else
-				line = fgets(g_frontendScratchBuffer, 255, stream);
-#endif
+				line = File_ReadLine(stream, g_frontendScratchBuffer, 255);
 				if (line == NULL) {
 					File_Close(stream);
 					return 1;
@@ -141,11 +126,7 @@ int Cutscene_LoadTable(char* fileName) {
 				   sizeof(g_cutsceneTable[g_cutsceneCount].description));
 
 			do {
-#ifdef XWA_MODERN
-				line = File_ReadLine(stream, g_frontendScratchBuffer, 255) ? g_frontendScratchBuffer : NULL;
-#else
-				line = fgets(g_frontendScratchBuffer, 255, stream);
-#endif
+				line = File_ReadLine(stream, g_frontendScratchBuffer, 255);
 				if (line == NULL) {
 					g_cutsceneTable[g_cutsceneCount].movieName[0] = '\0';
 					File_Close(stream);
@@ -155,11 +136,7 @@ int Cutscene_LoadTable(char* fileName) {
 			g_cutsceneTable[g_cutsceneCount].missionNumber = atoi(g_frontendScratchBuffer);
 
 			do {
-#ifdef XWA_MODERN
-				line = File_ReadLine(stream, g_frontendScratchBuffer, 255) ? g_frontendScratchBuffer : NULL;
-#else
-				line = fgets(g_frontendScratchBuffer, 255, stream);
-#endif
+				line = File_ReadLine(stream, g_frontendScratchBuffer, 255);
 				if (line == NULL) {
 					File_Close(stream);
 					return 1;
@@ -168,11 +145,7 @@ int Cutscene_LoadTable(char* fileName) {
 			g_cutsceneTable[g_cutsceneCount].playAfterDebriefing = atoi(g_frontendScratchBuffer);
 
 			do {
-#ifdef XWA_MODERN
-				line = File_ReadLine(stream, g_frontendScratchBuffer, 255) ? g_frontendScratchBuffer : NULL;
-#else
-				line = fgets(g_frontendScratchBuffer, 255, stream);
-#endif
+				line = File_ReadLine(stream, g_frontendScratchBuffer, 255);
 				if (line == NULL) {
 					File_Close(stream);
 					return 1;

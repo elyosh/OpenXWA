@@ -3,9 +3,10 @@
 #include "xwa/render/renderer_internal.h"
 
 #include "xwa/flight/flight.h"
-#include "xwa/math/fixed.h"
+#include "xwa/flight/user.h"
 #include "xwa/util/memory.h"
 #include "xwa_runtime/models/model_roles.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/runtime/port.h"
 #include "xwa_runtime/snapshot/snapshot_hud.h"
@@ -96,7 +97,7 @@ void DeathStar_PreloadSegmentObjectTextures(ObjectRecord* object, int firstFrame
 	int rootIndex;
 
 	result = object->objectType;
-	modelHandle = g_loadedModels.byObjectType[result];
+	modelHandle = g_loadedModels[result];
 	if (modelHandle == 0 || (g_objectTypes[result].assetFlags & OBJECT_TYPE_ASSET_MODEL_LOADED) == 0) {
 		return;
 	}
@@ -136,42 +137,9 @@ void Backdrop_DrawModelTexQuadAtScreen(ObjectTypeId objectType, int screenX, int
 	RenderQuad_DrawModelTexture(objectType, &quad, -1);
 }
 
-// Projects a camera-space coordinate to the screen: (value << perspShift + g_projScaleHalfInt) / z,
-// saturated to 0x7FFFFF00 when the 64-bit quotient would not fit in 32 bits.
-static inline int Backdrop_ProjectDivSaturated(int value, int z) {
-#ifndef XWA_MODERN
-	__asm {
-		mov eax, value
-		mov cl, perspShift
-		xor edx, edx
-		shld edx, eax, cl
-		shl eax, cl
-		add eax, g_projScaleHalfInt
-		adc edx, 0
-		cmp edx, z
-		jb short project_div
-		mov eax, 0x7FFFFF00
-		jmp short project_done
-	project_div:
-		div z
-	project_done:
-		mov value, eax
-	}
-	return value;
-#else
-	uint64_t numerator;
-
-	numerator = ((uint64_t)(uint32_t)value << (perspShift & 0x1f)) + (uint32_t)g_projScaleHalfInt;
-	if ((uint32_t)(numerator >> 32) >= (uint32_t)z) {
-		return 0x7fffff00;
-	}
-	return (int)(uint32_t)(numerator / (uint32_t)z);
-#endif
-}
-
 // FUNCTION: XWA 0x407330
-void Backdrop_ProjectAndDrawScreenQuad(int viewX, int viewY, int viewZ, int16_t angle,
-									   ObjectTypeId objectType, int16_t screenScale) {
+extern __inline void Backdrop_ProjectAndDrawScreenQuad(int viewX, int viewY, int viewZ, int16_t angle,
+													   ObjectTypeId objectType, int16_t screenScale) {
 	int projectedX;
 	int projectedY;
 
@@ -180,13 +148,13 @@ void Backdrop_ProjectAndDrawScreenQuad(int viewX, int viewY, int viewZ, int16_t 
 			return;
 		}
 		viewX = -viewX;
-		viewX = Backdrop_ProjectDivSaturated(viewX, viewZ);
+		viewX = Math_ProjectDivSaturated(viewX, viewZ);
 		projectedX = -viewX;
 	} else {
 		if (viewX > viewZ) {
 			return;
 		}
-		viewX = Backdrop_ProjectDivSaturated(viewX, viewZ);
+		viewX = Math_ProjectDivSaturated(viewX, viewZ);
 		projectedX = viewX;
 	}
 
@@ -195,14 +163,14 @@ void Backdrop_ProjectAndDrawScreenQuad(int viewX, int viewY, int viewZ, int16_t 
 			return;
 		}
 		viewX = -viewY;
-		viewX = Backdrop_ProjectDivSaturated(viewX, viewZ);
+		viewX = Math_ProjectDivSaturated(viewX, viewZ);
 		projectedY = -viewX;
 	} else {
 		if (viewY > viewZ) {
 			return;
 		}
 		viewX = viewY;
-		viewX = Backdrop_ProjectDivSaturated(viewX, viewZ);
+		viewX = Math_ProjectDivSaturated(viewX, viewZ);
 		projectedY = viewX;
 	}
 
@@ -211,31 +179,19 @@ void Backdrop_ProjectAndDrawScreenQuad(int viewX, int viewY, int viewZ, int16_t 
 									  angle, screenScale);
 }
 
-static __inline int Backdrop_ScaleAxisComponent(int extent, int axisComponent) {
-	return Xwa_Q15MulReuseFirstSlot(axisComponent, extent);
-}
-
-static __inline int Backdrop_ComputeTextureAxisExtent(uint16_t texSize, uint16_t screenScale) {
-	uint32_t shiftedSize;
-	uint32_t extentBase;
-
-	shiftedSize = (uint32_t)texSize << (9 - perspShift);
-	extentBase = shiftedSize + (shiftedSize >> 1);
-	return (int)((uint32_t)screenScale * extentBase >> 8);
-}
-
 // FUNCTION: XWA 0x407480
-void Backdrop_DrawHardwareAxisQuad(ObjectTypeId objectType, int viewX, int viewY, int viewZ,
-								   int halfWidthAxisX, int halfWidthAxisY, int halfWidthAxisZ,
-								   int halfHeightAxisX, int halfHeightAxisY, int halfHeightAxisZ,
-								   uint16_t screenScale) {
+extern __inline void Backdrop_DrawHardwareAxisQuad(ObjectTypeId objectType, int viewX, int viewY, int viewZ,
+												   int halfWidthAxisX, int halfWidthAxisY, int halfWidthAxisZ,
+												   int halfHeightAxisX, int halfHeightAxisY,
+												   int halfHeightAxisZ, uint16_t screenScale) {
 	TexLevel* curTexLevel;
+	uint32_t textureWidth;
+	uint32_t textureHeight;
 	int halfWidthPixels;
 	int halfHeightPixels;
-	int corners[12];
+	Vec3i corners[4];
 	int quadDrawFlags;
-	int* corner;
-	int cornerCount;
+	int i;
 
 	curTexLevel = g_objectTypes[(uint16_t)objectType].curTexLevel;
 	if ((g_objectTypes[(uint16_t)objectType].assetFlags &
@@ -244,38 +200,37 @@ void Backdrop_DrawHardwareAxisQuad(ObjectTypeId objectType, int viewX, int viewY
 		return;
 	}
 
-	halfHeightPixels = Backdrop_ComputeTextureAxisExtent(curTexLevel->height, screenScale);
-	halfWidthPixels = Backdrop_ComputeTextureAxisExtent(curTexLevel->width, screenScale);
+	textureWidth = (uint32_t)curTexLevel->width << (9 - perspShift);
+	textureHeight = (uint32_t)curTexLevel->height << (9 - perspShift);
+	halfWidthPixels = (int)((textureWidth + (textureWidth >> 1)) * screenScale >> 8);
+	halfHeightPixels = (int)((textureHeight + (textureHeight >> 1)) * screenScale >> 8);
 
-	halfWidthAxisX = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisX);
-	halfWidthAxisY = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisY);
-	halfWidthAxisZ = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisZ);
+	halfWidthAxisX = Math_MulQ15(halfWidthAxisX, halfWidthPixels);
+	halfWidthAxisY = Math_MulQ15(halfWidthAxisY, halfWidthPixels);
+	halfWidthAxisZ = Math_MulQ15(halfWidthAxisZ, halfWidthPixels);
 
-	halfHeightAxisX = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisX);
-	halfHeightAxisY = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisY);
-	halfHeightAxisZ = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisZ);
+	halfHeightAxisX = Math_MulQ15(halfHeightAxisX, halfHeightPixels);
+	halfHeightAxisY = Math_MulQ15(halfHeightAxisY, halfHeightPixels);
+	halfHeightAxisZ = Math_MulQ15(halfHeightAxisZ, halfHeightPixels);
 
-	corner = corners;
-	cornerCount = 4;
-	do {
-		corner[0] = viewX;
-		corner[1] = viewY;
-		corner[2] = viewZ;
-		corner += 3;
-	} while (--cornerCount != 0);
+	for (i = 0; i < 4; ++i) {
+		corners[i].x = viewX;
+		corners[i].y = viewY;
+		corners[i].z = viewZ;
+	}
 
-	corners[0] += halfHeightAxisX + halfWidthAxisX;
-	corners[1] += halfWidthAxisY + halfHeightAxisY;
-	corners[2] += halfWidthAxisZ + halfHeightAxisZ;
-	corners[3] += halfHeightAxisX - halfWidthAxisX;
-	corners[4] += halfHeightAxisY - halfWidthAxisY;
-	corners[5] += halfHeightAxisZ - halfWidthAxisZ;
-	corners[6] -= halfHeightAxisX + halfWidthAxisX;
-	corners[7] -= halfWidthAxisY + halfHeightAxisY;
-	corners[8] -= halfWidthAxisZ + halfHeightAxisZ;
-	corners[9] += halfWidthAxisX - halfHeightAxisX;
-	corners[10] += halfWidthAxisY - halfHeightAxisY;
-	corners[11] += halfWidthAxisZ - halfHeightAxisZ;
+	corners[0].x += halfHeightAxisX + halfWidthAxisX;
+	corners[0].y += halfWidthAxisY + halfHeightAxisY;
+	corners[0].z += halfWidthAxisZ + halfHeightAxisZ;
+	corners[1].x += halfHeightAxisX - halfWidthAxisX;
+	corners[1].y += halfHeightAxisY - halfWidthAxisY;
+	corners[1].z += halfHeightAxisZ - halfWidthAxisZ;
+	corners[2].x -= halfHeightAxisX + halfWidthAxisX;
+	corners[2].y -= halfWidthAxisY + halfHeightAxisY;
+	corners[2].z -= halfWidthAxisZ + halfHeightAxisZ;
+	corners[3].x += halfWidthAxisX - halfHeightAxisX;
+	corners[3].y += halfWidthAxisY - halfHeightAxisY;
+	corners[3].z += halfWidthAxisZ - halfHeightAxisZ;
 
 	quadDrawFlags = 0x612;
 	if (g_bilinearEnabled) {
@@ -284,144 +239,6 @@ void Backdrop_DrawHardwareAxisQuad(ObjectTypeId objectType, int viewX, int viewY
 
 	curTexLevel->argbColor = -1;
 	RenderQuad_DrawTextured3D(corners, curTexLevel, quadDrawFlags);
-}
-
-static __inline int RenderBillboard_ClipScreenAlignedQuad(ProjVertex* vertBuf) {
-	int clippedCount;
-	int prevVert;
-	int curVert;
-	int i;
-
-	g_clipCountB = 0;
-	clippedCount = g_clipCountA;
-	if (clippedCount > 0) {
-		prevVert = g_clipIdxA[clippedCount - 1];
-		for (i = 0; i < g_clipCountA; ++i) {
-			curVert = g_clipIdxA[i];
-			RenderClip_ClipPolyTop(prevVert, curVert, vertBuf);
-			prevVert = curVert;
-		}
-		clippedCount = g_clipCountB;
-	}
-
-	g_clipCountA = 0;
-	if (clippedCount > 0) {
-		prevVert = g_clipIdxB[clippedCount - 1];
-		for (i = 0; i < g_clipCountB; ++i) {
-			curVert = g_clipIdxB[i];
-			RenderClip_ClipPolyBottom(prevVert, curVert, vertBuf);
-			prevVert = curVert;
-		}
-		clippedCount = g_clipCountA;
-	}
-
-	g_clipCountB = 0;
-	if (clippedCount > 0) {
-		prevVert = g_clipIdxA[clippedCount - 1];
-		for (i = 0; i < g_clipCountA; ++i) {
-			curVert = g_clipIdxA[i];
-			RenderClip_ClipPolyLeft(prevVert, curVert, vertBuf);
-			prevVert = curVert;
-		}
-		clippedCount = g_clipCountB;
-	}
-
-	g_clipCountA = 0;
-	if (clippedCount > 0) {
-		prevVert = g_clipIdxB[clippedCount - 1];
-		for (i = 0; i < g_clipCountB; ++i) {
-			curVert = g_clipIdxB[i];
-			RenderClip_ClipPolyRight(prevVert, curVert, vertBuf);
-			prevVert = curVert;
-		}
-		clippedCount = g_clipCountA;
-	}
-
-	return clippedCount;
-}
-
-static __inline int RenderBillboard_ClipTrailQuad(ProjVertex* vertBuf, int clipNear) {
-	int i;
-
-	if (clipNear) {
-		for (i = 0; i < g_clipCountA; ++i) {
-			g_clipIdxB[i] = g_clipIdxA[i];
-		}
-		g_clipCountB = g_clipCountA;
-
-		g_clipCountA = 0;
-		if (g_clipCountB > 0) {
-			int prevVert;
-
-			prevVert = g_clipIdxB[g_clipCountB - 1];
-			for (i = 0; i < g_clipCountB; ++i) {
-				int curVert;
-
-				curVert = g_clipIdxB[i];
-				RenderClip_ClipPolyNear(prevVert, curVert, vertBuf);
-				prevVert = curVert;
-			}
-		}
-	}
-
-	return RenderBillboard_ClipScreenAlignedQuad(vertBuf);
-}
-
-static __inline void RenderBillboard_EmitClippedTrailQuad(ProjVertex* vertBuf, Std3DTexCacheNode* cacheNode,
-														  ObjectTrailEmitter* trail) {
-	int i;
-	ProjVertex* alphaVert;
-
-	alphaVert = vertBuf;
-	for (i = 0; i < g_clipCountA; ++i) {
-		ProjVertex* vert;
-		float screenY;
-		float texU;
-		float texV;
-		float rhw;
-		float depth;
-		int alpha;
-		uint32_t alphaMask;
-
-		vert = &vertBuf[g_clipIdxA[i]];
-		screenY = vert->sy;
-		texU = vert->tu;
-		texV = vert->tv;
-		rhw = vert->w;
-		g_flightVertexBuffer[g_d3dVertexCount].sx = vert->sx + g_flightVpOriginX;
-		g_flightVertexBuffer[g_d3dVertexCount].sy = screenY + g_flightVpOriginY;
-		depth = rhw * g_depthProjScale / (rhw * g_depthProjScale + g_projScale);
-		if (depth < g_renderMinD3DDepth) {
-			depth = g_renderMinD3DDepth;
-		}
-		if (g_std3DZCmpMode == 2) {
-			depth = g_renderUnitFloat - depth;
-		}
-
-		g_flightVertexBuffer[g_d3dVertexCount].sz = depth;
-		g_flightVertexBuffer[g_d3dVertexCount].rhw = rhw;
-		g_flightVertexBuffer[g_d3dVertexCount].tu = texU;
-		g_flightVertexBuffer[g_d3dVertexCount].tv = texV;
-		alpha = (int)(alphaVert->litColor[0] * g_vertexColorAlphaScale);
-		alphaMask = ((uint32_t)alpha << 24) + 0x00ffffffu;
-		++alphaVert;
-		g_flightVertexBuffer[g_d3dVertexCount].color = trail->argbColor & alphaMask;
-		g_flightVertexBuffer[g_d3dVertexCount].specular = 0;
-		g_clipIdxA[i] = g_d3dVertexCount++;
-	}
-
-	for (i = 2; i < g_clipCountA; ++i) {
-		g_triBuffer[g_d3dIndexCount].v0 = g_clipIdxA[0];
-		g_triBuffer[g_d3dIndexCount].v1 = g_clipIdxA[i - 1];
-		g_triBuffer[g_d3dIndexCount].v2 = g_clipIdxA[i];
-		g_triBuffer[g_d3dIndexCount].texture = cacheNode;
-		g_triBuffer[g_d3dIndexCount].flags = (int)trail->renderFlags;
-		++g_d3dIndexCount;
-	}
-}
-
-static __inline uint32_t RenderBillboard_GetTrailTextureModelKey(const ObjectTrailEmitter* trail) {
-	return trail->textureObjectType;
 }
 
 // FUNCTION: XWA 0x44C1C0
@@ -799,7 +616,6 @@ void RenderBillboard_DrawOriented(ParticleEffect* effect, unsigned int renderFla
 		float halfHeight;
 		float screenX;
 		float screenY;
-		int clippedCount;
 
 		if (effect->textureFrameCount != 0) {
 			FeDiskIo_SelectTextureFrame(
@@ -916,91 +732,7 @@ void RenderBillboard_DrawOriented(ParticleEffect* effect, unsigned int renderFla
 			vertBuf[3].tv = g_currentQuadTexCoords[3].v * vScale;
 			vertBuf[3].extraLayerUVCount = 0;
 
-			g_clipCountB = 0;
-			clippedCount = 0;
-			{
-				int prevVert;
-				int i;
-
-#ifdef XWA_MODERN
-				prevVert = 0;
-				if (g_clipCountA > 0) {
-					prevVert = g_clipIdxA[g_clipCountA - 1];
-				}
-#else
-				prevVert = g_clipIdxA[g_clipCountA - 1];
-#endif
-				if (g_clipCountA > 0) {
-					for (i = 0; i < g_clipCountA; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxA[i];
-						RenderClip_ClipPolyTop(prevVert, curVert, vertBuf);
-						prevVert = curVert;
-					}
-					clippedCount = g_clipCountB;
-				}
-
-				g_clipCountA = 0;
-#ifdef XWA_MODERN
-				prevVert = 0;
-				if (clippedCount > 0) {
-					prevVert = g_clipIdxB[clippedCount - 1];
-				}
-#else
-				prevVert = g_clipIdxB[clippedCount - 1];
-#endif
-				if (clippedCount > 0) {
-					for (i = 0; i < g_clipCountB; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxB[i];
-						RenderClip_ClipPolyBottom(prevVert, curVert, vertBuf);
-						prevVert = curVert;
-					}
-					clippedCount = g_clipCountA;
-				}
-
-				g_clipCountB = 0;
-#ifdef XWA_MODERN
-				prevVert = 0;
-				if (clippedCount > 0) {
-					prevVert = g_clipIdxA[clippedCount - 1];
-				}
-#else
-				prevVert = g_clipIdxA[clippedCount - 1];
-#endif
-				if (clippedCount > 0) {
-					for (i = 0; i < g_clipCountA; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxA[i];
-						RenderClip_ClipPolyLeft(prevVert, curVert, vertBuf);
-						prevVert = curVert;
-					}
-					clippedCount = g_clipCountB;
-				}
-
-				g_clipCountA = 0;
-#ifdef XWA_MODERN
-				prevVert = 0;
-				if (clippedCount > 0) {
-					prevVert = g_clipIdxB[clippedCount - 1];
-				}
-#else
-				prevVert = g_clipIdxB[clippedCount - 1];
-#endif
-				if (clippedCount > 0) {
-					for (i = 0; i < g_clipCountB; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxB[i];
-						RenderClip_ClipPolyRight(prevVert, curVert, vertBuf);
-						prevVert = curVert;
-					}
-					clippedCount = g_clipCountA;
-				}
-			}
+			RenderBillboard_ClipScreenAlignedQuad(vertBuf);
 
 			if (g_clipCountA > 2) {
 				int i;
@@ -1012,7 +744,6 @@ void RenderBillboard_DrawOriented(ParticleEffect* effect, unsigned int renderFla
 					std3D_BeginInstructions();
 					std3D_AddTriangles(g_triBuffer, (unsigned int)g_d3dIndexCount);
 					std3D_ExecuteBuffer();
-					clippedCount = g_clipCountA;
 					g_d3dIndexCount = 0;
 					g_d3dVertexCount = 0;
 				}
@@ -1230,7 +961,6 @@ void RenderBillboard_DrawStretched(ParticleEffect* effect, unsigned int renderFl
 		negSinWidth = -sinWidth;
 
 		if (clippedEndpointCount < 1) {
-			int clippedCount;
 
 			vertBuf[0].sx = screenX0 + sinWidth;
 			g_clipCountA = 4;
@@ -1283,7 +1013,7 @@ void RenderBillboard_DrawStretched(ParticleEffect* effect, unsigned int renderFl
 			vertBuf[3].w = rhw1;
 			vertBuf[3].extraLayerUVCount = 0;
 
-			clippedCount = RenderBillboard_ClipScreenAlignedQuad(vertBuf);
+			RenderBillboard_ClipScreenAlignedQuad(vertBuf);
 			if (g_clipCountA > 2) {
 				int i;
 
@@ -1294,7 +1024,6 @@ void RenderBillboard_DrawStretched(ParticleEffect* effect, unsigned int renderFl
 					std3D_BeginInstructions();
 					std3D_AddTriangles(g_triBuffer, (unsigned int)g_d3dIndexCount);
 					std3D_ExecuteBuffer();
-					clippedCount = g_clipCountA;
 					g_d3dIndexCount = 0;
 					g_d3dVertexCount = 0;
 				}
@@ -1575,7 +1304,6 @@ void RenderBillboard_DrawOrientedStretched(ParticleEffect* effect, unsigned int 
 		negSinWidth = -sinWidth;
 
 		if ((unsigned int)clippedEndpointCount < 1u) {
-			int clippedCount;
 
 			g_clipCountA = 4;
 			g_clipVertCursor = 4;
@@ -1628,88 +1356,7 @@ void RenderBillboard_DrawOrientedStretched(ParticleEffect* effect, unsigned int 
 			vertBuf[3].w = rhw1;
 			vertBuf[3].extraLayerUVCount = 0;
 
-			g_clipCountB = 0;
-			clippedCount = 0;
-			{
-				int prevVert;
-				int i;
-
-#ifdef XWA_MODERN
-				prevVert = 0;
-				if (g_clipCountA > 0) {
-					prevVert = g_clipIdxA[g_clipCountA - 1];
-				}
-#else
-				prevVert = g_clipIdxA[g_clipCountA - 1];
-#endif
-				if (g_clipCountA > 0) {
-					for (i = 0; i < g_clipCountA; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxA[i];
-						RenderClip_ClipPolyTop(prevVert, curVert, vertBuf);
-						prevVert = curVert;
-					}
-					clippedCount = g_clipCountB;
-				}
-			}
-
-			g_clipCountA = 0;
-			{
-				int prevVert;
-				int i;
-
-#ifdef XWA_MODERN
-				prevVert = 0;
-				if (clippedCount > 0) {
-					prevVert = g_clipIdxB[clippedCount - 1];
-				}
-#else
-				prevVert = g_clipIdxB[clippedCount - 1];
-#endif
-				if (clippedCount > 0) {
-					for (i = 0; i < g_clipCountB; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxB[i];
-						RenderClip_ClipPolyBottom(prevVert, curVert, vertBuf);
-						prevVert = curVert;
-					}
-					clippedCount = g_clipCountA;
-				}
-			}
-
-			g_clipCountB = 0;
-			if (clippedCount > 0) {
-				int prevVert;
-				int i;
-
-				prevVert = g_clipIdxA[clippedCount - 1];
-				for (i = 0; i < g_clipCountA; ++i) {
-					int curVert;
-
-					curVert = g_clipIdxA[i];
-					RenderClip_ClipPolyLeft(prevVert, curVert, vertBuf);
-					prevVert = curVert;
-				}
-				clippedCount = g_clipCountB;
-			}
-
-			g_clipCountA = 0;
-			if (clippedCount > 0) {
-				int prevVert;
-				int i;
-
-				prevVert = g_clipIdxB[clippedCount - 1];
-				for (i = 0; i < g_clipCountB; ++i) {
-					int curVert;
-
-					curVert = g_clipIdxB[i];
-					RenderClip_ClipPolyRight(prevVert, curVert, vertBuf);
-					prevVert = curVert;
-				}
-				clippedCount = g_clipCountA;
-			}
+			RenderBillboard_ClipScreenAlignedQuad(vertBuf);
 
 			if (g_clipCountA > 2) {
 				if (effect->textureFrameCount != 0) {
@@ -1753,7 +1400,6 @@ void RenderBillboard_DrawOrientedStretched(ParticleEffect* effect, unsigned int 
 					std3D_BeginInstructions();
 					std3D_AddTriangles(g_triBuffer, (unsigned int)g_d3dIndexCount);
 					std3D_ExecuteBuffer();
-					clippedCount = g_clipCountA;
 					g_d3dIndexCount = 0;
 					g_d3dVertexCount = 0;
 				}
@@ -1893,7 +1539,7 @@ void RenderBillboard_DrawObjectTrail(ObjectTrailEmitter* trail) {
 		trailScreenScale = g_renderTrailScreenScaleBase / viewZ;
 	}
 
-	if (RenderBillboard_GetTrailTextureModelKey(trail) != 0) {
+	if (trail->textureObjectType != 0) {
 		if (trail->animFrameCount != 0) {
 			float frameTickScale;
 
@@ -1906,7 +1552,7 @@ void RenderBillboard_DrawObjectTrail(ObjectTrailEmitter* trail) {
 			FeDiskIo_SelectTextureFrame(trail->textureObjectType, 1u, (int)trailScreenScale);
 		}
 
-		trail->curTexLevel = g_objectTypes[RenderBillboard_GetTrailTextureModelKey(trail)].curTexLevel;
+		trail->curTexLevel = g_objectTypes[trail->textureObjectType].curTexLevel;
 		if (trail->curTexLevel != NULL && trail->curTexLevel->image != NULL) {
 			Std3DTextureSurface* textureSurface;
 
@@ -1969,6 +1615,7 @@ void RenderBillboard_DrawObjectTrail(ObjectTrailEmitter* trail) {
 		float nextMinusX;
 		float nextMinusY;
 		int nextBehind;
+		int i;
 
 		if (nextWorld[4] < g_renderUnitFloat) {
 			float nextAge;
@@ -2089,8 +1736,77 @@ void RenderBillboard_DrawObjectTrail(ObjectTrailEmitter* trail) {
 			vertBuf[3].w = nextW;
 			vertBuf[3].extraLayerUVCount = 0;
 
-			if (RenderBillboard_ClipTrailQuad(vertBuf, prevBehind || nextBehind) > 2) {
-				RenderBillboard_EmitClippedTrailQuad(vertBuf, cacheNode, trail);
+			if (prevBehind || nextBehind) {
+				for (i = 0; i < g_clipCountA; ++i) {
+					g_clipIdxB[i] = g_clipIdxA[i];
+				}
+				g_clipCountB = g_clipCountA;
+
+				g_clipCountA = 0;
+				if (g_clipCountB > 0) {
+					int prevVert;
+
+					prevVert = g_clipIdxB[g_clipCountB - 1];
+					for (i = 0; i < g_clipCountB; ++i) {
+						int curVert;
+
+						curVert = g_clipIdxB[i];
+						RenderClip_ClipPolyNear(prevVert, curVert, vertBuf);
+						prevVert = curVert;
+					}
+				}
+			}
+
+			RenderBillboard_ClipScreenAlignedQuad(vertBuf);
+			if (g_clipCountA > 2) {
+				ProjVertex* alphaVert;
+
+				alphaVert = vertBuf;
+				for (i = 0; i < g_clipCountA; ++i) {
+					ProjVertex* vert;
+					float screenY;
+					float texU;
+					float texV;
+					float rhw;
+					float depth;
+					int alpha;
+					uint32_t alphaMask;
+
+					vert = &vertBuf[g_clipIdxA[i]];
+					screenY = vert->sy;
+					texU = vert->tu;
+					texV = vert->tv;
+					rhw = vert->w;
+					g_flightVertexBuffer[g_d3dVertexCount].sx = vert->sx + g_flightVpOriginX;
+					g_flightVertexBuffer[g_d3dVertexCount].sy = screenY + g_flightVpOriginY;
+					depth = rhw * g_depthProjScale / (rhw * g_depthProjScale + g_projScale);
+					if (depth < g_renderMinD3DDepth) {
+						depth = g_renderMinD3DDepth;
+					}
+					if (g_std3DZCmpMode == 2) {
+						depth = g_renderUnitFloat - depth;
+					}
+
+					g_flightVertexBuffer[g_d3dVertexCount].sz = depth;
+					g_flightVertexBuffer[g_d3dVertexCount].rhw = rhw;
+					g_flightVertexBuffer[g_d3dVertexCount].tu = texU;
+					g_flightVertexBuffer[g_d3dVertexCount].tv = texV;
+					alpha = (int)(alphaVert->litColor[0] * g_vertexColorAlphaScale);
+					alphaMask = ((uint32_t)alpha << 24) + 0x00ffffffu;
+					++alphaVert;
+					g_flightVertexBuffer[g_d3dVertexCount].color = trail->argbColor & alphaMask;
+					g_flightVertexBuffer[g_d3dVertexCount].specular = 0;
+					g_clipIdxA[i] = g_d3dVertexCount++;
+				}
+
+				for (i = 2; i < g_clipCountA; ++i) {
+					g_triBuffer[g_d3dIndexCount].v0 = g_clipIdxA[0];
+					g_triBuffer[g_d3dIndexCount].v1 = g_clipIdxA[i - 1];
+					g_triBuffer[g_d3dIndexCount].v2 = g_clipIdxA[i];
+					g_triBuffer[g_d3dIndexCount].texture = cacheNode;
+					g_triBuffer[g_d3dIndexCount].flags = (int)trail->renderFlags;
+					++g_d3dIndexCount;
+				}
 			}
 		}
 
@@ -2115,7 +1831,7 @@ void Backdrop_DrawCoordinateStrip(WorldRectRecord* worldRect) {
 	TexLevel* curTexLevel;
 	int quadDrawFlags;
 	int stripHalfHeight;
-	int corners[12];
+	Vec3i corners[4];
 	int segmentIndex;
 	int segmentInFrame;
 	int coordIndex;
@@ -2150,30 +1866,30 @@ void Backdrop_DrawCoordinateStrip(WorldRectRecord* worldRect) {
 	curTexLevel->argbColor = -1;
 
 	stripHalfHeight = worldRect->stripHalfHeight;
-	corners[0] = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
-										worldRect->stripCoords[0].z + stripHalfHeight);
-	corners[1] = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
-										worldRect->stripCoords[0].z + stripHalfHeight);
-	corners[2] = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
-										worldRect->stripCoords[0].z + stripHalfHeight);
-	corners[3] = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
-										worldRect->stripCoords[1].z + stripHalfHeight);
-	corners[4] = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
-										worldRect->stripCoords[1].z + stripHalfHeight);
-	corners[5] = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
-										worldRect->stripCoords[1].z + stripHalfHeight);
-	corners[6] = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
-										worldRect->stripCoords[1].z - stripHalfHeight);
-	corners[7] = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
-										worldRect->stripCoords[1].z - stripHalfHeight);
-	corners[8] = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
-										worldRect->stripCoords[1].z - stripHalfHeight);
-	corners[9] = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
-										worldRect->stripCoords[0].z - stripHalfHeight);
-	corners[10] = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
-										 worldRect->stripCoords[0].z - stripHalfHeight);
-	corners[11] = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
-										 worldRect->stripCoords[0].z - stripHalfHeight);
+	corners[0].x = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
+										  worldRect->stripCoords[0].z + stripHalfHeight);
+	corners[0].y = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
+										  worldRect->stripCoords[0].z + stripHalfHeight);
+	corners[0].z = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
+										  worldRect->stripCoords[0].z + stripHalfHeight);
+	corners[1].x = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
+										  worldRect->stripCoords[1].z + stripHalfHeight);
+	corners[1].y = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
+										  worldRect->stripCoords[1].z + stripHalfHeight);
+	corners[1].z = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
+										  worldRect->stripCoords[1].z + stripHalfHeight);
+	corners[2].x = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
+										  worldRect->stripCoords[1].z - stripHalfHeight);
+	corners[2].y = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
+										  worldRect->stripCoords[1].z - stripHalfHeight);
+	corners[2].z = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
+										  worldRect->stripCoords[1].z - stripHalfHeight);
+	corners[3].x = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
+										  worldRect->stripCoords[0].z - stripHalfHeight);
+	corners[3].y = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
+										  worldRect->stripCoords[0].z - stripHalfHeight);
+	corners[3].z = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
+										  worldRect->stripCoords[0].z - stripHalfHeight);
 
 	g_backdropStripTexCoords[0].u = 0.0f;
 	g_backdropStripTexCoords[0].v = 0.0f;
@@ -2205,65 +1921,57 @@ void Backdrop_DrawCoordinateStrip(WorldRectRecord* worldRect) {
 					curTexLevel->height) {
 					stripHalfHeight = g_objectTypes[(uint16_t)worldRect->objectType].curTexLevel->height *
 									  stripHalfHeight / curTexLevel->height;
-					corners[0] = TRANSFM2_CamMatDotRow0(
+					corners[0].x = TRANSFM2_CamMatDotRow0(
 						worldRect->stripCoords[coordIndex - 1].x, worldRect->stripCoords[coordIndex - 1].y,
 						worldRect->stripCoords[coordIndex - 1].z + stripHalfHeight);
-					corners[1] = TRANSFM2_CamMatDotRow1(
+					corners[0].y = TRANSFM2_CamMatDotRow1(
 						worldRect->stripCoords[coordIndex - 1].x, worldRect->stripCoords[coordIndex - 1].y,
 						worldRect->stripCoords[coordIndex - 1].z + stripHalfHeight);
-					corners[2] = TRANSFM2_CamMatDotRow2(
+					corners[0].z = TRANSFM2_CamMatDotRow2(
 						worldRect->stripCoords[coordIndex - 1].x, worldRect->stripCoords[coordIndex - 1].y,
 						worldRect->stripCoords[coordIndex - 1].z + stripHalfHeight);
-					corners[9] = TRANSFM2_CamMatDotRow0(
+					corners[3].x = TRANSFM2_CamMatDotRow0(
 						worldRect->stripCoords[coordIndex - 1].x, worldRect->stripCoords[coordIndex - 1].y,
 						worldRect->stripCoords[coordIndex - 1].z - stripHalfHeight);
-					corners[10] = TRANSFM2_CamMatDotRow1(
+					corners[3].y = TRANSFM2_CamMatDotRow1(
 						worldRect->stripCoords[coordIndex - 1].x, worldRect->stripCoords[coordIndex - 1].y,
 						worldRect->stripCoords[coordIndex - 1].z - stripHalfHeight);
-					corners[11] = TRANSFM2_CamMatDotRow2(
+					corners[3].z = TRANSFM2_CamMatDotRow2(
 						worldRect->stripCoords[coordIndex - 1].x, worldRect->stripCoords[coordIndex - 1].y,
 						worldRect->stripCoords[coordIndex - 1].z - stripHalfHeight);
 				} else {
-					corners[0] = corners[3];
-					corners[1] = corners[4];
-					corners[2] = corners[5];
-					corners[9] = corners[6];
-					corners[10] = corners[7];
-					corners[11] = corners[8];
+					corners[0] = corners[1];
+					corners[3] = corners[2];
 				}
 				curTexLevel = g_objectTypes[(uint16_t)worldRect->objectType].curTexLevel;
 			} else {
 				g_backdropStripTexCoords[3].u = g_backdropStripTexCoords[1].u;
 				g_backdropStripTexCoords[0].u = g_backdropStripTexCoords[1].u;
-				corners[0] = corners[3];
-				corners[1] = corners[4];
-				corners[2] = corners[5];
-				corners[9] = corners[6];
-				corners[10] = corners[7];
-				corners[11] = corners[8];
+				corners[0] = corners[1];
+				corners[3] = corners[2];
 			}
 
 			g_backdropStripTexCoords[2].u = (float)segmentInFrame / (float)worldRect->stripSegmentsPerFrame;
 			g_backdropStripTexCoords[1].u = g_backdropStripTexCoords[2].u;
 
-			corners[3] = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[coordIndex].x,
-												worldRect->stripCoords[coordIndex].y,
-												worldRect->stripCoords[coordIndex].z + stripHalfHeight);
-			corners[4] = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[coordIndex].x,
-												worldRect->stripCoords[coordIndex].y,
-												worldRect->stripCoords[coordIndex].z + stripHalfHeight);
-			corners[5] = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[coordIndex].x,
-												worldRect->stripCoords[coordIndex].y,
-												worldRect->stripCoords[coordIndex].z + stripHalfHeight);
-			corners[6] = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[coordIndex].x,
-												worldRect->stripCoords[coordIndex].y,
-												worldRect->stripCoords[coordIndex].z - stripHalfHeight);
-			corners[7] = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[coordIndex].x,
-												worldRect->stripCoords[coordIndex].y,
-												worldRect->stripCoords[coordIndex].z - stripHalfHeight);
-			corners[8] = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[coordIndex].x,
-												worldRect->stripCoords[coordIndex].y,
-												worldRect->stripCoords[coordIndex].z - stripHalfHeight);
+			corners[1].x = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[coordIndex].x,
+												  worldRect->stripCoords[coordIndex].y,
+												  worldRect->stripCoords[coordIndex].z + stripHalfHeight);
+			corners[1].y = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[coordIndex].x,
+												  worldRect->stripCoords[coordIndex].y,
+												  worldRect->stripCoords[coordIndex].z + stripHalfHeight);
+			corners[1].z = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[coordIndex].x,
+												  worldRect->stripCoords[coordIndex].y,
+												  worldRect->stripCoords[coordIndex].z + stripHalfHeight);
+			corners[2].x = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[coordIndex].x,
+												  worldRect->stripCoords[coordIndex].y,
+												  worldRect->stripCoords[coordIndex].z - stripHalfHeight);
+			corners[2].y = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[coordIndex].x,
+												  worldRect->stripCoords[coordIndex].y,
+												  worldRect->stripCoords[coordIndex].z - stripHalfHeight);
+			corners[2].z = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[coordIndex].x,
+												  worldRect->stripCoords[coordIndex].y,
+												  worldRect->stripCoords[coordIndex].z - stripHalfHeight);
 
 			RenderQuad_DrawTextured3D(corners, curTexLevel, quadDrawFlags);
 			++coordIndex;
@@ -2281,21 +1989,12 @@ void Backdrop_RenderCurrentRegion(void) {
 	unsigned int recordIdx;
 	int screenScale;
 	uint16_t objectType;
-	TexLevel* curTexLevel;
-	int viewX;
-	int viewY;
-	int viewZ;
-	int halfWidthPixels;
-	int halfHeightPixels;
 	int halfWidthAxisX;
 	int halfWidthAxisY;
 	int halfWidthAxisZ;
 	int halfHeightAxisX;
 	int halfHeightAxisY;
 	int halfHeightAxisZ;
-	int quadDrawFlags;
-	int* corner;
-	int cornerCount;
 
 	missionType = g_missionHeader.body.missionType;
 	if (missionType == XWA_MISSION_TYPE_DEATH_STAR) {
@@ -2374,58 +2073,10 @@ void Backdrop_RenderCurrentRegion(void) {
 						record->viewDirQ20.z = TRANSFM2_CamMatDotRow2(worldX, worldY, worldZ);
 					}
 					if (g_useHardware3D) {
-						int corners[12];
-
-						viewX = record->viewDirQ20.x >> 9;
-						viewY = record->viewDirQ20.y >> 9;
-						viewZ = record->viewDirQ20.z >> 9;
-
-						curTexLevel = g_objectTypes[(uint16_t)objectType].curTexLevel;
-						if ((g_objectTypes[(uint16_t)objectType].assetFlags &
-							 (OBJECT_TYPE_ASSET_TEXTURE_DRAW | OBJECT_TYPE_ASSET_TEXTURE_READY)) != 0 &&
-							curTexLevel != NULL) {
-							halfHeightPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->height, screenScale);
-							halfWidthPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->width, screenScale);
-
-							halfWidthAxisX = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisX);
-							halfWidthAxisY = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisY);
-							halfWidthAxisZ = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisZ);
-							halfHeightAxisX = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisX);
-							halfHeightAxisY = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisY);
-							halfHeightAxisZ = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisZ);
-
-							corner = corners;
-							cornerCount = 4;
-							do {
-								corner[0] = viewX;
-								corner[1] = viewY;
-								corner[2] = viewZ;
-								corner += 3;
-							} while (--cornerCount != 0);
-
-							corners[0] += halfHeightAxisX + halfWidthAxisX;
-							corners[1] += halfWidthAxisY + halfHeightAxisY;
-							corners[2] += halfWidthAxisZ + halfHeightAxisZ;
-							corners[3] += halfHeightAxisX - halfWidthAxisX;
-							corners[4] += halfHeightAxisY - halfWidthAxisY;
-							corners[5] += halfHeightAxisZ - halfWidthAxisZ;
-							corners[6] -= halfHeightAxisX + halfWidthAxisX;
-							corners[7] -= halfWidthAxisY + halfHeightAxisY;
-							corners[8] -= halfWidthAxisZ + halfHeightAxisZ;
-							corners[9] += halfWidthAxisX - halfHeightAxisX;
-							corners[10] += halfWidthAxisY - halfHeightAxisY;
-							corners[11] += halfWidthAxisZ - halfHeightAxisZ;
-
-							quadDrawFlags = 0x612;
-							if (g_bilinearEnabled) {
-								quadDrawFlags = 0x792;
-							}
-
-							curTexLevel->argbColor = -1;
-							RenderQuad_DrawTextured3D(corners, curTexLevel, quadDrawFlags);
-						}
+						Backdrop_DrawHardwareAxisQuad(
+							objectType, record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9,
+							record->viewDirQ20.z >> 9, halfWidthAxisX, halfWidthAxisY, halfWidthAxisZ,
+							halfHeightAxisX, halfHeightAxisY, halfHeightAxisZ, screenScale);
 					} else {
 						Backdrop_ProjectAndDrawScreenQuad(
 							record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9, record->viewDirQ20.z >> 9,
@@ -2460,58 +2111,10 @@ void Backdrop_RenderCurrentRegion(void) {
 						record->viewDirQ20.z = TRANSFM2_CamMatDotRow2(worldX, worldY, worldZ);
 					}
 					if (g_useHardware3D) {
-						int corners[12];
-
-						viewX = record->viewDirQ20.x >> 9;
-						viewY = record->viewDirQ20.y >> 9;
-						viewZ = record->viewDirQ20.z >> 9;
-
-						curTexLevel = g_objectTypes[(uint16_t)objectType].curTexLevel;
-						if ((g_objectTypes[(uint16_t)objectType].assetFlags &
-							 (OBJECT_TYPE_ASSET_TEXTURE_DRAW | OBJECT_TYPE_ASSET_TEXTURE_READY)) != 0 &&
-							curTexLevel != NULL) {
-							halfHeightPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->height, screenScale);
-							halfWidthPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->width, screenScale);
-
-							halfWidthAxisX = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisX);
-							halfWidthAxisY = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisY);
-							halfWidthAxisZ = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisZ);
-							halfHeightAxisX = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisX);
-							halfHeightAxisY = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisY);
-							halfHeightAxisZ = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisZ);
-
-							corner = corners;
-							cornerCount = 4;
-							do {
-								corner[0] = viewX;
-								corner[1] = viewY;
-								corner[2] = viewZ;
-								corner += 3;
-							} while (--cornerCount != 0);
-
-							corners[0] += halfHeightAxisX + halfWidthAxisX;
-							corners[1] += halfWidthAxisY + halfHeightAxisY;
-							corners[2] += halfWidthAxisZ + halfHeightAxisZ;
-							corners[3] += halfHeightAxisX - halfWidthAxisX;
-							corners[4] += halfHeightAxisY - halfWidthAxisY;
-							corners[5] += halfHeightAxisZ - halfWidthAxisZ;
-							corners[6] -= halfHeightAxisX + halfWidthAxisX;
-							corners[7] -= halfWidthAxisY + halfHeightAxisY;
-							corners[8] -= halfWidthAxisZ + halfHeightAxisZ;
-							corners[9] += halfWidthAxisX - halfHeightAxisX;
-							corners[10] += halfWidthAxisY - halfHeightAxisY;
-							corners[11] += halfWidthAxisZ - halfHeightAxisZ;
-
-							quadDrawFlags = 0x612;
-							if (g_bilinearEnabled) {
-								quadDrawFlags = 0x792;
-							}
-
-							curTexLevel->argbColor = -1;
-							RenderQuad_DrawTextured3D(corners, curTexLevel, quadDrawFlags);
-						}
+						Backdrop_DrawHardwareAxisQuad(
+							objectType, record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9,
+							record->viewDirQ20.z >> 9, halfWidthAxisX, halfWidthAxisY, halfWidthAxisZ,
+							halfHeightAxisX, halfHeightAxisY, halfHeightAxisZ, screenScale);
 					} else {
 						Backdrop_ProjectAndDrawScreenQuad(
 							record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9, record->viewDirQ20.z >> 9,
@@ -2537,10 +2140,10 @@ void Backdrop_RenderCurrentRegion(void) {
 
 						worldZ = record->worldDirQ20.z;
 						worldY = record->worldDirQ20.y;
-						halfWidthAxisY = g_camMatR1_Z;
-						halfHeightAxisX = g_camMatR2_Y;
-						halfWidthAxisZ = g_camMatR0_Z;
-						halfHeightAxisY = g_camMatR1_Y;
+						halfHeightAxisY = g_camMatR1_Z;
+						halfWidthAxisZ = g_camMatR2_Y;
+						halfHeightAxisX = g_camMatR0_Z;
+						halfWidthAxisY = g_camMatR1_Y;
 						worldX = record->worldDirQ20.x;
 						halfWidthAxisX = g_camMatR0_Y;
 						objectType = record->objectType;
@@ -2550,58 +2153,10 @@ void Backdrop_RenderCurrentRegion(void) {
 						record->viewDirQ20.z = TRANSFM2_CamMatDotRow2(worldX, worldY, worldZ);
 					}
 					if (g_useHardware3D) {
-						int corners[12];
-
-						viewX = record->viewDirQ20.x >> 9;
-						viewY = record->viewDirQ20.y >> 9;
-						viewZ = record->viewDirQ20.z >> 9;
-
-						curTexLevel = g_objectTypes[(uint16_t)objectType].curTexLevel;
-						if ((g_objectTypes[(uint16_t)objectType].assetFlags &
-							 (OBJECT_TYPE_ASSET_TEXTURE_DRAW | OBJECT_TYPE_ASSET_TEXTURE_READY)) != 0 &&
-							curTexLevel != NULL) {
-							halfHeightPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->height, screenScale);
-							halfWidthPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->width, screenScale);
-
-							halfWidthAxisX = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisX);
-							halfWidthAxisY = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisY);
-							halfWidthAxisZ = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisZ);
-							halfHeightAxisX = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisX);
-							halfHeightAxisY = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisY);
-							halfHeightAxisZ = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisZ);
-
-							corner = corners;
-							cornerCount = 4;
-							do {
-								corner[0] = viewX;
-								corner[1] = viewY;
-								corner[2] = viewZ;
-								corner += 3;
-							} while (--cornerCount != 0);
-
-							corners[0] += halfHeightAxisX + halfWidthAxisX;
-							corners[1] += halfWidthAxisY + halfHeightAxisY;
-							corners[2] += halfWidthAxisZ + halfHeightAxisZ;
-							corners[3] += halfHeightAxisX - halfWidthAxisX;
-							corners[4] += halfHeightAxisY - halfWidthAxisY;
-							corners[5] += halfHeightAxisZ - halfWidthAxisZ;
-							corners[6] -= halfHeightAxisX + halfWidthAxisX;
-							corners[7] -= halfWidthAxisY + halfHeightAxisY;
-							corners[8] -= halfWidthAxisZ + halfHeightAxisZ;
-							corners[9] += halfWidthAxisX - halfHeightAxisX;
-							corners[10] += halfWidthAxisY - halfHeightAxisY;
-							corners[11] += halfWidthAxisZ - halfHeightAxisZ;
-
-							quadDrawFlags = 0x612;
-							if (g_bilinearEnabled) {
-								quadDrawFlags = 0x792;
-							}
-
-							curTexLevel->argbColor = -1;
-							RenderQuad_DrawTextured3D(corners, curTexLevel, quadDrawFlags);
-						}
+						Backdrop_DrawHardwareAxisQuad(
+							objectType, record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9,
+							record->viewDirQ20.z >> 9, halfWidthAxisX, halfWidthAxisY, halfWidthAxisZ,
+							halfHeightAxisX, halfHeightAxisY, halfHeightAxisZ, screenScale);
 					} else {
 						Backdrop_ProjectAndDrawScreenQuad(
 							record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9, record->viewDirQ20.z >> 9,
@@ -2645,87 +2200,9 @@ void Backdrop_RenderCurrentRegion(void) {
 							record->viewDirQ20.z >> 9, halfWidthAxisX, halfWidthAxisY, halfWidthAxisZ,
 							halfHeightAxisX, halfHeightAxisY, halfHeightAxisZ, screenScale);
 					} else {
-						int projectedX;
-						int projectedY;
-						int projectionInput;
-						uint32_t projectionHigh;
-
-						viewX = record->viewDirQ20.x >> 9;
-						viewY = record->viewDirQ20.y >> 9;
-						viewZ = record->viewDirQ20.z >> 9;
-
-						if (viewX < 0) {
-							projectionInput = -viewX;
-							if (projectionInput > viewZ) {
-								break;
-							} else {
-								projectionHigh = (uint32_t)projectionInput >> (32 - perspShift);
-								projectionInput = (int)((uint32_t)projectionInput << perspShift);
-								projectionInput += g_projScaleHalfInt;
-								if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-									++projectionHigh;
-								}
-								if (projectionHigh < (uint32_t)viewZ) {
-									projectionInput = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-								} else {
-									projectionInput = 0x7fffff00;
-								}
-								projectedX = -projectionInput;
-							}
-						} else if (viewX > viewZ) {
-							break;
-						} else {
-							projectionHigh = (uint32_t)viewX >> (32 - perspShift);
-							projectionInput = (int)((uint32_t)viewX << perspShift);
-							projectionInput += g_projScaleHalfInt;
-							if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-								++projectionHigh;
-							}
-							if (projectionHigh < (uint32_t)viewZ) {
-								projectedX = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-							} else {
-								projectedX = 0x7fffff00;
-							}
-						}
-
-						if (viewY < 0) {
-							projectionInput = -viewY;
-							if (projectionInput > viewZ) {
-								break;
-							} else {
-								projectionHigh = (uint32_t)projectionInput >> (32 - perspShift);
-								projectionInput = (int)((uint32_t)projectionInput << perspShift);
-								projectionInput += g_projScaleHalfInt;
-								if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-									++projectionHigh;
-								}
-								if (projectionHigh < (uint32_t)viewZ) {
-									projectionInput = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-								} else {
-									projectionInput = 0x7fffff00;
-								}
-								projectedY = -projectionInput;
-							}
-						} else if (viewY > viewZ) {
-							break;
-						} else {
-							projectionHigh = (uint32_t)viewY >> (32 - perspShift);
-							projectionInput = (int)((uint32_t)viewY << perspShift);
-							projectionInput += g_projScaleHalfInt;
-							if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-								++projectionHigh;
-							}
-							if (projectionHigh < (uint32_t)viewZ) {
-								projectedY = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-							} else {
-								projectedY = 0x7fffff00;
-							}
-						}
-
-						Backdrop_DrawModelTexQuadAtScreen(
-							(uint16_t)objectType, g_flightVpCenterX + projectedX,
-							g_flightVpHeight - projectedY - g_projOffsetY - g_flightVpCenterY, angle,
-							screenScale);
+						Backdrop_ProjectAndDrawScreenQuad(
+							record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9, record->viewDirQ20.z >> 9,
+							angle, objectType, screenScale);
 					}
 				}
 				break;
@@ -2754,58 +2231,10 @@ void Backdrop_RenderCurrentRegion(void) {
 						record->viewDirQ20.z = TRANSFM2_CamMatDotRow2(worldX, worldY, worldZ);
 					}
 					if (g_useHardware3D) {
-						int corners[12];
-
-						viewX = record->viewDirQ20.x >> 9;
-						viewY = record->viewDirQ20.y >> 9;
-						viewZ = record->viewDirQ20.z >> 9;
-
-						curTexLevel = g_objectTypes[(uint16_t)objectType].curTexLevel;
-						if ((g_objectTypes[(uint16_t)objectType].assetFlags &
-							 (OBJECT_TYPE_ASSET_TEXTURE_DRAW | OBJECT_TYPE_ASSET_TEXTURE_READY)) != 0 &&
-							curTexLevel != NULL) {
-							halfHeightPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->height, screenScale);
-							halfWidthPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->width, screenScale);
-
-							halfWidthAxisX = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisX);
-							halfWidthAxisY = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisY);
-							halfWidthAxisZ = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisZ);
-							halfHeightAxisX = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisX);
-							halfHeightAxisY = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisY);
-							halfHeightAxisZ = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisZ);
-
-							corner = corners;
-							cornerCount = 4;
-							do {
-								corner[0] = viewX;
-								corner[1] = viewY;
-								corner[2] = viewZ;
-								corner += 3;
-							} while (--cornerCount != 0);
-
-							corners[0] += halfHeightAxisX + halfWidthAxisX;
-							corners[1] += halfWidthAxisY + halfHeightAxisY;
-							corners[2] += halfWidthAxisZ + halfHeightAxisZ;
-							corners[3] += halfHeightAxisX - halfWidthAxisX;
-							corners[4] += halfHeightAxisY - halfWidthAxisY;
-							corners[5] += halfHeightAxisZ - halfWidthAxisZ;
-							corners[6] -= halfHeightAxisX + halfWidthAxisX;
-							corners[7] -= halfWidthAxisY + halfHeightAxisY;
-							corners[8] -= halfWidthAxisZ + halfHeightAxisZ;
-							corners[9] += halfWidthAxisX - halfHeightAxisX;
-							corners[10] += halfWidthAxisY - halfHeightAxisY;
-							corners[11] += halfWidthAxisZ - halfHeightAxisZ;
-
-							quadDrawFlags = 0x612;
-							if (g_bilinearEnabled) {
-								quadDrawFlags = 0x792;
-							}
-
-							curTexLevel->argbColor = -1;
-							RenderQuad_DrawTextured3D(corners, curTexLevel, quadDrawFlags);
-						}
+						Backdrop_DrawHardwareAxisQuad(
+							objectType, record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9,
+							record->viewDirQ20.z >> 9, halfWidthAxisX, halfWidthAxisY, halfWidthAxisZ,
+							halfHeightAxisX, halfHeightAxisY, halfHeightAxisZ, screenScale);
 					} else {
 						Backdrop_ProjectAndDrawScreenQuad(
 							record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9, record->viewDirQ20.z >> 9,
@@ -2843,87 +2272,9 @@ void Backdrop_RenderCurrentRegion(void) {
 							record->viewDirQ20.z >> 9, halfWidthAxisX, halfWidthAxisY, halfWidthAxisZ,
 							halfHeightAxisX, halfHeightAxisY, halfHeightAxisZ, screenScale);
 					} else {
-						int projectedX;
-						int projectedY;
-						int projectionInput;
-						uint32_t projectionHigh;
-
-						viewX = record->viewDirQ20.x >> 9;
-						viewY = record->viewDirQ20.y >> 9;
-						viewZ = record->viewDirQ20.z >> 9;
-
-						if (viewX < 0) {
-							projectionInput = -viewX;
-							if (projectionInput > viewZ) {
-								break;
-							} else {
-								projectionHigh = (uint32_t)projectionInput >> (32 - perspShift);
-								projectionInput = (int)((uint32_t)projectionInput << perspShift);
-								projectionInput += g_projScaleHalfInt;
-								if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-									++projectionHigh;
-								}
-								if (projectionHigh < (uint32_t)viewZ) {
-									projectionInput = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-								} else {
-									projectionInput = 0x7fffff00;
-								}
-								projectedX = -projectionInput;
-							}
-						} else if (viewX > viewZ) {
-							break;
-						} else {
-							projectionHigh = (uint32_t)viewX >> (32 - perspShift);
-							projectionInput = (int)((uint32_t)viewX << perspShift);
-							projectionInput += g_projScaleHalfInt;
-							if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-								++projectionHigh;
-							}
-							if (projectionHigh < (uint32_t)viewZ) {
-								projectedX = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-							} else {
-								projectedX = 0x7fffff00;
-							}
-						}
-
-						if (viewY < 0) {
-							projectionInput = -viewY;
-							if (projectionInput > viewZ) {
-								break;
-							} else {
-								projectionHigh = (uint32_t)projectionInput >> (32 - perspShift);
-								projectionInput = (int)((uint32_t)projectionInput << perspShift);
-								projectionInput += g_projScaleHalfInt;
-								if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-									++projectionHigh;
-								}
-								if (projectionHigh < (uint32_t)viewZ) {
-									projectionInput = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-								} else {
-									projectionInput = 0x7fffff00;
-								}
-								projectedY = -projectionInput;
-							}
-						} else if (viewY > viewZ) {
-							break;
-						} else {
-							projectionHigh = (uint32_t)viewY >> (32 - perspShift);
-							projectionInput = (int)((uint32_t)viewY << perspShift);
-							projectionInput += g_projScaleHalfInt;
-							if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-								++projectionHigh;
-							}
-							if (projectionHigh < (uint32_t)viewZ) {
-								projectedY = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-							} else {
-								projectedY = 0x7fffff00;
-							}
-						}
-
-						Backdrop_DrawModelTexQuadAtScreen(
-							(uint16_t)objectType, g_flightVpCenterX + projectedX,
-							g_flightVpHeight - projectedY - g_projOffsetY - g_flightVpCenterY, angle,
-							screenScale);
+						Backdrop_ProjectAndDrawScreenQuad(
+							record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9, record->viewDirQ20.z >> 9,
+							angle, objectType, screenScale);
 					}
 				}
 				break;
@@ -3030,14 +2381,12 @@ void Backdrop_BuildCoordinateBuffers(void) {
 			int stripHalfHeight;
 			int stripSegmentsPerFrame;
 			Vec3i* stripCoords;
-			int coordCount;
 			double initialSin;
 			double initialCos;
 			double baseX;
 			double baseY;
 			int currentX;
 			int currentY;
-			Vec3i* coord;
 			int coordIndex;
 			int step;
 
@@ -3143,23 +2492,20 @@ void Backdrop_BuildCoordinateBuffers(void) {
 			baseX = (double)currentX;
 			baseY = (double)currentY;
 
-			coordCount = stripSegmentCount + 1;
 			step = 1;
-			coord = &stripCoords[coordCount];
 			for (coordIndex = stripSegmentCount; coordIndex >= 0; --coordIndex) {
 				int angleNumerator;
 				double angleSin;
 				double angleCos;
 
-				--coord;
 				if (stripArcWidth > 0x400000) {
 					angleNumerator = (step * (stripArcWidth >> 7) / stripSegmentCount) << 8;
 				} else {
 					angleNumerator = (stripArcWidth * 2) * step / stripSegmentCount;
 				}
-				coord->x = currentX;
-				coord->y = currentY;
-				coord->z = dirZ;
+				stripCoords[coordIndex].x = currentX;
+				stripCoords[coordIndex].y = currentY;
+				stripCoords[coordIndex].z = dirZ;
 				angleSin = sin((double)angleNumerator / (double)dirRadius);
 				angleCos = cos((double)angleNumerator / (double)dirRadius);
 				currentX = (int)(angleCos * baseX - angleSin * baseY);
@@ -3265,10 +2611,10 @@ void RenderBillboard_DrawRollAlignedObjectModel(uint16_t objectIndex) {
 		FVIEW_calcrotateorient(obj->roll, obj->angleD, obj);
 	}
 
-	sideDot = Xwa_Dot3Q15Inline(deltaX, deltaY, deltaZ, obj->mobj->cachedSideX, obj->mobj->cachedSideY,
-								obj->mobj->cachedSideZ);
-	upDot = Xwa_Dot3Q15Inline(deltaX, deltaY, deltaZ, obj->mobj->cachedUpX, obj->mobj->cachedUpY,
-							  obj->mobj->cachedUpZ);
+	sideDot = Math_Dot3Q15(obj->mobj->cachedSideX, obj->mobj->cachedSideY, obj->mobj->cachedSideZ, deltaX,
+						   deltaY, deltaZ);
+	upDot = Math_Dot3Q15(obj->mobj->cachedUpX, obj->mobj->cachedUpY, obj->mobj->cachedUpZ, deltaX, deltaY,
+						 deltaZ);
 
 	savedRoll = obj->roll;
 	obj->roll = (Q16Angle)(obj->roll + trig2_arctan(upDot, sideDot) - 0x4000u);

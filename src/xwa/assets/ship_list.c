@@ -3,18 +3,18 @@
 #include "aeron/aeron.h"
 #include "xwa/assets/file_io.h"
 #include "xwa/assets/linez.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/frontend/frontend_scratch.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/string.h"
-
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/frontend_geometry.h"
 #include "xwa_runtime/text/text_overrides.h"
 #endif
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 // GLOBAL: XWA 0xABD22C
 ShipListEntry* g_shipList;

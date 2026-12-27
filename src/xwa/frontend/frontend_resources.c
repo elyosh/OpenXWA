@@ -1,8 +1,10 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_resources.h"
 
 #include "xwa/assets/file_io.h"
+#include "xwa/assets/linez.h"
 #include "xwa/assets/ship_list.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/audio/music.h"
 #include "xwa/config/game_config.h"
 #include "xwa/config/pilot.h"
@@ -16,11 +18,17 @@
 #include "xwa/frontend/frontend_rect.h"
 #include "xwa/frontend/frontend_scratch.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 
+#ifdef XWA_MODERN
+#include "xwa_runtime/config/game_config_load.h"
+#endif
+
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -52,7 +60,6 @@ int g_diskId;
 // GLOBAL: XWA 0xABC94C
 const char* g_cmdLine = "";
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x529870
 int Frontend_MarkHostCdAvailable(void) {
 	unsigned char unused[104];
@@ -62,12 +69,55 @@ int Frontend_MarkHostCdAvailable(void) {
 	return 1;
 }
 
-// TODO: stub for XWA 0x529780 — original reads a localized error-text line from
-// the error-text table into the caller buffer and returns non-zero on success.
+// FUNCTION: XWA 0x529780
 int ErrorText_LoadLine(int lineId, char* buffer) {
-	(void)lineId;
-	(void)buffer;
-	return 0;
+	XwaFile* stream;
+	char* line;
+	char text[256];
+	char fileLine[256];
+	int i;
+
+#ifdef XWA_MODERN
+	stream = File_Open(AERON_VFS_ROOT_ASSET, "xwaerr.txt", "r");
+#else
+	stream = fopen("xwaerr.txt", "r");
+#endif
+	if (stream == NULL) {
+		return 0;
+	}
+#ifdef XWA_MODERN
+	/* The original reads up to 512 bytes into this buffer of 256 bytes. */
+	line = NULL;
+	for (i = 0; i <= lineId; i++) {
+		line = File_ReadLine(stream, fileLine, sizeof(fileLine));
+	}
+#else
+	for (i = 0; i <= lineId; i++) {
+		line = File_ReadLine(stream, fileLine, 512);
+	}
+#endif
+	File_CloseStream(stream);
+	if (line == NULL) {
+		return 0;
+	}
+
+#ifdef XWA_MODERN
+	/* A translated text can be longer, and the original copies the bytes after
+	   its end too. */
+	memset(text, 0, sizeof(text));
+	strncpy(text, Linez_ResolveString(fileLine), sizeof(text) - 1);
+#else
+	strcpy(text, Linez_ResolveString(fileLine));
+#endif
+	for (i = 0; i < 255; i++) {
+		if (text[i] == '\\' && text[i + 1] == 'n') {
+			*buffer++ = '\n';
+			i++;
+		} else {
+			*buffer++ = text[i];
+		}
+	}
+	return 1;
 }
 
 // FUNCTION: XWA 0x528A50
@@ -105,8 +155,13 @@ int Frontend_LoadResources(void) {
 		g_cursorBitmap = 0;
 	}
 
-	g_cursorBitmap = (unsigned char*)Mem_Alloc((size_t)(2 * (rect.bottom + 1) * (rect.right + 1)));
+	g_cursorBitmap = (unsigned char*)Mem_Alloc((size_t)(2 * (rect.right + 1) * (rect.bottom + 1)));
 	FrontendCursor_SetImageResourceForCurrentTheme("cursor", g_cursorBitmap);
+#ifndef XWA_MODERN
+	/* Leftover debug output that nothing reads. A pointer doesn't fit "%x" on
+	   64-bit computers. */
+	sprintf(g_frontendScratchBuffer, "%x\n", &g_pilotData);
+#endif
 	memset(&g_pilotData, 0, sizeof(g_pilotData));
 	FrontendString_LoadTable("fronttxt.txt");
 	ShipList_Load();
@@ -138,6 +193,13 @@ int Frontend_LoadResources(void) {
 	}
 
 	DebugPrintf(0);
+	/* The default taunts come from fronttxt.txt, which wasn't loaded yet when the
+	   config was loaded at startup. */
+#ifdef XWA_MODERN
+	XwaGameConfig_Load();
+#else
+	Config_Load();
+#endif
 	Pilot_ParseCommandLine(g_cmdLine);
 	return 0;
 }

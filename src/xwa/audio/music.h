@@ -1,9 +1,9 @@
 #ifndef XWA_AUDIO_MUSIC_H
 #define XWA_AUDIO_MUSIC_H
 
-#include <stdint.h>
-
 #include "xwa/audio/imuse/imuse.h"
+
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -55,7 +55,6 @@ extern int g_setMusicState;
 int Music_Init(void* directSound);
 void Music_Shutdown(void);
 int Music_SetState(int state);
-void Music_SetDatapadState(int state);
 int Music_TriggerSequence(int seqId, int playerSlot, char flags);
 int Music_TriggerOutOfHyperspaceSequenceForObject(int objectIdx);
 void Music_SetVolume(int volume);

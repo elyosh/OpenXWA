@@ -1,11 +1,14 @@
 #ifndef XWA_FRONTEND_MISSION_SETUP_H
 #define XWA_FRONTEND_MISSION_SETUP_H
 
-#include <stddef.h>
-#include <stdint.h>
-
 #include "xwa/frontend/frontend_rect.h"
 #include "xwa/frontend/tech_library.h"
+#ifdef XWA_MODERN
+#include "xwa_runtime/net/coop_missions.h"
+#endif
+
+#include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -19,6 +22,23 @@ typedef enum MissionDirectoryId {
 	MISSION_DIRECTORY_TOUR = 4,
 	MISSION_DIRECTORY_MISSIONS_RESERVED = 5
 } MissionDirectoryId;
+
+/* The original has no tour missions in a session (coop_missions.h). */
+#ifdef XWA_MODERN
+#define MISSION_SETUP_TOUR_MISSION_AVAILABLE(missionIdx) XwaCoop_IsMissionAvailable(missionIdx)
+/* In a session, tour missions use the layout of the melee missions. */
+#define MISSION_SETUP_IS_MELEE_LAYOUT XwaCoop_UsesMeleeLayout()
+#define MISSION_SETUP_IS_TOUR_LAYOUT                                                                         \
+	(g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR && !XwaCoop_IsTourSession())
+#define MISSION_SETUP_TOUR_PANEL                                                                             \
+	(XwaCoop_IsTourSession() ? MISSION_SETUP_PANEL_TEAM_ASSIGNMENT : MISSION_SETUP_PANEL_DEFAULT)
+#else
+#define MISSION_SETUP_TOUR_MISSION_AVAILABLE(missionIdx)                                                     \
+	(g_pilotData.tourOfDutyMissions[missionIdx].completedCount)
+#define MISSION_SETUP_IS_MELEE_LAYOUT (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_MELEE)
+#define MISSION_SETUP_IS_TOUR_LAYOUT (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR)
+#define MISSION_SETUP_TOUR_PANEL MISSION_SETUP_PANEL_DEFAULT
+#endif
 
 typedef enum MissionSetupSlotSummaryMode {
 	MISSION_SETUP_SLOT_SUMMARY_CRAFT = 0,
@@ -51,14 +71,7 @@ typedef struct MissionListEntry {
 	int lockedFlag;
 } MissionListEntry;
 
-#if defined(_MSC_VER)
-#pragma pack(push, 1)
-#define XWA_PACKED_STRUCT
-#else
-#define XWA_PACKED_STRUCT __attribute__((packed))
-#endif
-
-typedef struct XWA_PACKED_STRUCT CombatSimSlot {
+typedef struct CombatSimSlot {
 	int16_t fgIndex;
 	uint16_t craftType;
 	int32_t ownerPlayerId;
@@ -73,7 +86,35 @@ typedef struct XWA_PACKED_STRUCT CombatSimSlot {
 	uint8_t primaryFg;
 } CombatSimSlot;
 
-typedef struct XWA_PACKED_STRUCT CombatSimLoadoutOptions {
+/* Data of the packet NET_PACKET_LOBBY_SELECTION. */
+typedef struct MissionSetupLobbyPlayerRecord {
+	int32_t playerId;
+	int32_t ratingOrSlotIndex;
+	int32_t averageLatencyMs;
+	int32_t packetCount;
+	int32_t packetDropCount;
+	int32_t packetRetryCount;
+} MissionSetupLobbyPlayerRecord;
+
+typedef struct MissionSetupLobbySelectionPayload {
+	char multiplayerGameName[32];
+	int32_t unused20;
+	int32_t missionDirectoryId;
+	int32_t missionDescriptionId;
+	int32_t maxPlayerCount;
+	int32_t readyOrRosterCount;
+	MissionSetupLobbyPlayerRecord players[19];
+} MissionSetupLobbySelectionPayload;
+
+typedef char
+	xwa_mission_setup_lobby_player_record_size[(sizeof(MissionSetupLobbyPlayerRecord) == 0x18) ? 1 : -1];
+typedef char xwa_mission_setup_lobby_selection_payload_header_size
+	[(offsetof(MissionSetupLobbySelectionPayload, players) == 0x34) ? 1 : -1];
+typedef char
+	xwa_mission_setup_lobby_selection_payload_size[(sizeof(MissionSetupLobbySelectionPayload) == 0x1FC) ? 1
+																										: -1];
+
+typedef struct CombatSimLoadoutOptions {
 	int32_t warheadOptions[10];
 	int32_t warheadOptionCount;
 	int32_t selectedWarheadOption;
@@ -97,7 +138,9 @@ typedef struct XWA_PACKED_STRUCT CombatSimLoadoutOptions {
 typedef char xwa_combat_sim_slot_size[(sizeof(CombatSimSlot) == 0x14) ? 1 : -1];
 typedef char xwa_combat_sim_loadout_options_size[(sizeof(CombatSimLoadoutOptions) == 0x114) ? 1 : -1];
 
-typedef struct XWA_PACKED_STRUCT PilotMission {
+/* The pilot file, which films also contain. */
+#pragma pack(push, 1)
+typedef struct PilotMission {
 	int m00;
 	int numberTimesFlown;
 	int firstPlaceCount;
@@ -112,7 +155,7 @@ typedef struct XWA_PACKED_STRUCT PilotMission {
 	unsigned int bestBonus;
 } PilotMission;
 
-typedef struct XWA_PACKED_STRUCT PilotStats {
+typedef struct PilotStats {
 	int totalScorePerMT[3];
 	int totalMissionsPlayedPerMT[3];
 	int totalKillsPerMT[3];
@@ -139,7 +182,7 @@ typedef struct XWA_PACKED_STRUCT PilotStats {
 	int killedByAIRatingPerMT[3][6];
 } PilotStats;
 
-typedef struct XWA_PACKED_STRUCT PilotNetworkPlayer {
+typedef struct PilotNetworkPlayer {
 	char formalName[14];
 	char friendlyName[14];
 	int flightGroupId;
@@ -167,7 +210,7 @@ typedef char
 	pilot_network_player_direct_play_id_offset[(offsetof(PilotNetworkPlayer, directPlayId) == 0x24) ? 1 : -1];
 typedef char pilot_network_player_m60_offset[(offsetof(PilotNetworkPlayer, m60) == 0x60) ? 1 : -1];
 
-typedef struct XWA_PACKED_STRUCT PilotTeam {
+typedef struct PilotTeam {
 	int missionScore;
 	int isMissionCompleted;
 	int m08;
@@ -177,7 +220,7 @@ typedef struct XWA_PACKED_STRUCT PilotTeam {
 	int killsAssist;
 } PilotTeam;
 
-typedef struct XWA_PACKED_STRUCT PilotFaction {
+typedef struct PilotFaction {
 	int totalMissionsPlayedCount;
 	int team;
 	int missionDirectoryId;
@@ -197,7 +240,7 @@ typedef struct XWA_PACKED_STRUCT PilotFaction {
 	PilotStats stats;
 } PilotFaction;
 
-typedef struct XWA_PACKED_STRUCT PilotData {
+typedef struct PilotData {
 	char name[14];
 	int totalScore;
 	char gap_seek8[8];
@@ -254,16 +297,17 @@ typedef struct XWA_PACKED_STRUCT PilotData {
 	int meleeMissionIndex;
 	uint8_t hangarType;
 } PilotData;
-
-#if defined(_MSC_VER)
 #pragma pack(pop)
-#endif
 
-#undef XWA_PACKED_STRUCT
+typedef char pilot_mission_size[(sizeof(PilotMission) == 0x30) ? 1 : -1];
+typedef char pilot_stats_size[(sizeof(PilotStats) == 0x4E6C) ? 1 : -1];
+typedef char pilot_team_size[(sizeof(PilotTeam) == 0x1C) ? 1 : -1];
+typedef char pilot_faction_size[(sizeof(PilotFaction) == 0x4F44) ? 1 : -1];
+typedef char pilot_data_size[(sizeof(PilotData) == 0x2520C) ? 1 : -1];
 
 extern MissionListEntry* g_missionList;
 extern int g_missionCount;
-extern int g_selectedMissionListIndex;
+extern unsigned int g_selectedMissionListIndex;
 extern int g_missionSetupShipBmpGroupId;
 extern const char* g_campaignDirNames[6];
 extern PilotData g_pilotData;
@@ -340,38 +384,27 @@ int MissionSetup_LoadShipBmpForCraftType(int craftType);
 int MissionSetup_UnloadShipBmp(void);
 int MissionSetup_LoadBattleSprites(void);
 int MissionSetup_FreeBattleSprites(void);
+int MultiplayerSetup_LoadTransportSprites(void);
 int MultiplayerSetup_FreeTransportSprites(void);
 int MissionSetup_DrawBackgroundAndPreview(int drawToCurrentSurface);
-int MissionSetup_BroadcastLobbySelectionPacket(void);
+int MissionSetup_BroadcastLobbySelection(void);
 int MissionSetup_BroadcastStatePacket(int stateKind);
 int MissionSetup_BroadcastSkirmishMetadata(void);
 int MissionSetup_BroadcastGameConfigPacket(void);
-int MissionSetup_BroadcastReadyPlayerRosterPacket(int toPlayerId);
+int MissionSetup_BroadcastReadyRoster(int toPlayerId);
 int MissionSetup_LoadSkirmishFile(const char* fileName, int updateCurrentName);
 int MissionSetup_SaveSkirmishFile(const char* baseName, int interactiveSave);
-#ifdef XWA_MODERN
-int MissionSetup_UpdateSaveSkirmishDialog(void);
-#else
-int MissionSetup_UpdateSaveSkirmishDialog();
-#endif
+int MissionSetup_UpdateSaveSkirmishDialog(int frameCounter);
 int MissionSetup_IsSkirmishSetupValid(void);
 int MissionSetup_DrawMissionDescriptionPanel(void);
 int MissionSetup_DrawPlayerConnectionStats(FrontendRect* rect, int playerId);
 int MissionSetup_DrawUnassignedPlayersPanel(int panelMode);
-#ifdef XWA_MODERN
-int MissionSetup_DrawSkirmishGoalTypePanel(void);
-#else
-int MissionSetup_DrawSkirmishGoalTypePanel();
-#endif
+int MissionSetup_DrawSkirmishGoalTypePanel(int frameCounter);
 int MissionSetup_DrawTeamAssignmentPanel(int panelMode);
 int MissionSetup_DrawFlightGroupAssignmentPanel(int panelMode);
 int MissionSetup_DrawSelectedSlotEditPanel(int panelMode);
 int MissionSetup_DrawMissionNavigationPanel(int panelMode);
-#ifdef XWA_MODERN
-int MissionSetup_DrawMissionListPanel(void);
-#else
-int MissionSetup_DrawMissionListPanel();
-#endif
+int MissionSetup_DrawMissionListPanel(int frameCounter);
 int MissionSetup_DrawGameSettingsPanel(void);
 int MissionSetup_DrawMissionTypeControls(void);
 void MissionSetup_BuildBriefingText(char* outText);

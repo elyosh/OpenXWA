@@ -12,11 +12,27 @@ extern "C" {
 
 typedef void (*DeathStarSegmentUpdateFn)(int16_t activeSegmentSlotIdx, int16_t currentSegmentSlotIdx);
 
-typedef union DeathStarSegmentIndex {
-	uint16_t value;
-	uint32_t paddedValue;
-} DeathStarSegmentIndex;
+/* Outside the packed block, because the rule tables hold function addresses,
+   which must be aligned in a 64-bit build. The fields have the same offsets in
+   the exe. */
+typedef struct DeathStarSegmentRule {
+	int16_t segmentIdx;
+	uint16_t objectType;
+	uint32_t flags;
+	Q16Angle yaw;
+	Q16Angle pitch;
+	uint16_t attachPointIdx;
+	int16_t parentSegmentIdx;
+	uint16_t parentPointKind;
+	uint16_t activeSegmentCount;
+	uint16_t redirectSegmentSet;
+	int16_t redirectSegmentIdx;
+	uint16_t nextSegmentSet;
+	int16_t nextSegmentIdx;
+	DeathStarSegmentUpdateFn updateFn;
+} DeathStarSegmentRule;
 
+/* Films contain these structs, or their first fields, with the layout of the exe. */
 #pragma pack(push, 1)
 typedef struct DeathStarChildObjectRef {
 	uint16_t objectType;
@@ -40,32 +56,6 @@ typedef struct DeathStarSegmentDef {
 	DeathStarChildObjectRef childObjects[10];
 } DeathStarSegmentDef;
 
-typedef struct DeathStarSegmentRule {
-	int16_t segmentIdx;
-	uint16_t objectType;
-	uint32_t flags;
-	Q16Angle yaw;
-	Q16Angle pitch;
-	uint16_t attachPointIdx;
-	int16_t parentSegmentIdx;
-	uint16_t parentPointKind;
-	uint16_t activeSegmentCount;
-	uint16_t redirectSegmentSet;
-	int16_t redirectSegmentIdx;
-	uint16_t nextSegmentSet;
-	int16_t nextSegmentIdx;
-	DeathStarSegmentUpdateFn updateFn;
-} DeathStarSegmentRule;
-
-typedef struct DeathStarSegmentSet {
-	DeathStarSegmentDef* segments;
-	uint16_t count;
-	Q16Angle baseYaw;
-	Q16Angle basePitch;
-	uint16_t fixedSegmentObjectType; /* ObjectTypeId */
-	DeathStarSegmentRule* rules;
-} DeathStarSegmentSet;
-
 typedef struct DeathStarSegmentLocalPoint {
 	int side;
 	int up;
@@ -79,6 +69,21 @@ typedef struct DeathStarObjectPointTable {
 	DeathStarSegmentLocalPoint spawnPoints[10];
 } DeathStarObjectPointTable;
 
+typedef struct DeathStarLaserEffectSlot {
+	int objectIdx;
+	uint16_t objectSignature;
+} DeathStarLaserEffectSlot;
+#pragma pack(pop)
+
+typedef struct DeathStarSegmentSet {
+	DeathStarSegmentDef* segments;
+	uint16_t count;
+	Q16Angle baseYaw;
+	Q16Angle basePitch;
+	uint16_t fixedSegmentObjectType; /* ObjectTypeId */
+	DeathStarSegmentRule* rules;
+} DeathStarSegmentSet;
+
 typedef struct DeathStarFollowChainSlot {
 	int objectIdx;
 	uint16_t objectSignature;
@@ -87,11 +92,6 @@ typedef struct DeathStarFollowChainSlot {
 	int desiredSpacing;
 	int refreshTimer;
 } DeathStarFollowChainSlot;
-
-typedef struct DeathStarLaserEffectSlot {
-	int objectIdx;
-	uint16_t objectSignature;
-} DeathStarLaserEffectSlot;
 
 typedef struct DeathStarPathSample {
 	int worldX;
@@ -109,40 +109,35 @@ typedef struct DeathStarPathHistory {
 	int sampleLastTime;
 	DeathStarPathSample samples[30];
 } DeathStarPathHistory;
-#pragma pack(pop)
 
-extern DeathStarSegmentSet g_deathStarSegmentSets[8];
+typedef char death_star_child_object_ref_size[(sizeof(DeathStarChildObjectRef) == 8) ? 1 : -1];
+typedef char death_star_segment_def_size
+	[(sizeof(DeathStarSegmentDef) == 0x6C + sizeof(DeathStarSegmentUpdateFn)) ? 1 : -1];
+typedef char death_star_segment_local_point_size[(sizeof(DeathStarSegmentLocalPoint) == 12) ? 1 : -1];
+typedef char death_star_object_point_table_size[(sizeof(DeathStarObjectPointTable) == 0xB8) ? 1 : -1];
+typedef char death_star_laser_effect_slot_size[(sizeof(DeathStarLaserEffectSlot) == 6) ? 1 : -1];
+typedef char death_star_follow_chain_slot_size[(sizeof(DeathStarFollowChainSlot) == 0x14) ? 1 : -1];
+typedef char death_star_path_sample_size[(sizeof(DeathStarPathSample) == 0x18) ? 1 : -1];
+typedef char death_star_path_history_size[(sizeof(DeathStarPathHistory) == 0x2D8) ? 1 : -1];
+
+extern DeathStarSegmentSet g_deathStarSegmentSets[9];
 extern DeathStarObjectPointTable g_deathStarObjectPointTables[53];
 extern DeathStarFollowChainSlot g_deathStarFollowChainSlots[10];
 extern DeathStarPathHistory g_deathStarPathHistory;
 extern int g_deathStarFollowRefreshPending;
 extern int g_deathStarFollowLeaderExtentX4;
-extern int g_deathStarFollowLeaderObjectType;
 extern int g_deathStarFollowChainLastValidateTime;
 extern int g_deathStarTunnelFilmStateReserved0;
 extern int g_deathStarTunnelTimer;
 extern int g_deathStarPlayerObjIdx;
 extern uint16_t g_deathStarLastGeneratedRandomSegmentType;
-extern DeathStarSegmentIndex g_deathStarCurrentSegmentIdx;
+extern uint16_t g_deathStarCurrentSegmentIdx;
 extern int g_deathStarSegmentSetIdx;
 extern uint16_t g_deathStarEntranceProximityArmed;
 extern int g_deathStarEntranceTransitionState;
 extern int g_deathStarEntranceTransitionTimer;
-extern uint8_t g_deathStarReactorCoreRoomFgIdx;
-extern uint8_t g_deathStarTankPipeBlueFgIdx;
-extern uint8_t g_deathStarDefaultScriptedObjectFgIdx;
-extern uint8_t g_deathStarGeneratedObjectFgIdx;
-extern int g_deathStarTripodGunFgIdx;
-extern uint8_t g_deathStarFocusChamberFgIdx;
-extern uint8_t g_deathStarTankLightsFgIdx;
-extern int g_deathStarBentTubeGrayFgIdx;
-extern uint8_t g_deathStarBentTubeRedFgIdx;
-extern uint8_t g_deathStarTankPipeRedFgIdx;
-extern uint8_t g_deathStarFocusLensFgIdx;
-extern int g_deathStarBentTubeBlueFgIdx;
 extern uint8_t g_deathStarSegmentChildInitialHitCount;
 extern uint8_t g_deathStarRandomChildObjectLimit;
-extern uint8_t g_deathStarActiveSegmentPlaceholderFgIdx;
 extern uint16_t g_deathStarActiveSegmentCount;
 extern uint16_t g_deathStarActiveSegmentIdx[10];
 extern int g_deathStarActiveSegmentObjIdx[10];
@@ -160,7 +155,7 @@ extern int g_deathStarLaserEffectSlotCount;
 extern DeathStarLaserEffectSlot g_deathStarLaserEffectSlots[10];
 extern int g_deathStarLaserPowerSourceObjIdx;
 extern int g_deathStarPowerSourceLinkedFocusLensObjIdx;
-extern unsigned int g_deathStarLaserGlowExtent;
+extern uint16_t g_deathStarLaserGlowExtent;
 extern int g_deathStarFollowLeaderObjIdx;
 extern int g_deathStarFollowBaseDesiredSpacing;
 extern int g_deathStarAccelChamberLightTimer;
@@ -170,11 +165,10 @@ extern uint8_t g_deathStarAccelChamberContainersCleared;
 extern Q16Angle g_deathStarAccelChamberPitchOffset;
 extern int g_deathStarContainerCollisionLightTimer;
 extern int g_deathStarFocusChamberObjIdx;
-extern DeathStarSegmentIndex g_deathStarFocusChamberSegmentIdx;
+extern uint16_t g_deathStarFocusChamberSegmentIdx;
 extern int g_deathStarTripodGunObjIdx;
 extern int g_deathStarTripodGunsActivated;
 extern int g_deathStarReactorCoreRoomObjIdx;
-extern int g_deathStarReactorCoreFgIdx;
 extern float g_deathStarReactorCoreDriftDirZ;
 extern float g_deathStarReactorCoreDriftDirX;
 extern float g_deathStarReactorCoreDriftDirY;
@@ -183,7 +177,7 @@ extern int g_deathStarReactorExplosionOriginY;
 extern int g_deathStarReactorExplosionOriginX;
 extern float g_deathStarReactorShockwaveDistance;
 extern int g_deathStarReactorShockwaveSpeed;
-extern DeathStarSegmentIndex g_deathStarReactorCoreRoomSegmentIdx;
+extern uint16_t g_deathStarReactorCoreRoomSegmentIdx;
 extern int g_deathStarReactorCoreObjIdx;
 extern int g_deathStarReactorCylinderObjIdx;
 extern int g_deathStarReactorDestructionTimer;
@@ -193,7 +187,6 @@ extern int g_deathStarReactorExplosionSpawnCount;
 extern uint16_t g_deathStarReactorCoreDriftSpeed;
 extern int g_deathStarReactorShockwaveObjIdx[5];
 extern int g_deathStarReactorAssaultCraftObjIdx;
-extern uint8_t g_deathStarReactorAssaultFgIdx;
 extern int g_deathStarLoopSfxVolume[2];
 extern uint8_t g_deathStarLoopSfxActive[2];
 
@@ -250,22 +243,6 @@ void DeathStar_Shutdown(void);
 void DeathStar_UpdateLoopingObjectSfxVolume(int channelIdx, unsigned int sourceObjIdx, int useDirectVolume);
 void DeathStar_WriteFilmStateBlock(void);
 void DeathStar_ReadFilmStateBlock(void);
-#ifdef XWA_MODERN
-/* The reactor values that the high-rate timing keeps between steps, for
-   films: the random drift and shockwave light drawn at the last legacy
-   cadence, and the fractions that the drift and turns carry over. */
-typedef struct DeathStarModernFlightState {
-	int32_t reactorRandomDrift[3];
-	int32_t reactorRandomDriftRemainder[3];
-	int32_t reactorCylinderYawRemainder;
-	int32_t reactorCoreDriftSpeedRemainder;
-	int32_t reactorCorePitchRemainder;
-	double reactorCoreDirectedDriftRemainder[3];
-	uint16_t shockwaveLightValue;
-} DeathStarModernFlightState;
-void DeathStar_ModernSaveFlightState(DeathStarModernFlightState* state);
-void DeathStar_ModernRestoreFlightState(const DeathStarModernFlightState* state);
-#endif
 
 #ifdef __cplusplus
 }

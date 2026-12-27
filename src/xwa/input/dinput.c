@@ -1,31 +1,17 @@
 #include "xwa/input/dinput.h"
 
 #include "xwa/assets/string_table.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/input/forcefeedback.h"
 #include "xwa/util/debug.h"
+#include "xwa_runtime/compat/win32_api.h"
 
 #include <string.h>
 
-/* Main window handle used for SetCooperativeLevel; owned by the display layer. The
- * DirectInput shim ignores it, but the recovered init passes it as the original did. */
-extern void* g_hWnd;
-
 // GLOBAL: XWA 0x91AD38
 void* hwnd;
-
-#ifndef XWA_MODERN
-extern void(__stdcall* g_OutputDebugStringA)(const char* outputString);
 // GLOBAL: XWA 0x91AD44
 void* g_hInstance;
-#define DINPUT_OUTPUT_DEBUG_STRING g_OutputDebugStringA
-#define DINPUT_HINSTANCE g_hInstance
-#define DINPUT_HWND hwnd
-#else
-static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", outputString); }
-#define DINPUT_OUTPUT_DEBUG_STRING OutputDebugStringA
-#define DINPUT_HINSTANCE NULL
-#define DINPUT_HWND g_hWnd
-#endif
 
 /* Buffered-key translation tables: DIK scancode -> game key code. Codes 0xFD/0xFE/0xFF
  * are Shift/Ctrl/Alt markers handled specially by DInput_GetKey/HasKeyReady. */
@@ -206,9 +192,9 @@ char DInput_Init(void) {
 		DebugPrintf("InitInput() called but some objects already initialized");
 	}
 
-	if (DirectInputCreateA(DINPUT_HINSTANCE, 0x0500u, &g_directInput, NULL) &&
-		DirectInputCreateA(DINPUT_HINSTANCE, 0x0300u, &g_directInput, NULL)) {
-		DINPUT_OUTPUT_DEBUG_STRING(g_strDiStrings[0]);
+	if (DirectInputCreateA(g_hInstance, 0x0500u, &g_directInput, NULL) &&
+		DirectInputCreateA(g_hInstance, 0x0300u, &g_directInput, NULL)) {
+		OutputDebugStringA(g_strDiStrings[0]);
 		if (g_dinputMouseDevice) {
 			if (g_dinputMouseAcquired) {
 				g_dinputMouseDevice->lpVtbl->Unacquire(g_dinputMouseDevice);
@@ -237,7 +223,7 @@ char DInput_Init(void) {
 	}
 
 	if (g_directInput->lpVtbl->CreateDevice(g_directInput, &keyboardGuid, &g_dinputKeyboardDevice, NULL)) {
-		DINPUT_OUTPUT_DEBUG_STRING(g_strDiStrings[1]);
+		OutputDebugStringA(g_strDiStrings[1]);
 		if (g_dinputMouseDevice) {
 			if (g_dinputMouseAcquired) {
 				g_dinputMouseDevice->lpVtbl->Unacquire(g_dinputMouseDevice);
@@ -265,7 +251,7 @@ char DInput_Init(void) {
 		return 0;
 	}
 	if (g_dinputKeyboardDevice->lpVtbl->SetDataFormat(g_dinputKeyboardDevice, &c_dfDIKeyboard)) {
-		DINPUT_OUTPUT_DEBUG_STRING(g_strDiStrings[2]);
+		OutputDebugStringA(g_strDiStrings[2]);
 		if (g_dinputMouseDevice) {
 			if (g_dinputMouseAcquired) {
 				g_dinputMouseDevice->lpVtbl->Unacquire(g_dinputMouseDevice);
@@ -292,9 +278,9 @@ char DInput_Init(void) {
 		}
 		return 0;
 	}
-	if (g_dinputKeyboardDevice->lpVtbl->SetCooperativeLevel(g_dinputKeyboardDevice, DINPUT_HWND,
+	if (g_dinputKeyboardDevice->lpVtbl->SetCooperativeLevel(g_dinputKeyboardDevice, hwnd,
 															DISCL_FOREGROUND | DISCL_NONEXCLUSIVE)) {
-		DINPUT_OUTPUT_DEBUG_STRING(g_strDiStrings[3]);
+		OutputDebugStringA(g_strDiStrings[3]);
 		if (g_dinputMouseDevice) {
 			if (g_dinputMouseAcquired) {
 				g_dinputMouseDevice->lpVtbl->Unacquire(g_dinputMouseDevice);
@@ -329,7 +315,7 @@ char DInput_Init(void) {
 	hr = g_dinputKeyboardDevice->lpVtbl->SetProperty(g_dinputKeyboardDevice, DINPUT_DIPROP_BUFFERSIZE,
 													 &keyboardProp.diph);
 	if (hr < 0) {
-		DINPUT_OUTPUT_DEBUG_STRING(g_strDiStrings[4]);
+		OutputDebugStringA(g_strDiStrings[4]);
 		if (g_dinputMouseDevice) {
 			if (g_dinputMouseAcquired) {
 				g_dinputMouseDevice->lpVtbl->Unacquire(g_dinputMouseDevice);
@@ -357,7 +343,7 @@ char DInput_Init(void) {
 		return 0;
 	}
 	if (g_dinputKeyboardDevice->lpVtbl->Acquire(g_dinputKeyboardDevice)) {
-		DINPUT_OUTPUT_DEBUG_STRING(g_strDiStrings[5]);
+		OutputDebugStringA(g_strDiStrings[5]);
 		if (g_dinputMouseDevice) {
 			if (g_dinputMouseAcquired) {
 				g_dinputMouseDevice->lpVtbl->Unacquire(g_dinputMouseDevice);
@@ -388,7 +374,7 @@ char DInput_Init(void) {
 
 	hr = g_directInput->lpVtbl->CreateDevice(g_directInput, &mouseGuid, &g_dinputMouseDevice, NULL);
 	if (hr < 0) {
-		DINPUT_OUTPUT_DEBUG_STRING(g_strDiStrings[6]);
+		OutputDebugStringA(g_strDiStrings[6]);
 		if (g_dinputMouseDevice) {
 			if (g_dinputMouseAcquired) {
 				g_dinputMouseDevice->lpVtbl->Unacquire(g_dinputMouseDevice);
@@ -417,7 +403,7 @@ char DInput_Init(void) {
 	}
 	hr = g_dinputMouseDevice->lpVtbl->SetDataFormat(g_dinputMouseDevice, &c_dfDIMouse);
 	if (hr < 0) {
-		DINPUT_OUTPUT_DEBUG_STRING(g_strDiStrings[7]);
+		OutputDebugStringA(g_strDiStrings[7]);
 		if (g_dinputMouseDevice) {
 			if (g_dinputMouseAcquired) {
 				g_dinputMouseDevice->lpVtbl->Unacquire(g_dinputMouseDevice);
@@ -444,10 +430,10 @@ char DInput_Init(void) {
 		}
 		return 0;
 	}
-	hr = g_dinputMouseDevice->lpVtbl->SetCooperativeLevel(g_dinputMouseDevice, DINPUT_HWND,
+	hr = g_dinputMouseDevice->lpVtbl->SetCooperativeLevel(g_dinputMouseDevice, hwnd,
 														  DISCL_FOREGROUND | DISCL_NONEXCLUSIVE);
 	if (hr < 0) {
-		DINPUT_OUTPUT_DEBUG_STRING(g_strDiStrings[8]);
+		OutputDebugStringA(g_strDiStrings[8]);
 		DInput_Shutdown();
 		return 0;
 	}
@@ -459,13 +445,13 @@ char DInput_Init(void) {
 	hr = g_dinputMouseDevice->lpVtbl->SetProperty(g_dinputMouseDevice, DINPUT_DIPROP_BUFFERSIZE,
 												  &mouseProp.diph);
 	if (hr < 0) {
-		DINPUT_OUTPUT_DEBUG_STRING(g_strDiStrings[9]);
+		OutputDebugStringA(g_strDiStrings[9]);
 		DInput_Shutdown();
 		return 0;
 	}
 	hr = g_dinputMouseDevice->lpVtbl->Acquire(g_dinputMouseDevice);
 	if (hr < 0) {
-		DINPUT_OUTPUT_DEBUG_STRING(g_strDiStrings[10]);
+		OutputDebugStringA(g_strDiStrings[10]);
 		DInput_Shutdown();
 		return 0;
 	}

@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/briefing_script.h"
 
 #include "xwa/config/game_config.h"
@@ -7,31 +9,8 @@
 
 #include <string.h>
 
-enum {
-	BRIEFING_SCRIPT_OPCODE_PAUSE = 1,
-	BRIEFING_SCRIPT_OPCODE_CLEAR_TEXT = 3,
-	BRIEFING_SCRIPT_OPCODE_TEXT_SLOT_0 = 4,
-	BRIEFING_SCRIPT_OPCODE_TEXT_SLOT_1 = 5,
-	BRIEFING_SCRIPT_OPCODE_SET_MAP_CENTER = 6,
-	BRIEFING_SCRIPT_OPCODE_SET_MAP_SCALE = 7,
-	BRIEFING_SCRIPT_OPCODE_CLEAR_FG_MARKERS = 8,
-	BRIEFING_SCRIPT_OPCODE_FG_MARKER_FIRST = 9,
-	BRIEFING_SCRIPT_OPCODE_FG_MARKER_LAST = 16,
-	BRIEFING_SCRIPT_OPCODE_CLEAR_LABELS = 17,
-	BRIEFING_SCRIPT_OPCODE_LABEL_FIRST = 18,
-	BRIEFING_SCRIPT_OPCODE_LABEL_LAST = 25,
-	BRIEFING_SCRIPT_OPCODE_ICON_TYPE_CLASS = 26,
-	BRIEFING_SCRIPT_OPCODE_PRIMARY_HIGHLIGHT = 27,
-	BRIEFING_SCRIPT_OPCODE_ICON_POSITION = 28,
-	BRIEFING_SCRIPT_OPCODE_ICON_ORIENTATION = 29,
-	BRIEFING_SCRIPT_OPCODE_SET_REGION = 30,
-	BRIEFING_SCRIPT_OPCODE_CRAFT_STATS_REVEAL = 31,
-	BRIEFING_SCRIPT_INITIAL_AGE = 0x50,
-	BRIEFING_SCRIPT_MAX_OPCODE_WITH_ARG_COUNTS = 34
-};
-
 // GLOBAL: XWA 0x604C30
-static const int16_t g_briefingScriptOpcodeArgCounts[BRIEFING_SCRIPT_MAX_OPCODE_WITH_ARG_COUNTS + 1] = {
+const int16_t g_briefingScriptOpcodeArgCounts[BRIEFING_SCRIPT_MAX_OPCODE_WITH_ARG_COUNTS + 1] = {
 	0, 0, 1, 0, 1, 1, 2, 2, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 4, 4, 4, 4, 4, 4, 4, 4, 3, 2, 3, 2, 1, 1, 0, 0, 0
 };
 
@@ -101,7 +80,6 @@ FrontendBriefingFgMarkerState g_briefingMapFgMarkers;
 // GLOBAL: XWA 0x9F499E
 FrontendBriefingLabelState g_briefingMapLabels;
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x5673A0
 void BriefingScript_AdvanceFrame(int16_t initializeState) {
 	int16_t cursorWordIndex;
@@ -268,7 +246,7 @@ void BriefingScript_AdvanceFrame(int16_t initializeState) {
 						int16_t iconIndex;
 
 						iconIndex = args[0];
-						g_briefingMapCurrentRegionIcons[iconIndex].craftType = (int8_t)args[1];
+						g_briefingMapCurrentRegionIcons[iconIndex].craftType = (uint8_t)args[1];
 						g_briefingMapCurrentRegionIcons[iconIndex].iconClass = (uint8_t)args[2];
 						break;
 					}

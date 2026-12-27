@@ -4,8 +4,8 @@
 #include "aeron/debug.h"
 #include "aeron/xr.h"
 #include "xwa/flight/flight_display.h"
-#include "xwa/frontend/flight_loading.h"
 #include "xwa_runtime/input/capture.h"
+#include "xwa_runtime/runtime/flight_modal.h"
 #include "xwa_runtime/runtime/flight_pause_task.h"
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa_runtime/runtime/movie_task.h"
@@ -226,9 +226,9 @@ void XwaVrStick_Update(const AeronInputSnapshot* input) {
 	 * player flies: the same conditions as for the bindings. */
 	const int flying = has_hands && g_vrStick.mode != XWA_MODERN_VR_STICK_OFF && input->has_focus &&
 					   !XwaInput_IsCaptured() && !Aeron_DebugUiVisible() && XwaFlightTask_IsActive() &&
-					   !FlightLoading_AreFrontendSurfacesAttached() &&
+					   !XwaFlightTask_AreFrontendSurfacesAttached() &&
 					   !XwaFlightTask_IsHoldingLoadingScreen() && !XwaFlightPauseTask_IsActive() &&
-					   !FlightDisplay_IsFrontendModalActive() && !XwaMovieTask_IsActive();
+					   !XwaFlightModal_IsActive() && !XwaMovieTask_IsActive();
 	int squeezed[2] = { 0, 0 };
 	const AeronControllerSnapshot* devices[2] = { NULL, NULL };
 	for (int hand = 0; hand < 2 && flying; hand++) {

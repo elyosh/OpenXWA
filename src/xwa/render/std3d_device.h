@@ -97,6 +97,7 @@ typedef struct Std3DPaletteNode {
 	struct Std3DPaletteNode* next;
 } Std3DPaletteNode;
 
+extern Std3DDevice g_std3DDevices[6];
 extern unsigned int g_std3DMinTextureWidth;
 extern unsigned int g_std3DMinTextureHeight;
 extern int g_texSurfaceCount;
@@ -121,9 +122,15 @@ void std3D_FreePalettes(void);
 const char* std3D_GetD3DErrorString(HRESULT result);
 
 /* Device layer entry points (called by Renderer_InitD3DDevice). */
+void std3D_BuildRenderTargetDesc(unsigned int w, unsigned int h, int pitch);
+void std3D_ResetUnusedStartupState(int value0, int value1, int value2, int flag, int unused0, int unused1,
+								   int unused2);
 char std3D_Startup(IDirectDraw* lpDD, IDirectDrawSurface* lpRenderSurface);
 unsigned int std3D_SelectBestDevice(const Std3DDeviceCaps* requiredCaps);
-int std3D_CreateDevice(unsigned int deviceIdx, char bUseZBuffer);
+#ifdef XWA_MODERN
+/* The original caller sees this function as int; see render_scene_core.c. */
+char std3D_CreateDevice(unsigned int deviceIdx, char bUseZBuffer);
+#endif
 char std3D_CreateViewport(unsigned int width, unsigned int height);
 char std3D_CreateZBuffer(int width, int height);
 void std3D_DestroyDevice(void);

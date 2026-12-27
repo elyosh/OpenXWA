@@ -1,94 +1,20 @@
-#include "xwa/audio/imuse/imuse.h"
+// FLAGS: XWA /O2 /Og- /Oi-
 
-#ifdef XWA_MODERN
-#include "aeron/sync.h"
-#include "aeron/time.h"
-#endif
+#include "xwa/audio/imuse/imuse.h"
+#include "xwa_runtime/audio/imuse_platform.h"
 
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
 
 #ifndef XWA_MODERN
+#ifdef __clang__ /* decompmatch parses this file with clang */
+unsigned int __cdecl _rotr(unsigned int value, int shift);
+#else
 short __cdecl _rotr(short value, int shift);
 #pragma intrinsic(_rotr)
 #endif
-
-typedef struct ImDSBufferDescCompat {
-	uint32_t dwSize;
-	uint32_t dwFlags;
-	uint32_t dwBufferBytes;
-	uint32_t dwReserved;
-	void* lpwfxFormat;
-} ImDSBufferDescCompat;
-
-#ifndef XWA_MODERN
-#define IM_STDCALL __stdcall
-#else
-#define IM_STDCALL
 #endif
-
-#ifdef XWA_MODERN
-typedef uint32_t ImDSDword;
-#else
-typedef unsigned long ImDSDword;
-#endif
-
-typedef int(IM_STDCALL* ImDSReleaseFn)(void* self);
-typedef void(IM_STDCALL* ImTimerCallbackFn)(unsigned int timerId, unsigned int msg, uintptr_t user,
-											uintptr_t dw1, uintptr_t dw2);
-typedef int(IM_STDCALL* ImDSCreateSoundBufferFn)(void* self, const ImDSBufferDescCompat* desc, void** buffer,
-												 void* outer);
-typedef int(IM_STDCALL* ImDSGetCurrentPositionFn)(void* self, int* playCursor, int* writeCursor);
-typedef int(IM_STDCALL* ImDSSetVolumeFn)(void* self, int volume);
-typedef int(IM_STDCALL* ImDSLockFn)(void* self, ImDSDword offset, ImDSDword bytes, void** ptr1,
-									ImDSDword* bytes1, void** ptr2, ImDSDword* bytes2, ImDSDword flags);
-typedef int(IM_STDCALL* ImDSUnlockFn)(void* self, void* ptr1, ImDSDword bytes1, void* ptr2, ImDSDword bytes2);
-typedef int(IM_STDCALL* ImDSPlayFn)(void* self, uint32_t reserved1, uint32_t reserved2, uint32_t flags);
-typedef int(IM_STDCALL* ImDSStopFn)(void* self);
-
-typedef struct ImDSBufferCompat ImDSBufferCompat;
-typedef struct ImDirectSoundCompat ImDirectSoundCompat;
-
-typedef struct ImDirectSoundVtableCompat {
-	void* queryInterface;
-	void* addRef;
-	ImDSReleaseFn release;
-	ImDSCreateSoundBufferFn createSoundBuffer;
-} ImDirectSoundVtableCompat;
-
-struct ImDirectSoundCompat {
-	const ImDirectSoundVtableCompat* vtable;
-};
-
-typedef struct ImDSBufferVtableCompat {
-	void* queryInterface;
-	void* addRef;
-	ImDSReleaseFn release;
-	void* getCaps;
-	ImDSGetCurrentPositionFn getCurrentPosition;
-	void* getFormat;
-	void* getVolume;
-	void* getPan;
-	void* getFrequency;
-	void* getStatus;
-	void* initialize;
-	ImDSLockFn lock;
-	ImDSPlayFn play;
-	void* setCurrentPosition;
-	void* setFormat;
-	ImDSSetVolumeFn setVolume;
-	void* setPan;
-	void* setFrequency;
-	ImDSStopFn stop;
-	ImDSUnlockFn unlock;
-} ImDSBufferVtableCompat;
-
-struct ImDSBufferCompat {
-	const ImDSBufferVtableCompat* vtable;
-};
-
-void* memcpy_0(void* dst, const void* src, size_t size) { return memcpy(dst, src, size); }
 
 // GLOBAL: XWA 0x7AAC00
 ImStreamSlot* g_imCurrentStream;
@@ -99,7 +25,7 @@ ImStreamSlot g_imStreamSlots[3];
 // GLOBAL: XWA 0x7B0EC0
 unsigned int uDelay;
 // GLOBAL: XWA 0x7B0EC4
-IM_CROSS_THREAD unsigned int g_imTimerTicks;
+unsigned int g_imTimerTicks;
 // GLOBAL: XWA 0x7B0ED0
 int g_imDSBlockCount;
 // GLOBAL: XWA 0x7B0EF4
@@ -111,19 +37,19 @@ unsigned int uPeriod;
 // GLOBAL: XWA 0x7B0EFC
 unsigned int uTimerID;
 // GLOBAL: XWA 0x7B0F00
-void* g_imDirectSound;
+IDirectSound* g_imDirectSound;
 // GLOBAL: XWA 0x7B0F04
-void* g_imDSoundBuffer;
+IDirectSoundBuffer* g_imDSoundBuffer;
 // GLOBAL: XWA 0x7B0EC8
 int g_imDSWriteCursor;
 // GLOBAL: XWA 0x7B0ECC
 uint32_t g_imDSLockBytes2;
 // GLOBAL: XWA 0x7B0F08
-IM_CROSS_THREAD int g_imDSPaused;
+int g_imDSPaused;
 // GLOBAL: XWA 0x7B0F0C
 void* hObject;
 // GLOBAL: XWA 0x7B0F14
-IM_CROSS_THREAD int g_imWaveCsInitialized;
+int g_imWaveCsInitialized;
 // GLOBAL: XWA 0x7B0F18
 int g_imDSFillToggle;
 // GLOBAL: XWA 0x7B0F1C
@@ -135,7 +61,7 @@ void* g_imDSLockPtr2;
 // GLOBAL: XWA 0x608714
 int g_imDSWriteBlock = -1;
 // GLOBAL: XWA 0x608718
-ImWaveFormatEx g_imOutputWaveFormat = { 1, 2, 22050, 88200, 4, 16, 0 };
+DSWaveFormat g_imOutputWaveFormat = { 1, 2, 22050, 88200, 4, 16, 0 };
 // GLOBAL: XWA 0x7AABF4
 int g_imJumpZoneSize;
 // GLOBAL: XWA 0xB0CE40
@@ -147,170 +73,6 @@ int16_t g_imOutputStage[4096];
 // GLOBAL: XWA 0x7B0EF8
 uint32_t g_imDSLockBytes1;
 
-static void** ImComVtable(void* object) {
-	if (!object) {
-		return NULL;
-	}
-	return *(void***)object;
-}
-
-static int ImCallRelease(void* object) {
-	void** vtbl = ImComVtable(object);
-	if (!vtbl || !vtbl[2]) {
-		return 0;
-	}
-	return ((ImDSReleaseFn)vtbl[2])(object);
-}
-
-static int ImCallCreateSoundBuffer(void* directSound, const ImDSBufferDescCompat* desc, void** buffer) {
-	void** vtbl = ImComVtable(directSound);
-	if (!vtbl || !vtbl[3]) {
-		return -1;
-	}
-	return ((ImDSCreateSoundBufferFn)vtbl[3])(directSound, desc, buffer, NULL);
-}
-
-static int ImCallSetVolume(void* buffer, int volume) {
-	void** vtbl = ImComVtable(buffer);
-	if (!vtbl || !vtbl[15]) {
-		return -1;
-	}
-	return ((ImDSSetVolumeFn)vtbl[15])(buffer, volume);
-}
-
-static int ImCallLock(void* buffer, ImDSDword offset, ImDSDword bytes, void** ptr1, ImDSDword* bytes1,
-					  void** ptr2, ImDSDword* bytes2, ImDSDword flags) {
-	void** vtbl = ImComVtable(buffer);
-	if (!vtbl || !vtbl[11]) {
-		return -1;
-	}
-	return ((ImDSLockFn)vtbl[11])(buffer, offset, bytes, ptr1, bytes1, ptr2, bytes2, flags);
-}
-
-static int ImCallUnlock(void* buffer, void* ptr1, ImDSDword bytes1, void* ptr2, ImDSDword bytes2) {
-	void** vtbl = ImComVtable(buffer);
-	if (!vtbl || !vtbl[19]) {
-		return -1;
-	}
-	return ((ImDSUnlockFn)vtbl[19])(buffer, ptr1, bytes1, ptr2, bytes2);
-}
-
-static int ImCallStop(void* buffer) {
-	void** vtbl = ImComVtable(buffer);
-	if (!vtbl || !vtbl[18]) {
-		return -1;
-	}
-	return ((ImDSStopFn)vtbl[18])(buffer);
-}
-
-#ifndef XWA_MODERN
-typedef void(IM_STDCALL* ImCriticalSectionFn)(ImCriticalSection* critSec);
-typedef int(IM_STDCALL* ImCloseHandleFn)(void* handle);
-typedef unsigned int(IM_STDCALL* ImTimeGetDevCapsFn)(ImTimeCaps* caps, unsigned int size);
-typedef unsigned int(IM_STDCALL* ImTimePeriodFn)(unsigned int period);
-typedef unsigned int(IM_STDCALL* ImTimeSetEventFn)(unsigned int delay, unsigned int resolution,
-												   ImTimerCallbackFn callback, uintptr_t user,
-												   unsigned int eventFlags);
-typedef unsigned int(IM_STDCALL* ImTimeGetTimeFn)(void);
-ImCriticalSectionFn InitializeCriticalSection;
-ImCriticalSectionFn EnterCriticalSection;
-ImCriticalSectionFn LeaveCriticalSection;
-ImCriticalSectionFn DeleteCriticalSection;
-// GLOBAL: XWA 0x5A912C
-ImCloseHandleFn CloseHandle;
-// GLOBAL: XWA 0x5A929C
-ImTimeGetDevCapsFn timeGetDevCaps;
-// GLOBAL: XWA 0x5A92B0
-ImTimePeriodFn timeBeginPeriod;
-// GLOBAL: XWA 0x5A92BC
-ImTimePeriodFn timeEndPeriod;
-// GLOBAL: XWA 0x5A92A0
-ImTimeSetEventFn timeSetEvent;
-// GLOBAL: XWA 0x5A92C8
-ImTimePeriodFn timeKillEvent;
-// GLOBAL: XWA 0x5A92AC
-ImTimeGetTimeFn timeGetTime;
-#define ImInitializeCriticalSection InitializeCriticalSection
-#define ImEnterCriticalSection EnterCriticalSection
-#define ImLeaveCriticalSection LeaveCriticalSection
-#define ImDeleteCriticalSection DeleteCriticalSection
-#define ImCloseHandle CloseHandle
-#define ImTimeGetDevCaps timeGetDevCaps
-#define ImTimeBeginPeriod timeBeginPeriod
-#define ImTimeEndPeriod timeEndPeriod
-#define ImTimeSetEvent timeSetEvent
-#define ImTimeKillEvent timeKillEvent
-#define ImTimeGetTime timeGetTime
-#else
-void ImPlatformCsInit(ImCriticalSection* critSec) { critSec->mutex = Aeron_MutexCreate(); }
-
-void ImPlatformCsEnter(ImCriticalSection* critSec) { Aeron_MutexLock((AeronMutex*)critSec->mutex); }
-
-void ImPlatformCsLeave(ImCriticalSection* critSec) { Aeron_MutexUnlock((AeronMutex*)critSec->mutex); }
-
-void ImPlatformCsDelete(ImCriticalSection* critSec) {
-	Aeron_MutexDestroy((AeronMutex*)critSec->mutex);
-	critSec->mutex = NULL;
-}
-
-#define ImInitializeCriticalSection ImPlatformCsInit
-#define ImEnterCriticalSection ImPlatformCsEnter
-#define ImLeaveCriticalSection ImPlatformCsLeave
-#define ImDeleteCriticalSection ImPlatformCsDelete
-
-static int ImCloseHandle(void* handle) {
-	(void)handle;
-	return 1;
-}
-
-/* Resolves to uPeriod = 50 in ImWaveOutStart, hence uDelay = 20 ms. */
-static int ImTimeGetDevCaps(ImTimeCaps* caps, unsigned int size) {
-	(void)size;
-	caps->wPeriodMin = 1;
-	caps->wPeriodMax = 100;
-	return 0;
-}
-
-/* Aeron timers are already high resolution; no global timer period to adjust. */
-static unsigned int ImTimeBeginPeriod(unsigned int period) {
-	(void)period;
-	return 0;
-}
-
-static unsigned int ImTimeEndPeriod(unsigned int period) {
-	(void)period;
-	return 0;
-}
-
-/* iMUSE installs a single timer, and ImTimerCallback ignores every argument, so
-   the ids are passed as zero. */
-static ImTimerCallbackFn g_imTimerCallback;
-
-static void ImTimerTrampoline(void* user) {
-	(void)user;
-	if (g_imTimerCallback) {
-		g_imTimerCallback(0, 0, 15, 0, 0);
-	}
-}
-
-static unsigned int ImTimeSetEvent(unsigned int delay, unsigned int resolution, ImTimerCallbackFn callback,
-								   uintptr_t user, unsigned int eventFlags) {
-	(void)resolution;
-	(void)user;
-	(void)eventFlags;
-	g_imTimerCallback = callback;
-	return (unsigned int)Aeron_TimerCreate(delay, ImTimerTrampoline, NULL);
-}
-
-static unsigned int ImTimeKillEvent(unsigned int timerId) {
-	Aeron_TimerDestroy((AeronTimer)timerId);
-	return 0;
-}
-
-static unsigned int ImTimeGetTime(void) { return (unsigned int)(Aeron_NowUs() / 1000u); }
-#endif
-
-// FLAGS: /O2 /Og- /Oi-
 // FUNCTION: XWA 0x58504A
 int ImGetMusicStreamStatus(int* outBufSize, int* outRefillThreshold, int* outFill, int* outEof) {
 	int soundId;
@@ -424,20 +186,20 @@ void ImHeartbeat(void) {
 	unsigned int steppedGroup4Volume;
 	int nextGroup4Volume;
 
-	nowMs = ImTimeGetTime();
-	if (g_imHeartbeatGuard || IM_ATOMIC_LOAD(g_imBusyCount) ||
+	nowMs = timeGetTime();
+	if (IM_ATOMIC_LOAD(g_imHeartbeatGuard) || IM_ATOMIC_LOAD(g_imBusyCount) ||
 		(g_imLastHeartbeatMs >= 0 && nowMs - (unsigned int)g_imLastHeartbeatMs < 20u)) {
 		return;
 	}
 
 	g_imLastHeartbeatMs = (int)nowMs;
-	g_imHeartbeatGuard = 1;
+	IM_ATOMIC_STORE(g_imHeartbeatGuard, 1);
 	if (!IM_ATOMIC_LOAD(g_imBusyCount)) {
 		ImRenderFrame();
 	}
 
 	if (g_imPauseCount) {
-		g_imHeartbeatGuard = 0;
+		IM_ATOMIC_STORE(g_imHeartbeatGuard, 0);
 		return;
 	}
 
@@ -496,7 +258,7 @@ void ImHeartbeat(void) {
 		}
 	}
 
-	g_imHeartbeatGuard = 0;
+	IM_ATOMIC_STORE(g_imHeartbeatGuard, 0);
 }
 
 // FUNCTION: XWA 0x590510
@@ -1099,22 +861,6 @@ void ImMixStereoNative(int16_t* src, int srcLen, unsigned int dstLen, int dstFra
 	}
 }
 
-static __inline int16_t ImSwapSigned16(int16_t value) {
-	int16_t result;
-
-#ifndef XWA_MODERN
-	result = _rotr(value, 8);
-#else
-	{
-		uint16_t raw;
-
-		raw = (uint16_t)value;
-		result = (int16_t)((raw >> 8) | (raw << 8));
-	}
-#endif
-	return result;
-}
-
 static __inline int16_t ImSwapSigned16At(const int16_t* value) {
 	int16_t sample;
 
@@ -1122,7 +868,7 @@ static __inline int16_t ImSwapSigned16At(const int16_t* value) {
 #ifndef XWA_MODERN
 	return _rotr(sample, 8);
 #else
-	return ImSwapSigned16(sample);
+	return (int16_t)(((uint16_t)sample >> 8) | ((uint16_t)sample << 8));
 #endif
 }
 
@@ -1156,7 +902,7 @@ void ImMixMono(int16_t* src, int srcLen, unsigned int dstLen, int dstFrameOff, i
 				int16_t interp;
 
 				sample = ImSwapSigned16At(src);
-				interp = (sample + ImSwapSigned16(src[2])) >> 1;
+				interp = (sample + ImSwapSigned16At(src + 2)) >> 1;
 				*mixer.dst++ += gainL * sample;
 				*mixer.dst++ += gainR * sample;
 				*mixer.dst++ += gainL * interp;
@@ -1359,8 +1105,8 @@ int ImDownmixOutput(int16_t* dst, int frames) {
 
 // FUNCTION: XWA 0x59305B
 int ImGetPlayBlock(void) {
-	if (!((ImDSBufferCompat*)g_imDSoundBuffer)
-			 ->vtable->getCurrentPosition(g_imDSoundBuffer, &g_imDSPlayCursor, &g_imDSWriteCursor)) {
+	if (!g_imDSoundBuffer->lpVtbl->GetCurrentPosition(g_imDSoundBuffer, (uint32_t*)&g_imDSPlayCursor,
+													  (uint32_t*)&g_imDSWriteCursor)) {
 		return (g_imDSPlayCursor / 0x2000) % g_imDSBlockCount;
 	}
 	return -1;
@@ -1386,12 +1132,11 @@ void ImServiceDSBuffer(void** outPtr, unsigned int* outLen, int* outRate) {
 		}
 
 		if (g_imDSLockPtr2 && g_imDSLockBytes2) {
-			memcpy_0(g_imDSLockPtr1, g_imOutputStage, g_imDSLockBytes1);
-			memcpy_0(g_imDSLockPtr2, (char*)g_imOutputStage + g_imDSLockBytes1, g_imDSLockBytes2);
+			memcpy(g_imDSLockPtr1, g_imOutputStage, g_imDSLockBytes1);
+			memcpy(g_imDSLockPtr2, (char*)g_imOutputStage + g_imDSLockBytes1, g_imDSLockBytes2);
 		}
-		result = ((ImDSBufferCompat*)g_imDSoundBuffer)
-					 ->vtable->unlock(g_imDSoundBuffer, g_imDSLockPtr1, g_imDSLockBytes1, g_imDSLockPtr2,
-									  g_imDSLockBytes2);
+		result = g_imDSoundBuffer->lpVtbl->Unlock(g_imDSoundBuffer, g_imDSLockPtr1, g_imDSLockBytes1,
+												  g_imDSLockPtr2, g_imDSLockBytes2);
 		g_imDSLocked = 0;
 		return;
 	}
@@ -1406,9 +1151,8 @@ void ImServiceDSBuffer(void** outPtr, unsigned int* outLen, int* outRate) {
 	}
 	g_imDSWriteBlock = (g_imDSWriteBlock + 1) % g_imDSBlockCount;
 
-	result = ((ImDSBufferCompat*)g_imDSoundBuffer)
-				 ->vtable->lock(g_imDSoundBuffer, g_imDSWriteBlock << 13, 0x2000, &g_imDSLockPtr1,
-								&g_imDSLockBytes1, &g_imDSLockPtr2, &g_imDSLockBytes2, 0);
+	result = g_imDSoundBuffer->lpVtbl->Lock(g_imDSoundBuffer, g_imDSWriteBlock << 13, 0x2000, &g_imDSLockPtr1,
+											&g_imDSLockBytes1, &g_imDSLockPtr2, &g_imDSLockBytes2, 0);
 	if (result) {
 		return;
 	}
@@ -1448,17 +1192,17 @@ int ImWaveOutStart(void) {
 	unsigned int startTime;
 #endif
 	{
-		ImTimeCaps caps;
+		TIMECAPS caps;
 		{
 #ifndef XWA_MODERN
 			int retries;
 #endif
 
-			if (!g_imWaveCsInitialized) {
-				ImInitializeCriticalSection(&g_imWaveCritSec);
-				g_imWaveCsInitialized = 1;
+			if (!IM_ATOMIC_LOAD(g_imWaveCsInitialized)) {
+				InitializeCriticalSection(&g_imWaveCritSec);
+				IM_ATOMIC_STORE(g_imWaveCsInitialized, 1);
 			}
-			if (ImTimeGetDevCaps(&caps, 8)) {
+			if (timeGetDevCaps(&caps, 8)) {
 				ImLog("timeGetDevCaps failed. (%d)", 79);
 				return 0;
 			}
@@ -1468,10 +1212,10 @@ int ImWaveOutStart(void) {
 						  ? (caps.wPeriodMin > 50 ? caps.wPeriodMin : 50)
 						  : caps.wPeriodMax;
 			uDelay = 1000 / uPeriod;
-			if (ImTimeBeginPeriod(uPeriod)) {
+			if (timeBeginPeriod(uPeriod)) {
 				ImLog("timeBeginPeriod failed. (%d)", 89);
 			}
-			uTimerID = ImTimeSetEvent(uDelay, 0, ImTimerCallback, 15, 1);
+			uTimerID = timeSetEvent(uDelay, 0, ImTimerCallback, 15, 1);
 			if (!uTimerID) {
 				ImLog("timeSetEvent failed. (%d)", 93);
 #ifdef XWA_MODERN
@@ -1480,11 +1224,11 @@ int ImWaveOutStart(void) {
 			}
 
 #ifndef XWA_MODERN
-			startTime = ImTimeGetTime();
+			startTime = timeGetTime();
 			IM_ATOMIC_STORE(g_imTimerTicks, 0);
 			retries = 3;
 			while (retries-- && !IM_ATOMIC_LOAD(g_imTimerTicks)) {
-				while (ImTimeGetTime() - startTime < 4000 && !IM_ATOMIC_LOAD(g_imTimerTicks)) {
+				while (timeGetTime() - startTime < 4000 && !IM_ATOMIC_LOAD(g_imTimerTicks)) {
 				}
 				if (!IM_ATOMIC_LOAD(g_imTimerTicks)) {
 					if (retries == 2) {
@@ -1492,16 +1236,16 @@ int ImWaveOutStart(void) {
 							  "the bug "
 							  "db.\n");
 					}
-					ImTimeKillEvent(uTimerID);
-					ImTimeEndPeriod(uPeriod);
-					if (ImTimeBeginPeriod(uPeriod)) {
+					timeKillEvent(uTimerID);
+					timeEndPeriod(uPeriod);
+					if (timeBeginPeriod(uPeriod)) {
 						ImLog("timeBeginPeriod failed. (%d)", 109);
 					}
-					uTimerID = ImTimeSetEvent(uDelay, 0, ImTimerCallback, 15, 1);
+					uTimerID = timeSetEvent(uDelay, 0, ImTimerCallback, 15, 1);
 					if (!uTimerID) {
 						ImLog("timeSetEvent failed. (%d)", 112);
 					}
-					startTime = ImTimeGetTime();
+					startTime = timeGetTime();
 				}
 			}
 
@@ -1510,15 +1254,15 @@ int ImWaveOutStart(void) {
 			}
 #endif
 
-			((ImDSBufferCompat*)g_imDSoundBuffer)->vtable->play(g_imDSoundBuffer, 0, 0, 1);
+			g_imDSoundBuffer->lpVtbl->Play(g_imDSoundBuffer, 0, 0, 1);
 			return 1;
 		}
 	}
 }
 
 // FUNCTION: XWA 0x592C3B
-void IM_STDCALL ImTimerCallback(unsigned int timerId, unsigned int msg, uintptr_t user, uintptr_t dw1,
-								uintptr_t dw2) {
+void AERON_DXAPI ImTimerCallback(unsigned int timerId, unsigned int msg, uintptr_t user, uintptr_t dw1,
+								 uintptr_t dw2) {
 	(void)timerId;
 	(void)msg;
 	(void)user;
@@ -1528,15 +1272,15 @@ void IM_STDCALL ImTimerCallback(unsigned int timerId, unsigned int msg, uintptr_
 	if (IM_ATOMIC_LOAD(g_imDSPaused)) {
 		return;
 	}
-	if (!g_imWaveCsInitialized) {
+	if (!IM_ATOMIC_LOAD(g_imWaveCsInitialized)) {
 		return;
 	}
 
-	ImEnterCriticalSection(&g_imWaveCritSec);
+	EnterCriticalSection(&g_imWaveCritSec);
 	if (!IM_ATOMIC_LOAD(g_imDSPaused)) {
 		ImHeartbeat();
 	}
-	ImLeaveCriticalSection(&g_imWaveCritSec);
+	LeaveCriticalSection(&g_imWaveCritSec);
 	IM_ATOMIC_INC(g_imTimerTicks);
 }
 
@@ -1545,15 +1289,11 @@ int ImWaveTerminate(void) {
 	IM_ATOMIC_STORE(g_imDSPaused, 1);
 	ImWaveOutStop();
 	if (hObject) {
-		ImCloseHandle(hObject);
+		CloseHandle(hObject);
 		hObject = NULL;
 	}
 	if (g_imDSoundBuffer) {
-#ifndef XWA_MODERN
-		((ImDSBufferCompat*)g_imDSoundBuffer)->vtable->release(g_imDSoundBuffer);
-#else
-		ImCallRelease(g_imDSoundBuffer);
-#endif
+		g_imDSoundBuffer->lpVtbl->Release(g_imDSoundBuffer);
 		g_imDSoundBuffer = NULL;
 	}
 	return 0;
@@ -1561,40 +1301,38 @@ int ImWaveTerminate(void) {
 
 // FUNCTION: XWA 0x592EA9
 void ImWaveOutStop(void) {
-	if (g_imDSoundBuffer) {
-		ImCallStop(g_imDSoundBuffer);
-	}
 #ifdef XWA_MODERN
-	/* DEVIATION: killed outside g_imWaveCritSec, unlike the original. ImTimeKillEvent
-	   waits for an in-flight callback, which takes that same section. */
-	ImTimeKillEvent(uTimerID);
-	ImEnterCriticalSection(&g_imWaveCritSec);
-	ImTimeEndPeriod(uPeriod);
-	ImLeaveCriticalSection(&g_imWaveCritSec);
-#else
-	ImEnterCriticalSection(&g_imWaveCritSec);
-	ImTimeKillEvent(uTimerID);
-	ImTimeEndPeriod(uPeriod);
-	ImLeaveCriticalSection(&g_imWaveCritSec);
+	/* ImWaveInit calls this when no sound buffer could be created. The original has no check and crashes. */
+	if (g_imDSoundBuffer)
 #endif
-	if (g_imWaveCsInitialized) {
-		ImDeleteCriticalSection(&g_imWaveCritSec);
-		g_imWaveCsInitialized = 0;
+		g_imDSoundBuffer->lpVtbl->Stop(g_imDSoundBuffer);
+#ifdef XWA_MODERN
+	/* DEVIATION: killed outside g_imWaveCritSec, unlike the original. timeKillEvent
+	   waits for an in-flight callback, which takes that same section. */
+	timeKillEvent(uTimerID);
+	EnterCriticalSection(&g_imWaveCritSec);
+	timeEndPeriod(uPeriod);
+	LeaveCriticalSection(&g_imWaveCritSec);
+#else
+		EnterCriticalSection(&g_imWaveCritSec);
+		timeKillEvent(uTimerID);
+		timeEndPeriod(uPeriod);
+		LeaveCriticalSection(&g_imWaveCritSec);
+#endif
+	if (IM_ATOMIC_LOAD(g_imWaveCsInitialized)) {
+		DeleteCriticalSection(&g_imWaveCritSec);
+		IM_ATOMIC_STORE(g_imWaveCsInitialized, 0);
 	}
 }
 
 // FUNCTION: XWA 0x592F0C
 void ImCreateSoundBuffer(int blockCount) {
-	ImDSBufferDescCompat desc;
+	DSBufferDesc desc;
 	{
 		int result;
 
 		if (g_imDSoundBuffer) {
-#ifdef XWA_MODERN
-			result = ImCallRelease(g_imDSoundBuffer);
-#else
-			result = ((ImDSBufferCompat*)g_imDSoundBuffer)->vtable->release(g_imDSoundBuffer);
-#endif
+			result = g_imDSoundBuffer->lpVtbl->Release(g_imDSoundBuffer);
 		}
 		g_imDSoundBuffer = NULL;
 
@@ -1613,17 +1351,12 @@ void ImCreateSoundBuffer(int blockCount) {
 		desc.dwReserved = 0;
 		desc.lpwfxFormat = &g_imOutputWaveFormat;
 
-#ifdef XWA_MODERN
-		result = ImCallCreateSoundBuffer(g_imDirectSound, &desc, &g_imDSoundBuffer);
-#else
-		result = ((ImDirectSoundCompat*)g_imDirectSound)
-					 ->vtable->createSoundBuffer(g_imDirectSound, &desc, &g_imDSoundBuffer, NULL);
-#endif
+		result = g_imDirectSound->lpVtbl->CreateSoundBuffer(g_imDirectSound, &desc, &g_imDSoundBuffer, NULL);
 		if (!result) {
-			ImDSDword lockBytes1;
+			uint32_t lockBytes1;
 			void* lockPtr1;
 			void* lockPtr2;
-			ImDSDword lockBytes2;
+			uint32_t lockBytes2;
 
 #ifdef XWA_MODERN
 			lockPtr1 = NULL;
@@ -1632,27 +1365,16 @@ void ImCreateSoundBuffer(int blockCount) {
 			lockBytes2 = 0;
 #endif
 
-#ifdef XWA_MODERN
-			ImCallSetVolume(g_imDSoundBuffer, 0);
-			result = ImCallLock(g_imDSoundBuffer, 0, (uint32_t)g_imDSBlockCount << 13, &lockPtr2, &lockBytes2,
-								&lockPtr1, &lockBytes1, 0);
-#else
-			((ImDSBufferCompat*)g_imDSoundBuffer)->vtable->setVolume(g_imDSoundBuffer, 0);
-			result = ((ImDSBufferCompat*)g_imDSoundBuffer)
-						 ->vtable->lock(g_imDSoundBuffer, 0, (uint32_t)g_imDSBlockCount << 13, &lockPtr2,
-										&lockBytes2, &lockPtr1, &lockBytes1, 0);
-#endif
+			g_imDSoundBuffer->lpVtbl->SetVolume(g_imDSoundBuffer, 0);
+			result = g_imDSoundBuffer->lpVtbl->Lock(g_imDSoundBuffer, 0, (uint32_t)g_imDSBlockCount << 13,
+													&lockPtr2, &lockBytes2, &lockPtr1, &lockBytes1, 0);
 			if (!result) {
 				memset(lockPtr2, 0, lockBytes2);
 				if (lockPtr1) {
 					memset(lockPtr1, 0, lockBytes1);
 				}
-#ifdef XWA_MODERN
-				result = ImCallUnlock(g_imDSoundBuffer, lockPtr2, lockBytes2, lockPtr1, lockBytes1);
-#else
-				result = ((ImDSBufferCompat*)g_imDSoundBuffer)
-							 ->vtable->unlock(g_imDSoundBuffer, lockPtr2, lockBytes2, lockPtr1, lockBytes1);
-#endif
+				result = g_imDSoundBuffer->lpVtbl->Unlock(g_imDSoundBuffer, lockPtr2, lockBytes2, lockPtr1,
+														  lockBytes1);
 			}
 		}
 	}

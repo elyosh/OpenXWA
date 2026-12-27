@@ -6,6 +6,7 @@
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
+#include "xwa/flight/user.h"
 #include "xwa/math/trig2.h"
 #include "xwa_runtime/models/flight_config.h"
 #include "xwa_runtime/models/mission_file.h"

@@ -1,6 +1,7 @@
+// FLAGS: XWA /O2 /Og- /Oi-
+
 #include "xwa/audio/imuse/imuse.h"
 
-#include "xwa_runtime/compat/middleware_crt.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -656,7 +657,6 @@ ImSoundFile* ImFlushSounds(void) {
 	return result;
 }
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x5913AA
 void ImUnloadSound(int soundId) {
 	ImSoundFile* file;
@@ -678,7 +678,6 @@ void ImUnloadSound(int soundId) {
 	ImFlushSounds();
 }
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x591412
 void ImUnloadAll(void) {
 	ImSoundFile* file;
@@ -695,7 +694,6 @@ void ImUnloadAll(void) {
 	ImFlushSounds();
 }
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x59160C
 void ImCloseSound(int soundId) {
 	ImSoundFile* file;
@@ -717,7 +715,6 @@ void ImCloseSound(int soundId) {
 	ImFlushSounds();
 }
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x591674
 void ImCloseAll(void) {
 	ImSoundFile* file;
@@ -760,7 +757,7 @@ int ImSaveFilelist(int* buf, unsigned int bufSize) {
 			*loadedCount = 0;
 			while (file) {
 				++*loadedCount;
-				memcpy_0((char*)buf + savedSize, file, sizeof(*file));
+				memcpy((char*)buf + savedSize, file, sizeof(*file));
 				savedSize += (int)sizeof(*file);
 				file = file->next;
 			}
@@ -769,7 +766,7 @@ int ImSaveFilelist(int* buf, unsigned int bufSize) {
 			*streamCount = 0;
 			while (file) {
 				++*streamCount;
-				memcpy_0((char*)buf + savedSize, file, sizeof(*file));
+				memcpy((char*)buf + savedSize, file, sizeof(*file));
 				savedSize += (int)sizeof(*file);
 				file = file->next;
 			}
@@ -830,7 +827,6 @@ int ImRestoreFilelist(int* buf) {
 	return savedOffset * 4;
 }
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x58AAD7
 int ImScriptHandleInit(ImScriptHost* host, ImHostLoadResourceFn loadFn, ImHostFreeResourceFn freeFn,
 					   ImHostOpenResourceFn openStreamFn, ImHostCloseResourceFn closeStreamFn, int arg6,
@@ -1071,7 +1067,7 @@ int ImScriptSetCuePoint(void) { return 0; }
 // FUNCTION: XWA 0x58B204
 int ImScriptSetAttribute(unsigned int attrIndex, int value) {
 	char* dst;
-	const ImScriptEntry* entry;
+	const char* src;
 	int count;
 	int i;
 	int j;
@@ -1093,23 +1089,17 @@ int ImScriptSetAttribute(unsigned int attrIndex, int value) {
 		dst = (char*)(intptr_t)value;
 		count = 0;
 		for (i = 0; i < 29; ++i) {
-			entry = &g_imStateTable[i];
-			do {
-				*dst = entry->filename[0];
-				++dst;
-				entry = (const ImScriptEntry*)((const char*)entry + 1);
-			} while (dst[-1]);
+			src = g_imStateTable[i].filename;
+			while ((*dst++ = *src++) != 0) {
+			}
 			++count;
 		}
 
 		for (i = 0; i < 23; ++i) {
 			for (j = 0; j < 1; ++j) {
-				entry = &g_imSeqTable[i + j];
-				do {
-					*dst = entry->filename[0];
-					++dst;
-					entry = (const ImScriptEntry*)((const char*)entry + 1);
-				} while (dst[-1]);
+				src = g_imSeqTable[i + j].filename;
+				while ((*dst++ = *src++) != 0) {
+				}
 				++count;
 			}
 		}

@@ -2,14 +2,17 @@
 
 #include "xwa/assets/object_type_info.h"
 #include "xwa/flight/ai/pai.h"
+#include "xwa/flight/ai/pai_plan.h"
 #include "xwa/flight/ai/paifight.h"
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/collision.h"
+#include "xwa/flight/object/collision_opt.h"
 #include "xwa/flight/object/object.h"
 #include "xwa_runtime/collision/turret_lof.h"
 #include "xwa_runtime/models/turret_ignore.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 /* The weapon hardpoint that a turret's sweeps start from, for
    XwaTurretLof_Check. The gunner orders note it when they set the
@@ -264,12 +267,38 @@ enum {
 	TURRET_SEARCH_OTHER,
 };
 
-static int TurretSearch_LargeHasClearShot(const TurretSearchCandidate* candidate) {
-	return paifight_ModernHasClearSelfDefenseShotZXY(candidate->objectIdx);
+/* The line of fire check of paifight_gunnerselfdefenseorder. Only for turrets
+   that fire from model hardpoints. */
+static int TurretSearch_SelfDefenseHasClearShot(const TurretSearchCandidate* candidate) {
+	int collisionBlocked;
+
+	Mission_ResolveObjectOrMissionPointWorldLoc(candidate->objectIdx, 0, 0, 0);
+	g_collisionProbeWorldX = worldlocx;
+	g_collisionProbeWorldY = worldlocy;
+	g_collisionProbeWorldZ = worldlocz;
+	g_collisionStagedModelProbe = 1;
+	collisionBlocked = XwaTurretSearch_CheckSweep();
+	g_collisionStagedModelProbe = 0;
+	return !collisionBlocked;
 }
 
-static int TurretSearch_OtherHasClearShot(const TurretSearchCandidate* candidate) {
-	return paifight_ModernHasClearSelfDefenseShotYXZ(candidate->objectIdx);
+/* The check of paifight_gunnerselfdefenseorder for a craft that attacks the
+   turret's craft: by its AI order, or with one of its own turrets. */
+static int TurretSearch_IsCraftAttackingSelf(CraftData* craft) {
+	const AiController* ai = pai_GetEffectiveAIController(craft);
+
+	if (ai->targetObjIdx == g_paiContext.aiObjIdx && (ai->maneuverMode == 12 || ai->maneuverMode == 23) &&
+		strcmp(g_planTable[ai->currentPlanId].name, "inspectldr1pln") != 0) {
+		return 1;
+	}
+	for (int laserSlot = 0; laserSlot < craft->laserSlotCount; ++laserSlot) {
+		const WarheadInventoryEntry* weapon = &craft->warheadData[laserSlot];
+
+		if ((uint16_t)weapon->turretTargetObjIdx == g_paiContext.aiObjIdx && weapon->weaponType >= 4u) {
+			return 1;
+		}
+	}
+	return 0;
 }
 
 /* The scan of the craft that attack the turret's craft, in
@@ -299,14 +328,14 @@ int XwaTurretSearch_FindSelfDefenseTargets(unsigned char weaponType, uint16_t* b
 		if (g_objectTable[candidateObjIdx].objectType == OBJ_None) {
 			continue;
 		}
-		/* Must come before paifight_ModernIsCraftAttackingSelf, which can clear the
+		/* Must come before pai_GetEffectiveAIController, which can clear the
 		   candidate's AI link. */
 		if (XwaTurretIgnore_Skips(candidateObjIdx)) {
 			continue;
 		}
 
 		candidateCraft = g_objectTable[candidateObjIdx].mobj->pCraft;
-		if (!paifight_ModernIsCraftAttackingSelf(candidateObjIdx, candidateCraft)) {
+		if (!TurretSearch_IsCraftAttackingSelf(candidateCraft)) {
 			continue;
 		}
 		if (!pai_IsObjectTargetable(candidateObjIdx)) {
@@ -335,12 +364,12 @@ int XwaTurretSearch_FindSelfDefenseTargets(unsigned char weaponType, uint16_t* b
 		}
 	}
 
-	clear = TurretSearch_FirstClear(count, TURRET_SEARCH_LARGE, TurretSearch_LargeHasClearShot);
+	clear = TurretSearch_FirstClear(count, TURRET_SEARCH_LARGE, TurretSearch_SelfDefenseHasClearShot);
 	if (clear != NULL) {
 		*bestLargeRange = clear->rangeScore;
 		*bestLargeObjIdx = clear->objectIdx;
 	}
-	clear = TurretSearch_FirstClear(count, TURRET_SEARCH_OTHER, TurretSearch_OtherHasClearShot);
+	clear = TurretSearch_FirstClear(count, TURRET_SEARCH_OTHER, TurretSearch_SelfDefenseHasClearShot);
 	if (clear != NULL) {
 		*bestOtherRange = clear->rangeScore;
 		*bestOtherObjIdx = clear->objectIdx;

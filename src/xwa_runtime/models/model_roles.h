@@ -116,6 +116,29 @@ int XwaModelRole_Validate(const char* key, const struct AeronFlightModel* model,
 #define XWA_MODEL_WIDE_HARDPOINTS(objectType) 0
 #endif
 
+/* The component of a SmeltingRoom turret, from its stock component (3 to 8). */
+#define SMELTINGROOM_TURRET(stockMesh)                                                                       \
+	XWA_MODEL_ROLE(OBJ_SmeltingRoom, (XwaModelRole)(XWA_ROLE_SMELTINGROOM_TURRET_1 + (stockMesh) - 3),       \
+				   (stockMesh))
+
+/* The components of the animated hangar props. */
+#define HANGARCRANE_ARM                                                                                      \
+	XWA_MODEL_ROLE(g_objectTable[g_hangarCraneObjIdx].objectType, XWA_ROLE_HANGARCRANE_ARM, 0)
+#define HANGARDROID_NOD(objectIdx)                                                                           \
+	XWA_MODEL_ROLE(g_objectTable[objectIdx].objectType, XWA_ROLE_HANGARDROID_NOD, 3)
+#define HANGARDROID2_SWING(objectIdx)                                                                        \
+	XWA_MODEL_ROLE(g_objectTable[objectIdx].objectType, XWA_ROLE_HANGARDROID2_SWING, 1)
+#define HANGARDROID2_SPIN(objectIdx)                                                                         \
+	XWA_MODEL_ROLE(g_objectTable[objectIdx].objectType, XWA_ROLE_HANGARDROID2_SPIN, 2)
+#define WORKDROID1_SPIN(objectIdx)                                                                           \
+	XWA_MODEL_ROLE(g_objectTable[objectIdx].objectType, XWA_ROLE_WORKDROID1_SPIN, 0)
+#define WORKDROID1_TURN(objectIdx)                                                                           \
+	XWA_MODEL_ROLE(g_objectTable[objectIdx].objectType, XWA_ROLE_WORKDROID1_TURN, 3)
+#define WORKDROID1_NOD_1(objectIdx)                                                                          \
+	XWA_MODEL_ROLE(g_objectTable[objectIdx].objectType, XWA_ROLE_WORKDROID1_NOD_1, 4)
+#define WORKDROID1_NOD_2(objectIdx)                                                                          \
+	XWA_MODEL_ROLE(g_objectTable[objectIdx].objectType, XWA_ROLE_WORKDROID1_NOD_2, 6)
+
 #ifdef __cplusplus
 }
 #endif

@@ -2,7 +2,6 @@
 #include "xwa/flight/fediskio.h"
 
 #include "xwa/assets/file_io.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/assets/ui_string.h"
 #include "xwa/flight/flight.h"
 #include "xwa/frontend/frontend_button.h"
@@ -17,6 +16,7 @@
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_scrollbar.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/render/renderer.h"
@@ -39,8 +39,6 @@ int g_filmWriteBufferedBytes;
 int g_filmNamePromptOverwriteConfirm;
 // GLOBAL: XWA 0x783028
 char g_filmNamePromptName[128];
-
-static int g_filmNamePromptRunActive;
 
 // FUNCTION: XWA 0x541260
 int FilmNamePrompt_Update(int frameCounter) {
@@ -178,28 +176,11 @@ int FilmNamePrompt_Update(int frameCounter) {
 	return 0;
 }
 
+#ifndef XWA_MODERN
+/* The port's version is in xwa_runtime/runtime/flight_modal.c. */
 // FUNCTION: XWA 0x541760
 char* FilmNamePrompt_Run(void) {
-	FrontendScreenModalStatus modalStatus;
-	FrontendRect screenRect;
-
-	if (g_filmNamePromptRunActive) {
-		modalStatus = FrontendScreen_GetModalStatus();
-		if (modalStatus != FRONTEND_SCREEN_MODAL_INACTIVE && modalStatus != FRONTEND_SCREEN_MODAL_DONE) {
-			return 0;
-		}
-
-		FrontendCursor_Hide();
-		FrontendDisplay_UnlockBackBuffer();
-		FrontendDisplay_ClearBackBuffer();
-		FrontendDisplay_ClearOffscreenSurface();
-		FrontendDisplay_PresentFrame();
-		FrontendDisplay_ClearBackBuffer();
-		FrontendCursor_FreeResources();
-		FrontendSound_UnloadList("sfx\\sfx.lst");
-		g_filmNamePromptRunActive = 0;
-		return g_filmNamePromptName;
-	}
+	FrontendRect rc;
 
 	Keyboard_FlushCharBuffer();
 	FrontendCursor_LoadResources();
@@ -208,19 +189,20 @@ char* FilmNamePrompt_Run(void) {
 	FrontendText_SetGlyphGradientBg(g_colorNearBlack);
 	FrontendSound_LoadList("sfx\\sfx.lst");
 	FrontendCursor_Show();
-	FrontendDraw_RectAssign(&screenRect, 0, 0, 639, 479);
+	FrontendDraw_RectAssign(&rc, 0, 0, 639, 479);
 	g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
-	if (!FrontendScreen_BeginModal(FilmNamePrompt_Update, &screenRect)) {
-		FrontendCursor_Hide();
-		FrontendDisplay_UnlockBackBuffer();
-		FrontendCursor_FreeResources();
-		FrontendSound_UnloadList("sfx\\sfx.lst");
-		return 0;
-	}
-
-	g_filmNamePromptRunActive = 1;
-	return 0;
+	FrontendScreen_RunModal(FilmNamePrompt_Update, &rc);
+	FrontendCursor_Hide();
+	FrontendDisplay_UnlockBackBuffer();
+	FrontendDisplay_ClearBackBuffer();
+	FrontendDisplay_ClearOffscreenSurface();
+	FrontendDisplay_PresentFrame();
+	FrontendDisplay_ClearBackBuffer();
+	FrontendCursor_FreeResources();
+	FrontendSound_UnloadList("sfx\\sfx.lst");
+	return g_filmNamePromptName;
 }
+#endif
 
 // FUNCTION: XWA 0x4388D0
 int Film_ReadBytes(void* dst, int size) {
@@ -359,24 +341,9 @@ int Film_SeekPastEmbeddedMissionData(void) {
 	return 1;
 }
 
-static int Film_CloseWriteFileOnError(void) {
-	File_Close(g_filmFile);
-	g_filmFile = 0;
-	g_filmRecording = 0;
-	return 0;
-}
-
-static int Film_WriteRawBytes(const void* src, size_t size) {
-	if (size == 0 || File_WriteCount(g_filmFile, src, size)) {
-		return 1;
-	}
-
-	return Film_CloseWriteFileOnError();
-}
-
 // FUNCTION: XWA 0x438740
 int Film_WriteBytesBuffered(const void* src, size_t size) {
-	size_t bufferSize;
+	int written;
 
 	if (g_filmFile == 0) {
 		return 0;
@@ -385,44 +352,58 @@ int Film_WriteBytesBuffered(const void* src, size_t size) {
 		return 0;
 	}
 
-	bufferSize = (size_t)g_filmWriteBufferSize;
-	if (size <= bufferSize) {
-		size_t bufferedBytes;
+	if (size > (size_t)g_filmWriteBufferSize) {
+#ifdef XWA_MODERN
+		/* The original stops the recording when the buffer is empty here. */
+		if (g_filmWriteBufferedBytes != 0 &&
+			File_WriteBlock(g_filmFile, g_filmWriteBuffer, (size_t)g_filmWriteBufferedBytes) != 1) {
+#else
+		if (File_WriteBlock(g_filmFile, g_filmWriteBuffer, (size_t)g_filmWriteBufferedBytes) != 1) {
+#endif
+			File_CloseStream(g_filmFile);
+			g_filmFile = 0;
+			g_filmRecording = 0;
+		} else {
+			g_filmWriteBufferedBytes = 0;
+		}
+		if (g_filmRecording != 2) {
+			return 0;
+		}
 
-		bufferedBytes = (size_t)g_filmWriteBufferedBytes;
-		if (size + bufferedBytes > bufferSize) {
-			if (Film_WriteRawBytes(g_filmWriteBuffer, bufferedBytes)) {
-				g_filmWriteBufferedBytes = 0;
-				bufferedBytes = 0;
+		while (size > 0) {
+			if (size < 0x2000) {
+				written = (int)File_WriteBlock(g_filmFile, src, size);
+				src = (const char*)src + size;
+				size = 0;
+			} else {
+				written = (int)File_WriteBlock(g_filmFile, src, 0x2000);
+				src = (const char*)src + 0x2000;
+				size -= 0x2000;
 			}
-			if (g_filmRecording != 2) {
+			if (written != 1) {
+				File_CloseStream(g_filmFile);
+				g_filmFile = 0;
+				g_filmRecording = 0;
 				return 0;
 			}
 		}
-
-		memcpy(g_filmWriteBuffer + bufferedBytes, src, size);
-		g_filmWriteBufferedBytes += (int)size;
 		return 1;
 	}
 
-	if (Film_WriteRawBytes(g_filmWriteBuffer, (size_t)g_filmWriteBufferedBytes)) {
-		g_filmWriteBufferedBytes = 0;
-	}
-	if (g_filmRecording != 2) {
-		return 0;
-	}
-
-	while (size != 0) {
-		size_t chunkSize;
-
-		chunkSize = size >= 0x2000u ? 0x2000u : size;
-		if (!Film_WriteRawBytes(src, chunkSize)) {
+	if (size + g_filmWriteBufferedBytes > (size_t)g_filmWriteBufferSize) {
+		if (File_WriteBlock(g_filmFile, g_filmWriteBuffer, (size_t)g_filmWriteBufferedBytes) != 1) {
+			File_CloseStream(g_filmFile);
+			g_filmFile = 0;
+			g_filmRecording = 0;
+		} else {
+			g_filmWriteBufferedBytes = 0;
+		}
+		if (g_filmRecording != 2) {
 			return 0;
 		}
-		src = (const uint8_t*)src + chunkSize;
-		size -= chunkSize;
 	}
-
+	memcpy(g_filmWriteBuffer + g_filmWriteBufferedBytes, src, size);
+	g_filmWriteBufferedBytes += (int)size;
 	return 1;
 }
 
@@ -435,15 +416,8 @@ int Film_FlushWriteBuffer(void) {
 		return 0;
 	}
 
-	/* fwrite(buf, 0, 1, file) fails, unlike File_WriteCount's zero-byte case. */
-#ifdef XWA_MODERN
-	if (g_filmWriteBufferedBytes == 0 ||
-		!File_WriteCount(g_filmFile, g_filmWriteBuffer, (size_t)g_filmWriteBufferedBytes)) {
-		File_Close(g_filmFile);
-#else
-	if (fwrite(g_filmWriteBuffer, (size_t)g_filmWriteBufferedBytes, 1, (FILE*)g_filmFile) != 1) {
-		fclose((FILE*)g_filmFile);
-#endif
+	if (File_WriteBlock(g_filmFile, g_filmWriteBuffer, (size_t)g_filmWriteBufferedBytes) != 1) {
+		File_CloseStream(g_filmFile);
 		g_filmFile = 0;
 		g_filmRecording = 0;
 		return 0;

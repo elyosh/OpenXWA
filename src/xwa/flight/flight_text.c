@@ -1,8 +1,9 @@
-#include "xwa/render/renderer_internal.h"
+#include "xwa/flight/flight_text.h"
 
 #include "xwa/assets/sprite_resource.h"
 #include "xwa/flight/fediskio.h"
 #include "xwa/flight/flight.h"
+#include "xwa/render/renderer_internal.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/runtime/port.h"
 #include "xwa_runtime/snapshot/snapshot_hud.h"
@@ -364,65 +365,9 @@ static uint16_t FlightText_FillGeneratedGlyphMap(uint8_t texturePage, FlightText
 	return firstGlyph;
 }
 
-#ifdef XWA_MODERN
-static void FlightText_CopyGlyphsForMap(TexLevel* texLevels, const TexLevel* sourceTexLevel,
-										const FlightTextGlyphBitmapHw* glyphMap, int glyphSize,
-										unsigned int bytesPerPixel) {
-	const Sprite* sourceImage;
-	const uint8_t* sourcePixels;
-	int glyph;
-
-	sourceImage = sourceTexLevel->image;
-	if (sourceImage == NULL) {
-		return;
-	}
-
-	sourcePixels = SpriteResource_GetSpritePayload(sourceImage);
-	if (sourcePixels == NULL || sourceTexLevel->width == 0) {
-		return;
-	}
-
-	for (glyph = FLIGHT_TEXT_HW_FONT_FIRST_GLYPH; glyph < FLIGHT_TEXT_HW_FONT_GLYPH_COUNT; ++glyph) {
-		const FlightTextGlyphBitmapHw* entry;
-		TexLevel* dstLevel;
-		uint8_t* dstPixels;
-		int sourceX;
-		int sourceY;
-		int row;
-
-		entry = &glyphMap[glyph];
-		dstLevel = &texLevels[entry->texturePage];
-		dstPixels = SpriteResource_GetMutableSpritePayload(dstLevel->image);
-		if (dstPixels == NULL || dstLevel->width == 0) {
-			continue;
-		}
-
-		sourceX = glyphSize * ((glyph - FLIGHT_TEXT_HW_FONT_FIRST_GLYPH) % 16);
-		sourceY = glyphSize * ((glyph - FLIGHT_TEXT_HW_FONT_FIRST_GLYPH) / 16);
-		for (row = 0; row < glyphSize; ++row) {
-			const uint8_t* src;
-			uint8_t* dst;
-
-			src = sourcePixels + bytesPerPixel * (sourceX + sourceTexLevel->width * (sourceY + row));
-			dst = dstPixels + bytesPerPixel * (entry->x + dstLevel->width * (entry->y + row));
-			memcpy(dst, src, (size_t)glyphSize * bytesPerPixel);
-		}
-	}
-}
-#endif
-
 // FUNCTION: XWA 0x450EC0
 static void FlightText_CopyGlyphsToGeneratedTextures(TexLevel* texLevels, TexLevel* sourceTexBlocks,
 													 int bytesPerPixel) {
-#ifdef XWA_MODERN
-	if (bytesPerPixel != 2 && bytesPerPixel != 4) {
-		return;
-	}
-
-	FlightText_CopyGlyphsForMap(texLevels, &sourceTexBlocks[0], g_font0BitmapHw, 12, bytesPerPixel);
-	FlightText_CopyGlyphsForMap(texLevels, &sourceTexBlocks[1], g_font1BitmapHw, 16, bytesPerPixel);
-	FlightText_CopyGlyphsForMap(texLevels, &sourceTexBlocks[2], g_font2BitmapHw, 10, bytesPerPixel);
-#else
 	uint8_t* sourcePixels;
 	Sprite* sourceImage;
 
@@ -558,7 +503,6 @@ static void FlightText_CopyGlyphsToGeneratedTextures(TexLevel* texLevels, TexLev
 			++glyph;
 		} while (--remainingGlyphs != 0);
 	}
-#endif
 }
 
 // FUNCTION: XWA 0x450B20
@@ -729,150 +673,6 @@ static __inline int FlightText_AllVerticesInsideViewport(const ProjVertex* verts
 	return 1;
 }
 
-static __inline int FlightText_ClipGlyphPolygon(ProjVertex* verts) {
-	int clippedCount;
-	int i;
-	int prevVert;
-
-	g_clipCountB = 0;
-	clippedCount = g_clipCountA;
-#ifdef XWA_MODERN
-	if (clippedCount > 0) {
-#endif
-		prevVert = g_clipIdxA[clippedCount - 1];
-		for (i = 0; i < g_clipCountA; ++i) {
-			int curVert;
-
-			curVert = g_clipIdxA[i];
-			RenderClip_ClipPolyTop(prevVert, curVert, verts);
-			prevVert = curVert;
-		}
-		clippedCount = g_clipCountB;
-#ifdef XWA_MODERN
-	}
-#endif
-
-	g_clipCountA = 0;
-#ifdef XWA_MODERN
-	if (clippedCount > 0) {
-#endif
-		prevVert = g_clipIdxB[clippedCount - 1];
-		for (i = 0; i < g_clipCountB; ++i) {
-			int curVert;
-
-			curVert = g_clipIdxB[i];
-			RenderClip_ClipPolyBottom(prevVert, curVert, verts);
-			prevVert = curVert;
-		}
-		clippedCount = g_clipCountA;
-#ifdef XWA_MODERN
-	}
-#endif
-
-	g_clipCountB = 0;
-#ifdef XWA_MODERN
-	if (clippedCount > 0) {
-#endif
-		prevVert = g_clipIdxA[clippedCount - 1];
-		for (i = 0; i < g_clipCountA; ++i) {
-			int curVert;
-
-			curVert = g_clipIdxA[i];
-			RenderClip_ClipPolyLeft(prevVert, curVert, verts);
-			prevVert = curVert;
-		}
-		clippedCount = g_clipCountB;
-#ifdef XWA_MODERN
-	}
-#endif
-
-	g_clipCountA = 0;
-#ifdef XWA_MODERN
-	if (clippedCount > 0) {
-#endif
-		prevVert = g_clipIdxB[clippedCount - 1];
-		for (i = 0; i < g_clipCountB; ++i) {
-			int curVert;
-
-			curVert = g_clipIdxB[i];
-			RenderClip_ClipPolyRight(prevVert, curVert, verts);
-			prevVert = curVert;
-		}
-#ifdef XWA_MODERN
-	}
-#endif
-
-	return g_clipCountA;
-}
-
-static __inline int FlightText_EmitGlyphPolygon(ProjVertex* verts, TexLevel* texLevel,
-												Std3DTextureSurface* texture) {
-	int vertexCount;
-	int i;
-	int result;
-	float sy;
-	float w;
-	float tu;
-	float tv;
-
-	vertexCount = g_clipCountA;
-	if (vertexCount + g_d3dVertexCount > g_maxBatchVerts || vertexCount + g_d3dIndexCount > g_maxBatchTris) {
-		std3D_LockExecuteBuffer();
-		std3D_AddVertices(g_flightVertexBuffer, g_d3dVertexCount);
-		std3D_BeginInstructions();
-		std3D_AddTriangles(g_triBuffer, (unsigned int)g_d3dIndexCount);
-		std3D_ExecuteBuffer();
-		g_d3dIndexCount = 0;
-		g_d3dVertexCount = 0;
-		vertexCount = g_clipCountA;
-	}
-
-	if (g_capVertexAlpha) {
-		if ((uint32_t)texLevel->argbColor > 0xff000000u) {
-			texLevel->argbColor = (int32_t)((uint32_t)texLevel->argbColor & 0xfeffffffu);
-			vertexCount = g_clipCountA;
-		}
-		g_capVertexAlpha = 0;
-	}
-
-	for (i = 0; i < vertexCount; ++i) {
-		int vertIdx;
-
-		vertIdx = g_clipIdxA[i];
-		sy = verts[vertIdx].sy;
-		w = verts[vertIdx].w;
-		tu = verts[vertIdx].tu;
-		tv = verts[vertIdx].tv;
-		g_flightVertexBuffer[g_d3dVertexCount].sx = verts[vertIdx].sx + g_flightVpOriginX;
-		g_flightVertexBuffer[g_d3dVertexCount].sy = sy + g_flightVpOriginY;
-		g_flightVertexBuffer[g_d3dVertexCount].sz = w;
-		g_flightVertexBuffer[g_d3dVertexCount].rhw = g_flightTextGlyphRhw;
-		g_flightVertexBuffer[g_d3dVertexCount].tu = tu;
-		g_flightVertexBuffer[g_d3dVertexCount].tv = tv;
-		g_flightVertexBuffer[g_d3dVertexCount].color = (uint32_t)texLevel->argbColor;
-		g_flightVertexBuffer[g_d3dVertexCount].specular = 0;
-		g_clipIdxA[i] = g_d3dVertexCount++;
-	}
-
-	g_triBuffer[g_d3dIndexCount].v0 = g_clipIdxA[0];
-	g_triBuffer[g_d3dIndexCount].v1 = g_clipIdxA[1];
-	g_triBuffer[g_d3dIndexCount].v2 = g_clipIdxA[2];
-	g_triBuffer[g_d3dIndexCount].texture = &texture->cacheNode;
-	g_triBuffer[g_d3dIndexCount].flags = FLIGHT_TEXT_TRI_FLAGS;
-	result = ++g_d3dIndexCount;
-
-	if (g_clipCountA == 4) {
-		g_triBuffer[g_d3dIndexCount].v0 = g_clipIdxA[2];
-		g_triBuffer[g_d3dIndexCount].v1 = g_clipIdxA[3];
-		g_triBuffer[g_d3dIndexCount].v2 = g_clipIdxA[0];
-		g_triBuffer[g_d3dIndexCount].texture = &texture->cacheNode;
-		g_triBuffer[g_d3dIndexCount].flags = FLIGHT_TEXT_TRI_FLAGS;
-		result = ++g_d3dIndexCount;
-	}
-
-	return result;
-}
-
 // FUNCTION: XWA 0x452440
 static void FlightText_SubmitGlyphQuad(int x, int y, int w, int h, uint8_t ch, int color) {
 	FlightTextGlyphBitmapHw* glyph;
@@ -978,7 +778,8 @@ static void FlightText_SubmitGlyphQuad(int x, int y, int w, int h, uint8_t ch, i
 
 		if (!FlightText_AllVerticesInsideViewport(verts, g_clipCountA)) {
 			if (g_fontStretchFixup != 0) {
-				if (FlightText_ClipGlyphPolygon(verts) < 2) {
+				RenderBillboard_ClipScreenAlignedQuad(verts);
+				if (g_clipCountA < 2) {
 					return;
 				}
 			} else {
@@ -1058,7 +859,70 @@ static void FlightText_SubmitGlyphQuad(int x, int y, int w, int h, uint8_t ch, i
 			}
 		}
 
-		FlightText_EmitGlyphPolygon(verts, texLevel, textureSurface);
+		{
+			int vertexCount;
+			int i;
+			float sy;
+			float w;
+			float tu;
+			float tv;
+
+			vertexCount = g_clipCountA;
+			if (vertexCount + g_d3dVertexCount > g_maxBatchVerts ||
+				vertexCount + g_d3dIndexCount > g_maxBatchTris) {
+				std3D_LockExecuteBuffer();
+				std3D_AddVertices(g_flightVertexBuffer, g_d3dVertexCount);
+				std3D_BeginInstructions();
+				std3D_AddTriangles(g_triBuffer, (unsigned int)g_d3dIndexCount);
+				std3D_ExecuteBuffer();
+				g_d3dIndexCount = 0;
+				g_d3dVertexCount = 0;
+				vertexCount = g_clipCountA;
+			}
+
+			if (g_capVertexAlpha) {
+				if ((uint32_t)texLevel->argbColor > 0xff000000u) {
+					texLevel->argbColor = (int32_t)((uint32_t)texLevel->argbColor & 0xfeffffffu);
+					vertexCount = g_clipCountA;
+				}
+				g_capVertexAlpha = 0;
+			}
+
+			for (i = 0; i < vertexCount; ++i) {
+				int vertIdx;
+
+				vertIdx = g_clipIdxA[i];
+				sy = verts[vertIdx].sy;
+				w = verts[vertIdx].w;
+				tu = verts[vertIdx].tu;
+				tv = verts[vertIdx].tv;
+				g_flightVertexBuffer[g_d3dVertexCount].sx = verts[vertIdx].sx + g_flightVpOriginX;
+				g_flightVertexBuffer[g_d3dVertexCount].sy = sy + g_flightVpOriginY;
+				g_flightVertexBuffer[g_d3dVertexCount].sz = w;
+				g_flightVertexBuffer[g_d3dVertexCount].rhw = g_flightTextGlyphRhw;
+				g_flightVertexBuffer[g_d3dVertexCount].tu = tu;
+				g_flightVertexBuffer[g_d3dVertexCount].tv = tv;
+				g_flightVertexBuffer[g_d3dVertexCount].color = (uint32_t)texLevel->argbColor;
+				g_flightVertexBuffer[g_d3dVertexCount].specular = 0;
+				g_clipIdxA[i] = g_d3dVertexCount++;
+			}
+
+			g_triBuffer[g_d3dIndexCount].v0 = g_clipIdxA[0];
+			g_triBuffer[g_d3dIndexCount].v1 = g_clipIdxA[1];
+			g_triBuffer[g_d3dIndexCount].v2 = g_clipIdxA[2];
+			g_triBuffer[g_d3dIndexCount].texture = &textureSurface->cacheNode;
+			g_triBuffer[g_d3dIndexCount].flags = FLIGHT_TEXT_TRI_FLAGS;
+			++g_d3dIndexCount;
+
+			if (g_clipCountA == 4) {
+				g_triBuffer[g_d3dIndexCount].v0 = g_clipIdxA[2];
+				g_triBuffer[g_d3dIndexCount].v1 = g_clipIdxA[3];
+				g_triBuffer[g_d3dIndexCount].v2 = g_clipIdxA[0];
+				g_triBuffer[g_d3dIndexCount].texture = &textureSurface->cacheNode;
+				g_triBuffer[g_d3dIndexCount].flags = FLIGHT_TEXT_TRI_FLAGS;
+				++g_d3dIndexCount;
+			}
+		}
 	}
 }
 
@@ -1221,17 +1085,12 @@ uint16_t FlightText_FormatScratchInt(int value) {
 			++digitCount;
 		}
 
-		digitIndex = digitCount;
-		if (digitIndex > 0) {
-			out += digitCount;
-			do {
-				int digit = value % 10;
-				value /= 10;
-				*(out - 1) = (char)(digit + '0');
-				--out;
-				--digitIndex;
-			} while (digitIndex != 0);
-			out = digitsStart;
+		for (digitIndex = digitCount; digitIndex > 0; --digitIndex) {
+			int digit;
+
+			digit = value % 10;
+			value /= 10;
+			out[digitIndex - 1] = (char)(digit + '0');
 		}
 	} else {
 		*out = '0';
@@ -1537,8 +1396,8 @@ uint16_t FlightText_MeasureStringWidth(const char* str) {
 void FlightText_TruncateStringToWidth(char* str, unsigned int maxWidth) {
 	char* buf;
 	uint16_t width;
-	int trailingIdx;
-	char* trailingPtr;
+	int charsLeft;
+	char* cutChar;
 
 	buf = g_flightTextScratchBuffer;
 	if (str != NULL) {
@@ -1548,27 +1407,19 @@ void FlightText_TruncateStringToWidth(char* str, unsigned int maxWidth) {
 	if (buf != NULL) {
 		width = FlightText_MeasureStringWidth(buf);
 		if (width > maxWidth) {
-			trailingIdx = (int)strlen(buf) - 1;
-			trailingPtr = &buf[trailingIdx];
+			charsLeft = (int)strlen(buf) - 1;
+			cutChar = buf + charsLeft;
 			width = FlightText_MeasureStringWidth(buf);
 			while (width > maxWidth) {
-				while (trailingIdx > 0) {
-					char ch = *trailingPtr;
-
-					if (ch >= 32 && ch != 0xfe) {
-						*trailingPtr = '\0';
-						--trailingIdx;
+				while (charsLeft > 0) {
+					if (*cutChar >= 32 && *cutChar != 0xfe) {
+						*cutChar = '\0';
+						--charsLeft;
 						break;
 					}
-					--trailingIdx;
+					--charsLeft;
 				}
-#ifdef XWA_MODERN
-				if (trailingPtr > buf) {
-					--trailingPtr;
-				}
-#else
-				--trailingPtr;
-#endif
+				--cutChar;
 				width = FlightText_MeasureStringWidth(buf);
 			}
 		}

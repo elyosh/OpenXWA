@@ -119,6 +119,9 @@ typedef struct GameConfig {
 
 extern GameConfig g_gameConfig;
 extern int g_configRestrictedOptionsModalActive;
+extern int g_configMenuCenterX;
+extern int g_menuCursorRow;
+extern int g_pendingMenuScreen;
 extern int g_configDatapadQuitConfirmed;
 extern int g_configAuxScreenFrameCount;
 extern int g_frontendSetupNeedsBaseRedraw;
@@ -128,7 +131,9 @@ int Config_SetDetailDefaultsMedium(char groupMask);
 int Config_SetDetailDefaultsHigh(char groupMask);
 int Config_OptionsDatapadUpdate(int frameState);
 int Config_DrawBackgroundToScreens(void);
+#ifndef XWA_MODERN
 int Config_RunRestrictedOptionsModal(void);
+#endif
 int Config_GetMenuNavKey(void);
 int Config_MainMenuScreen(void);
 int Config_GeneralOptionsScreen(void);
@@ -174,13 +179,8 @@ uint16_t Config_ReadJoystickActionPickerKey(void);
 int Config_GetSinglePlayerHardware3D(void);
 int Config_SetSinglePlayerHardware3D(uint8_t value);
 int Config_GetDisplayDriverIndex(int profileIdx);
-int Config_Load(void);
-int Config_Write(void);
-
-#ifdef XWA_MODERN
-struct XwaModernInputOptions;
-void Config_ApplyModernInputOptions(const struct XwaModernInputOptions* options);
-#endif
+void Config_Load(void);
+void Config_Write(void);
 
 #ifdef __cplusplus
 }

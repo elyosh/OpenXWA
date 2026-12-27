@@ -16,14 +16,9 @@ enum {
 	SPRITE_RESOURCE_GROUP_STILL_LOCKED = -16,
 };
 
-#if defined(_MSC_VER)
+/* The sprites of the resource files. */
 #pragma pack(push, 1)
-#define XWA_SPRITE_PACKED_STRUCT
-#else
-#define XWA_SPRITE_PACKED_STRUCT __attribute__((packed))
-#endif
-
-typedef struct XWA_SPRITE_PACKED_STRUCT Sprite {
+typedef struct Sprite {
 	uint16_t type;
 	uint16_t width;
 	uint16_t height;
@@ -32,12 +27,10 @@ typedef struct XWA_SPRITE_PACKED_STRUCT Sprite {
 	uint16_t groupId;
 	uint16_t spriteId;
 	uint32_t pixelDataSize;
-#ifndef XWA_MODERN
-	uint8_t pixels[1];
-#endif
+	uint8_t pixels[1]; /* pixelDataSize bytes */
 } Sprite;
 
-typedef struct XWA_SPRITE_PACKED_STRUCT SpritePayload {
+typedef struct SpritePayload {
 	uint32_t payloadSize;
 	uint32_t colorTable24Offset;
 	uint32_t rowDataOffset;
@@ -51,10 +44,16 @@ typedef struct XWA_SPRITE_PACKED_STRUCT SpritePayload {
 	uint32_t colorCount;
 } SpritePayload;
 
-#if defined(_MSC_VER)
+typedef struct SpriteResourceIndexEntry {
+	uint16_t spriteId;
+	uint32_t dataOffset;
+	uint16_t unused;
+} SpriteResourceIndexEntry;
 #pragma pack(pop)
-#endif
-#undef XWA_SPRITE_PACKED_STRUCT
+
+typedef char sprite_size[(sizeof(Sprite) == 19) ? 1 : -1];
+typedef char sprite_payload_size[(sizeof(SpritePayload) == 44) ? 1 : -1];
+typedef char sprite_resource_index_entry_size[(sizeof(SpriteResourceIndexEntry) == 8) ? 1 : -1];
 
 typedef struct SpriteCatalogEntry {
 	uint16_t groupId;
@@ -74,36 +73,18 @@ typedef struct SpriteGroup {
 } SpriteGroup;
 
 extern char g_resdataPath[256];
-extern int g_resourceFileCount;
-extern int g_unusedFlightSwRotSpriteInitWord;
+extern uint16_t g_resourceFileCount;
+extern uint16_t g_unusedFlightSwRotSpriteInitWord;
 extern SpriteCatalogEntry g_spriteCatalog[SPRITE_RESOURCE_MAX_CATALOG];
 extern SpriteGroup g_spriteGroups[SPRITE_RESOURCE_MAX_GROUPS];
 
-int SpriteResource_LoadCatalog(char* listFile);
+int16_t SpriteResource_LoadCatalog(char* listFile);
 void SpriteResource_FreeGroups(void);
 int16_t SpriteResource_LoadGroup(int16_t groupId);
 int16_t SpriteResource_UnloadGroup(int16_t groupId);
 Sprite* SpriteResource_ResolveSprite(int16_t groupId, uint16_t spriteId);
 void* SpriteResource_GetRowData(Sprite* sprite);
 uint16_t SpriteResource_GetGroupSpriteCount(int16_t groupId);
-/* Port-side helper: the group's actual sprite ids (NOT dense; frontend
- * atlas bases like 4002 appear). Loads the group when needed. */
-int SpriteResource_GetGroupSpriteIds(int16_t groupId, uint16_t* out_ids, int max_ids);
-
-uint16_t SpriteResource_GetSpriteType(const Sprite* sprite);
-uint16_t SpriteResource_GetSpriteWidth(const Sprite* sprite);
-uint16_t SpriteResource_GetSpriteHeight(const Sprite* sprite);
-uint16_t SpriteResource_GetSpriteColorKey(const Sprite* sprite);
-uint16_t SpriteResource_GetSpriteGroupId(const Sprite* sprite);
-uint16_t SpriteResource_GetSpriteId(const Sprite* sprite);
-uint32_t SpriteResource_GetSpritePixelDataSize(const Sprite* sprite);
-const unsigned char* SpriteResource_GetSpritePayload(const Sprite* sprite);
-unsigned char* SpriteResource_GetMutableSpritePayload(Sprite* sprite);
-const unsigned char* SpriteResource_GetSpritePalette16(const Sprite* sprite);
-int16_t SpriteResource_GetSpriteAnchorX(const Sprite* sprite);
-int16_t SpriteResource_GetSpriteAnchorY(const Sprite* sprite);
-
-void SpriteResource_SetPixelFormat555(int enabled);
 
 #ifdef __cplusplus
 }

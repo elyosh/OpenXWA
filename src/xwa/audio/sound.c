@@ -13,10 +13,10 @@
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
 #include "xwa/frontend/frontend_sound.h"
-#include "xwa/math/fixed.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #ifndef XWA_MODERN
 #include <stdio.h>
@@ -261,82 +261,6 @@ uint8_t Sound_Init_Sound_Engine(void* hwnd) {
 	return 1;
 }
 
-static __inline int Sound_FindEffectByNameInline(const char* name, int soundCount) {
-	int soundId;
-
-	soundId = soundCount - 1;
-	while (soundId >= 0) {
-		if (strcmp(name, g_soundDefs[soundId].name) == 0) {
-			break;
-		}
-		--soundId;
-	}
-
-	return soundId;
-}
-
-static __inline uint8_t Sound_StopOldestInstanceByName(const char* name) {
-	int soundId;
-
-	if (name[0] == '\0') {
-		return 0;
-	}
-
-	soundId = g_soundCount - 1;
-	while (soundId >= 0) {
-		if (strcmp(name, g_soundDefs[soundId].name) == 0) {
-			break;
-		}
-		--soundId;
-	}
-
-	return Sound_StopOldestInstance(soundId);
-}
-
-static __inline uint8_t Sound_UnloadEffectByName(const char* name) {
-	int soundId;
-
-	if (name[0] == '\0') {
-		return 0;
-	}
-
-	soundId = Sound_FindEffectByNameInline(name, g_soundCount);
-	if (soundId == -1) {
-		return 0;
-	}
-
-	while (Sound_StopOldestInstanceByName(g_soundDefs[soundId].name) == 1) {
-	}
-
-	if (g_sound3DEnabled) {
-		g_soundDefs[soundId].buffer3D->lpVtbl->Release(g_soundDefs[soundId].buffer3D);
-	}
-	g_soundDefs[soundId].buffer->lpVtbl->Release(g_soundDefs[soundId].buffer);
-
-	if (soundId >= 0 && soundId < g_soundCount) {
-		int copyIndex = soundId;
-
-		while (copyIndex < g_soundCount - 1) {
-			SoundEffectDef* soundDef = &g_soundDefs[copyIndex];
-
-			soundDef[0] = soundDef[1];
-			++copyIndex;
-		}
-		--g_soundCount;
-		{
-			int activeIndex;
-
-			for (activeIndex = 0; activeIndex < g_maxActiveSounds; ++activeIndex) {
-				if (g_activeSoundInstances[activeIndex].soundId > soundId) {
-					--g_activeSoundInstances[activeIndex].soundId;
-				}
-			}
-		}
-	}
-
-	return 1;
-}
-
 // FUNCTION: XWA 0x4DAAD0
 uint8_t Sound_Shutdown_Sound_Engine(void) {
 	int index;
@@ -345,11 +269,7 @@ uint8_t Sound_Shutdown_Sound_Engine(void) {
 		return 1;
 	}
 
-	index = XWA_SOUND_EFFECT_COUNT - 1;
-	do {
-		Sound_UnloadEffectByName(g_soundDefs[index].name);
-		--index;
-	} while (index >= 0);
+	Sound_UnloadAllEffects();
 
 	if (g_sound3DListener != NULL) {
 		g_sound3DListener->lpVtbl->Release(g_sound3DListener);
@@ -482,22 +402,67 @@ uint8_t Sound_LoadEffect(const char* fileName, const char* name, uint16_t minDis
 }
 
 // FUNCTION: XWA 0x4DAF80
-void Sound_UnloadAllEffects(void) {
+extern __inline void Sound_UnloadAllEffects(void) {
 	int defIndex;
+	int soundId;
+	int index;
+	uint8_t stopped;
 
-	defIndex = XWA_SOUND_EFFECT_COUNT - 1;
-	do {
-		Sound_UnloadEffectByName(g_soundDefs[defIndex].name);
-		--defIndex;
-	} while (defIndex >= 0);
+	for (defIndex = XWA_SOUND_EFFECT_COUNT - 1; defIndex >= 0; --defIndex) {
+		if (g_soundDefs[defIndex].name[0] == '\0') {
+			continue;
+		}
+		soundId = Sound_FindEffectByName(g_soundDefs[defIndex].name);
+		if (soundId == -1) {
+			continue;
+		}
+
+		do {
+			if (g_soundDefs[soundId].name[0] == '\0') {
+				stopped = 0;
+			} else {
+				stopped = Sound_StopOldestInstance(Sound_FindEffectByName(g_soundDefs[soundId].name));
+			}
+		} while (stopped == 1);
+
+		if (g_sound3DEnabled) {
+			g_soundDefs[soundId].buffer3D->lpVtbl->Release(g_soundDefs[soundId].buffer3D);
+		}
+		g_soundDefs[soundId].buffer->lpVtbl->Release(g_soundDefs[soundId].buffer);
+
+		if (soundId >= 0 && soundId < g_soundCount) {
+			for (index = soundId; index < g_soundCount - 1; ++index) {
+				SoundEffectDef* soundDef;
+
+				soundDef = &g_soundDefs[index];
+				soundDef[0] = soundDef[1];
+			}
+			--g_soundCount;
+			for (index = 0; index < g_maxActiveSounds; ++index) {
+				if (g_activeSoundInstances[index].soundId > soundId) {
+					--g_activeSoundInstances[index].soundId;
+				}
+			}
+		}
+	}
 }
 
+// The original also inlines this function in Sound_UnloadAllEffects and Sound_Shutdown_Sound_Engine.
 // FUNCTION: XWA 0x4DC8C0
-int Sound_FindEffectByName(const char* name) { return Sound_FindEffectByNameInline(name, g_soundCount); }
+extern __inline int Sound_FindEffectByName(const char* name) {
+	int soundId;
 
-#ifndef XWA_MODERN
-#pragma function(memcpy)
-#endif
+	soundId = g_soundCount - 1;
+	while (soundId >= 0) {
+		if (strcmp(name, g_soundDefs[soundId].name) == 0) {
+			break;
+		}
+		--soundId;
+	}
+
+	return soundId;
+}
+
 // FUNCTION: XWA 0x4DB1A0
 int Sound_QueueEffect(int soundId, int param2, int loop, int priority, int volume, int pan, int pitch,
 					  unsigned int sourceObjOrPointRef) {
@@ -512,6 +477,24 @@ int Sound_QueueEffect(int soundId, int param2, int loop, int priority, int volum
 		DebugPrintfChannel(128, "Failed to queue sound; out of range.\n");
 		return -1;
 	}
+#ifdef XWA_MODERN
+	/* The callers only check that a loop isn't playing yet. In multiplayer, several steps can run before
+	   the queue is played, and each of them would start the loop. */
+	if (loop == 1) {
+		for (; queueIndex < g_soundQueueCount; ++queueIndex) {
+			SoundQueueEntry* queued = &g_soundQueue[queueIndex];
+
+			if (queued->loop == 1 && queued->soundId == soundId &&
+				queued->sourceObjOrPointRef == sourceObjOrPointRef) {
+				queued->volume = volume;
+				queued->pan = pan;
+				queued->pitch = pitch;
+				return queueIndex;
+			}
+		}
+		queueIndex = 0;
+	}
+#endif
 
 	duplicateCount = 0;
 	while (queueIndex < g_soundQueueCount) {
@@ -551,16 +534,8 @@ int Sound_QueueEffect(int soundId, int param2, int loop, int priority, int volum
 		return -1;
 	}
 
-#ifdef XWA_MODERN
-	/* DEVIATION: the original uses memcpy here, but the source and the
-	   destination overlap (the destination is one entry after the source).
-	   memcpy is undefined on overlapping memory, so the port uses memmove. */
 	memmove(&g_soundQueue[queueIndex + 1], &g_soundQueue[queueIndex],
 			(size_t)(g_soundQueueCount - queueIndex) * sizeof(g_soundQueue[0]));
-#else
-	memcpy(&g_soundQueue[queueIndex + 1], &g_soundQueue[queueIndex],
-		   (size_t)(g_soundQueueCount - queueIndex) * sizeof(g_soundQueue[0]));
-#endif
 
 	g_soundQueue[queueIndex].soundId = soundId;
 	g_soundQueue[queueIndex].loop = loop;
@@ -581,9 +556,6 @@ int Sound_QueueEffect(int soundId, int param2, int loop, int priority, int volum
 	}
 	return queueIndex;
 }
-#ifndef XWA_MODERN
-#pragma intrinsic(memcpy)
-#endif
 
 // FUNCTION: XWA 0x4DC850
 int Sound_CountPlayingInstances(int soundId) {
@@ -671,6 +643,7 @@ uint8_t Sound_SetLatestInstancePan(int soundId, int pan) {
 	int latestIndex;
 	int index;
 	int clampedPan;
+	int setPanResult;
 
 	if (g_directSound == NULL) {
 		return 0;
@@ -701,8 +674,9 @@ uint8_t Sound_SetLatestInstancePan(int soundId, int pan) {
 		clampedPan = 0;
 	}
 
-	return g_activeSoundInstances[latestIndex].buffer->lpVtbl->SetPan(
-			   g_activeSoundInstances[latestIndex].buffer, 2000 * (clampedPan - 63) / 63) == 0;
+	setPanResult = g_activeSoundInstances[latestIndex].buffer->lpVtbl->SetPan(
+		g_activeSoundInstances[latestIndex].buffer, 2000 * (clampedPan - 63) / 63);
+	return setPanResult == 0;
 }
 
 // FUNCTION: XWA 0x4DC5D0
@@ -1171,13 +1145,13 @@ uint8_t Sound_PlayEffectNow(int soundId, int param2, int loop, int priority, int
 			if (mobj) {
 				if (mobj->moveVectorDirty) {
 					FVIEW_calcrotatemove(obj->pitch, obj->yaw, NULL);
-					velX = (float)Xwa_Q15Mul((int)mobj->speed, g_fviewMoveX_Q15);
-					velY = (float)Xwa_Q15Mul((int)mobj->speed, g_fviewMoveY_Q15);
-					velZ = (float)Xwa_Q15Mul((int)mobj->speed, g_fviewMoveZ_Q15);
+					velX = (float)Math_MulQ15((int)mobj->speed, g_fviewMoveX_Q15);
+					velY = (float)Math_MulQ15((int)mobj->speed, g_fviewMoveY_Q15);
+					velZ = (float)Math_MulQ15((int)mobj->speed, g_fviewMoveZ_Q15);
 				} else {
-					velX = (float)Xwa_Q15Mul((int)mobj->speed, mobj->moveX);
-					velY = (float)Xwa_Q15Mul((int)mobj->speed, mobj->moveY);
-					velZ = (float)Xwa_Q15Mul((int)mobj->speed, mobj->moveZ);
+					velX = (float)Math_MulQ15((int)mobj->speed, mobj->moveX);
+					velY = (float)Math_MulQ15((int)mobj->speed, mobj->moveY);
+					velZ = (float)Math_MulQ15((int)mobj->speed, mobj->moveZ);
 				}
 				posX = (float)mobj->prevWorldX;
 				posY = (float)mobj->prevWorldY;
@@ -1320,10 +1294,6 @@ uint8_t Sound_FlushQueuedEffects(void) {
 	return 1;
 }
 
-static inline void Sound_SetSpeedAlongDirection(float* output, int direction, uint16_t speed) {
-	*output = (float)Xwa_Q15MulReuseFirstSlot(direction, (int)speed);
-}
-
 // FUNCTION: XWA 0x4DC930
 void Sound_Update3DListenerAndSources(void) {
 	int listenerObjIdx;
@@ -1362,13 +1332,13 @@ void Sound_Update3DListenerAndSources(void) {
 		if (mobj) {
 			if (mobj->moveVectorDirty) {
 				FVIEW_calcrotatemove(obj->pitch, obj->yaw, NULL);
-				Sound_SetSpeedAlongDirection(&velX, g_fviewMoveX_Q15, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velY, g_fviewMoveY_Q15, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velZ, g_fviewMoveZ_Q15, mobj->speed);
+				velX = (float)Math_MulQ15(g_fviewMoveX_Q15, mobj->speed);
+				velY = (float)Math_MulQ15(g_fviewMoveY_Q15, mobj->speed);
+				velZ = (float)Math_MulQ15(g_fviewMoveZ_Q15, mobj->speed);
 			} else {
-				Sound_SetSpeedAlongDirection(&velX, (int)mobj->moveX, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velY, (int)mobj->moveY, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velZ, (int)mobj->moveZ, mobj->speed);
+				velX = (float)Math_MulQ15(mobj->moveX, mobj->speed);
+				velY = (float)Math_MulQ15(mobj->moveY, mobj->speed);
+				velZ = (float)Math_MulQ15(mobj->moveZ, mobj->speed);
 			}
 		}
 	}
@@ -1401,13 +1371,13 @@ void Sound_Update3DListenerAndSources(void) {
 			if (mobj->moveVectorDirty) {
 				FVIEW_calcrotatemove(g_objectTable[inst->sourceObjOrPointRef].pitch,
 									 g_objectTable[inst->sourceObjOrPointRef].yaw, NULL);
-				Sound_SetSpeedAlongDirection(&velX, g_fviewMoveX_Q15, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velY, g_fviewMoveY_Q15, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velZ, g_fviewMoveZ_Q15, mobj->speed);
+				velX = (float)Math_MulQ15(g_fviewMoveX_Q15, mobj->speed);
+				velY = (float)Math_MulQ15(g_fviewMoveY_Q15, mobj->speed);
+				velZ = (float)Math_MulQ15(g_fviewMoveZ_Q15, mobj->speed);
 			} else {
-				Sound_SetSpeedAlongDirection(&velX, (int)mobj->moveX, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velY, (int)mobj->moveY, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velZ, (int)mobj->moveZ, mobj->speed);
+				velX = (float)Math_MulQ15(mobj->moveX, mobj->speed);
+				velY = (float)Math_MulQ15(mobj->moveY, mobj->speed);
+				velZ = (float)Math_MulQ15(mobj->moveZ, mobj->speed);
 			}
 			posX = (float)mobj->prevWorldX;
 			posY = (float)mobj->prevWorldY;

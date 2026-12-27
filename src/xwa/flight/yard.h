@@ -11,20 +11,13 @@
 extern "C" {
 #endif
 
-#if defined(_MSC_VER)
-#pragma pack(push, 1)
-#define XWA_YARD_PACKED_STRUCT
-#else
-#define XWA_YARD_PACKED_STRUCT __attribute__((packed))
-#endif
-
-typedef struct XWA_YARD_PACKED_STRUCT YardCraftScoreTable {
+typedef struct YardCraftScoreTable {
 	char pilotNames[8][10][14];
 	int scores[8][10];
 	int objectType;
 } YardCraftScoreTable;
 
-typedef struct XWA_YARD_PACKED_STRUCT YardHighScoreTable {
+typedef struct YardHighScoreTable {
 	int count;
 	YardCraftScoreTable** craftTables;
 } YardHighScoreTable;
@@ -80,11 +73,14 @@ typedef struct YardCourseCheckpointState {
 	int fireCooldownTicks;
 } YardCourseCheckpointState;
 
-typedef struct XWA_YARD_PACKED_STRUCT YardTrackedObjectState {
+/* The world state contains YardContext with the layout of the exe. */
+#pragma pack(push, 1)
+typedef struct YardTrackedObjectState {
 	int objectIdx;
 	int state;
 	uint16_t waypointIdx;
 } YardTrackedObjectState;
+#pragma pack(pop)
 
 typedef struct YardRubbleChunkState {
 	int objectIdx;
@@ -115,18 +111,15 @@ typedef struct YardContext {
 	int countdownSecondsRemaining;
 } YardContext;
 
-#if defined(_MSC_VER)
-#pragma pack(pop)
-#endif
-#undef XWA_YARD_PACKED_STRUCT
-
 typedef char xwa_yard_craft_score_table_size[(sizeof(YardCraftScoreTable) == 0x5A4) ? 1 : -1];
 typedef char
 	xwa_yard_craft_score_table_object_type_offset[(offsetof(YardCraftScoreTable, objectType) == 0x5A0) ? 1
 																									   : -1];
+#ifdef _M_IX86
 typedef char xwa_yard_high_score_table_craft_tables_offset[(offsetof(YardHighScoreTable, craftTables) == 0x4)
 															   ? 1
 															   : -1];
+#endif
 typedef char xwa_yard_tracked_object_state_size[(sizeof(YardTrackedObjectState) == 0x0A) ? 1 : -1];
 typedef char xwa_yard_rubble_chunk_state_size[(sizeof(YardRubbleChunkState) == 0x08) ? 1 : -1];
 typedef char xwa_yard_context_size[(sizeof(YardContext) == 0x0F7C) ? 1 : -1];

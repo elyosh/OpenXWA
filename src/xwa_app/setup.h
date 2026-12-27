@@ -112,6 +112,13 @@ int XwaLaunchOptions_RelaunchArgs(const XwaLaunchOptions* launch, int skip_intro
 /* The text that --help prints: every launch option, one line each. */
 const char* XwaLaunchOptions_Help(void);
 
+/* What the player must know about the chosen mod. `text` is empty when there is
+ * nothing to say. */
+typedef struct XwaModNotice {
+	int not_loaded; /* the game starts without the mod */
+	char text[640];
+} XwaModNotice;
+
 /* Sets the mod root to the --mod folder, or else to paths.mod when
  * paths.use_mod is true. Copies the folder it uses to `selected`, and fills
  * `mod` from the folder's mod.yaml. Without a mod, `selected` is empty, `mod`
@@ -121,11 +128,10 @@ const char* XwaLaunchOptions_Help(void);
  * The mod must also be complete, unless it comes from --mod.
  *   - A --mod folder that doesn't pass these checks is an error.
  *   - A paths.mod folder that doesn't pass them isn't used. The game starts
- *     with its own files, and `notice` explains why.
- * Otherwise, `notice` is empty. */
+ *     with its own files, and `notice` explains why. */
 int XwaSetup_SetModRoot(AeronVfs* vfs, const XwaLaunchOptions* launch, const XwaInstallPaths* paths,
-						char* selected, size_t selected_capacity, XwaModEntry* mod, char* notice,
-						size_t notice_size, char* error, size_t error_size);
+						char* selected, size_t selected_capacity, XwaModEntry* mod, XwaModNotice* notice,
+						char* error, size_t error_size);
 
 #ifdef __cplusplus
 }

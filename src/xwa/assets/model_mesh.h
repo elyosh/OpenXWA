@@ -173,6 +173,7 @@ void ModelMesh_ApplyAnimatedMeshRotationToPoint(int angleQ16, unsigned int objec
 												int localX, int localY, int localZ);
 MeshDescriptor* ModelMesh_GetDescriptor(int modelSlot, int meshIndex);
 MeshDescriptor* ModelMesh_GetObjectTypeMeshDescriptor(int objectType, int meshIndex);
+void ModelMesh_ReleaseObjectTypeMeshDescriptor(int objectType, int meshIndex);
 int ModelMesh_GetVertexX(int objectType, int meshIndex, int vertexIndex);
 int ModelMesh_GetVertexY(int objectType, int meshIndex, int vertexIndex);
 int ModelMesh_GetVertexZ(int objectType, int meshIndex, int vertexIndex);

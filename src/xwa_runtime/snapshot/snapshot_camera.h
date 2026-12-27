@@ -36,7 +36,7 @@ void XwaSnapshotCamera_PositionFraction(const int32_t position[3], float fractio
    with. The game's hyperspace cockpit draw recomputes that offset later with
    the fixed orientation. */
 void XwaSnapshotCamera_NoteHyperspaceOverride(int playerIdx);
-/* The kept camera's rows (FVIEW_CopyRenderCameraRows order), position and
+/* The kept camera's rows (XwaCameraShadow_CopyRows order), position and
    seat eye offset in world units. Returns 0 when the latest camera update had
    no hyperspace override. */
 int XwaSnapshotCamera_OrdinaryCamera(float rows[9], int32_t position[3], float eye_offset[3]);

@@ -23,6 +23,10 @@ int XwaMovieTask_Begin(const char* name, int noFade);
 /* Plays `<mission>_<name>` for the mission selected in the mission list,
    such as "1B1M7G_ceremony", when that movie exists, otherwise `name`. */
 int XwaMovieTask_BeginForMission(const char* name, int noFade);
+/* Plays the cutscenes of the current mission from `firstPhase` to `lastPhase`
+   (see Cutscene_PlayForCurrentMissionPhase). Returns 0 while a movie plays: call
+   it again with the same phases on the next frames until it returns 1. */
+int XwaMovieTask_PlayMissionCutscenes(int firstPhase, int lastPhase);
 /* The movie that `room` plays: the one movies.yaml names, else "pod" as in
    the original game. */
 const char* XwaMovieTask_RoomMovie(XwaMovieRoom room);

@@ -1,11 +1,14 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/briefing_room.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/compat/crt_random.h"
 #include "xwa_runtime/frontend/concourse_layout.h"
+#include "xwa_runtime/frontend/order_of_battle.h"
 #endif
 
 #include "xwa/assets/file_io.h"
 #include "xwa/assets/ship_list.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/audio/music.h"
 #include "xwa/config/game_config.h"
 #include "xwa/frontend/briefing_script.h"
@@ -22,22 +25,22 @@
 #include "xwa/frontend/frontend_image.h"
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_mission_session.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_scratch.h"
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_scrollbar.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/frontend_wave_stream.h"
 #include "xwa/frontend/mission_briefing.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/frontend/model_preview.h"
 #include "xwa/movie/movie.h"
+#include "xwa/net/frontend_net.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/time.h"
 #ifdef XWA_MODERN
-#include "xwa_runtime/models/craft_names.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/runtime/movie_task.h"
 #endif
@@ -70,7 +73,6 @@ int g_briefingRoomSquadLogoY;
 
 extern int g_currentCdDisk;
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x578660
 int BriefingRoom_PrepareTourBriefing(void) {
 	int missionListIndex;
@@ -89,7 +91,7 @@ int BriefingRoom_PrepareTourBriefing(void) {
 	strcpy(g_mpRoster[0].name, g_pilotData.name);
 	g_frontendMissionSessionMode = FRONTEND_MISSION_SESSION_SINGLEPLAYER;
 	g_mpRoster[0].playerId = 1;
-	g_mpRoster[0].rating = g_pilotData.pilotRating;
+	g_mpRoster[0].pilotRating = g_pilotData.pilotRating;
 
 	FrontendMission_LoadCurrent();
 	MissionSetup_CountActiveTeams();
@@ -215,7 +217,7 @@ int BriefingRoom_SetupCurrentMissionSession(void) {
 
 	strcpy(g_mpRoster[0].name, g_pilotData.name);
 	g_mpRoster[0].playerId = 1;
-	g_mpRoster[0].rating = g_pilotData.pilotRating;
+	g_mpRoster[0].pilotRating = g_pilotData.pilotRating;
 	g_frontendMissionSessionMode = FRONTEND_MISSION_SESSION_SINGLEPLAYER;
 
 	g_pilotData.missionDirectoryId = MISSION_DIRECTORY_TOUR;
@@ -272,57 +274,6 @@ int BriefingRoom_DrawMissionBriefingTextReveal(int revealRadius) {
 	return 1;
 }
 
-#ifdef XWA_MODERN
-/* When the mission's settings list flight groups, the order of battle shows the
-   listed flight groups that aren't fighters, whatever their team and arrival.
-   Returns 1 when the order of battle shows the flight group, 0 when it doesn't,
-   and -1 when there is no list. */
-static int BriefingRoom_ListedFlightGroup(int flightGroupIndex) {
-	const XwaFlightGroup* flightGroup = &g_frontendMission->flightGroups[flightGroupIndex];
-	const int listed = XwaMissionSettings_OrderOfBattleListed(flightGroupIndex);
-	int category;
-
-	if (listed <= 0) {
-		return listed;
-	}
-	category = g_shipList[g_shipTypeToShipListIndex[flightGroup->craftType]].category;
-	return category >= 2 && category <= 7;
-}
-
-/* The ship list name that the mission gives the flight group's craft type, or
-   else the stock ship list name. */
-static const char* BriefingRoom_ShipName(const XwaFlightGroup* flightGroup, const ShipListEntry* shipEntry) {
-	const char* name = XwaCraftNames_ShipListName(flightGroup->craftType);
-
-	return name != NULL ? name : shipEntry->name;
-}
-
-/* Draws the order of battle title with the mission's text lines under it, in
-   place of the order of battle. The settings can set their top. */
-static void BriefingRoom_DrawOrderOfBattleLines(FrontendRect* rect, int revealCount) {
-	FrontendRect textRect;
-	int line;
-
-	FrontendDraw_RectCopy(&textRect, rect);
-	if (XwaMissionSettings_OrderOfBattleLinesTop() >= 0) {
-		textRect.top = XwaMissionSettings_OrderOfBattleLinesTop();
-	}
-	if (g_frontendMission->header.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
-		strcpy(g_frontendScratchBuffer, FrontendString_Get(STR_MISSION_CRAFT));
-	} else {
-		strcpy(g_frontendScratchBuffer, FrontendString_Get(STR_ORDER_OF_BATTLE));
-	}
-	FrontendText_DrawReveal(12, g_frontendScratchBuffer, textRect.left, textRect.top, g_colorLightBlue,
-							revealCount);
-	textRect.top += 20;
-	for (line = 0; line < XwaMissionSettings_OrderOfBattleLineCount(); ++line) {
-		FrontendText_DrawReveal(12, XwaMissionSettings_OrderOfBattleLine(line), textRect.left, textRect.top,
-								g_colorLightBlue, revealCount);
-		FrontendDraw_RectOffsetXY(&textRect, 0, 15);
-	}
-}
-#endif
-
 // FUNCTION: XWA 0x578A60
 int BriefingRoom_DrawOrderOfBattle(FrontendRect* rect, int revealCount) {
 	int linesPerPage;
@@ -366,8 +317,8 @@ int BriefingRoom_DrawOrderOfBattle(FrontendRect* rect, int revealCount) {
 
 			flightGroup = &g_frontendMission->flightGroups[flightGroupIndex];
 #ifdef XWA_MODERN
-			if (BriefingRoom_ListedFlightGroup(flightGroupIndex) >= 0
-					? BriefingRoom_ListedFlightGroup(flightGroupIndex)
+			if (XwaOrderOfBattle_IsListed(flightGroupIndex) >= 0
+					? XwaOrderOfBattle_IsListed(flightGroupIndex)
 					: flightGroup->team == g_pilotData.team &&
 						  flightGroup->arrival[0].triggers[0].condition == 0 &&
 						  flightGroup->arrival[0].triggers[0].variableType == 1 &&
@@ -387,7 +338,7 @@ int BriefingRoom_DrawOrderOfBattle(FrontendRect* rect, int revealCount) {
 				shipEntry = &g_shipList[g_shipTypeToShipListIndex[flightGroup->craftType]];
 				category = shipEntry->category;
 #ifdef XWA_MODERN
-				if (category == 6 || BriefingRoom_ListedFlightGroup(flightGroupIndex) > 0) {
+				if (category == 6 || XwaOrderOfBattle_IsListed(flightGroupIndex) > 0) {
 #else
 				if (category == 6) {
 #endif
@@ -395,12 +346,12 @@ int BriefingRoom_DrawOrderOfBattle(FrontendRect* rect, int revealCount) {
 						entryIndex < linesPerPage * (pageIndex + 1)) {
 #ifdef XWA_MODERN
 						if (XwaMissionSettings_OrderOfBattleName(flightGroupIndex) != NULL &&
-							BriefingRoom_ListedFlightGroup(flightGroupIndex) > 0) {
+							XwaOrderOfBattle_IsListed(flightGroupIndex) > 0) {
 							strcpy(g_frontendScratchBuffer,
 								   XwaMissionSettings_OrderOfBattleName(flightGroupIndex));
 						} else {
 							sprintf(g_frontendScratchBuffer, "%s %s",
-									BriefingRoom_ShipName(flightGroup, shipEntry), flightGroup->name);
+									XwaOrderOfBattle_ShipName(flightGroup, shipEntry), flightGroup->name);
 						}
 #else
 						sprintf(g_frontendScratchBuffer, "%s %s", shipEntry->name, flightGroup->name);
@@ -428,7 +379,7 @@ int BriefingRoom_DrawOrderOfBattle(FrontendRect* rect, int revealCount) {
 						entryIndex < linesPerPage * (pageIndex + 1)) {
 #ifdef XWA_MODERN
 						sprintf(g_frontendScratchBuffer, "%s %s",
-								BriefingRoom_ShipName(flightGroup, shipEntry), flightGroup->name);
+								XwaOrderOfBattle_ShipName(flightGroup, shipEntry), flightGroup->name);
 #else
 						sprintf(g_frontendScratchBuffer, "%s %s", shipEntry->name, flightGroup->name);
 #endif
@@ -697,9 +648,6 @@ int BriefingRoom_Update(int frameCounter) {
 		if (g_frontendMission->header.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
 			FrontImage_RegisterResourceDefault("frontres\\family\\markostart.bmp", "briefstart");
 			g_briefingRoomState = BRIEFING_ROOM_PLAY_ROOM_MOVIE;
-#ifdef XWA_MODERN
-			Music_SetDatapadState(MUSIC_STATE_FRONTEND_1210);
-#else
 			musicState = MUSIC_STATE_FRONTEND_1210;
 			if (g_gameConfig.datapadMusicEnabled) {
 				Music_SetState(MUSIC_STATE_FRONTEND_1210);
@@ -707,7 +655,6 @@ int BriefingRoom_Update(int frameCounter) {
 			} else {
 				Music_Stop();
 			}
-#endif
 		} else {
 			FrontImage_RegisterResourceDefault("frontres\\combat\\briefoff.bmp", "briefstart");
 		}
@@ -952,27 +899,17 @@ int BriefingRoom_Update(int frameCounter) {
 				}
 				FrontendDraw_RectAssign(&out, oobLeft, oobTop, 570, 420);
 #ifdef XWA_MODERN
-				if (XwaMissionSettings_OrderOfBattleLineCount() > 0) {
-					BriefingRoom_DrawOrderOfBattleLines(&out, g_briefingRoomRevealCount);
-				} else {
-					BriefingRoom_DrawOrderOfBattle(&out, g_briefingRoomRevealCount);
-				}
-#else
-				BriefingRoom_DrawOrderOfBattle(&out, g_briefingRoomRevealCount);
+				if (!XwaOrderOfBattle_DrawLines(&out, g_briefingRoomRevealCount))
 #endif
+					BriefingRoom_DrawOrderOfBattle(&out, g_briefingRoomRevealCount);
 			} else {
 				FrontImage_GetResourceRect("squadlogo", &out);
 				FrontImage_DrawSprite("squadlogo", 254, 155);
 				FrontendDraw_RectAssign(&out, 70, 90, 570, 165);
 #ifdef XWA_MODERN
-				if (XwaMissionSettings_OrderOfBattleLineCount() > 0) {
-					BriefingRoom_DrawOrderOfBattleLines(&out, g_briefingRoomRevealCount);
-				} else {
-					BriefingRoom_DrawOrderOfBattle(&out, g_briefingRoomRevealCount);
-				}
-#else
-				BriefingRoom_DrawOrderOfBattle(&out, g_briefingRoomRevealCount);
+				if (!XwaOrderOfBattle_DrawLines(&out, g_briefingRoomRevealCount))
 #endif
+					BriefingRoom_DrawOrderOfBattle(&out, g_briefingRoomRevealCount);
 				BriefingRoom_DrawMissionBriefingTextReveal(g_briefingRoomRevealCount);
 			}
 
@@ -1038,9 +975,6 @@ int BriefingRoom_Update(int frameCounter) {
 			FrontendWaveStream_PlayWaveFile(g_briefingNarrationWav, 0, 0);
 			g_briefingRoomState = BRIEFING_ROOM_WAIT_NARRATION_OR_SKIP;
 			g_briefingRoomStateFrameCounter = 0;
-#ifdef XWA_MODERN
-			Music_SetDatapadState(MUSIC_STATE_FRONTEND_1230);
-#else
 			musicState = MUSIC_STATE_FRONTEND_1230;
 			if (g_gameConfig.datapadMusicEnabled) {
 				Music_SetState(MUSIC_STATE_FRONTEND_1230);
@@ -1048,7 +982,6 @@ int BriefingRoom_Update(int frameCounter) {
 			} else {
 				Music_Stop();
 			}
-#endif
 			break;
 
 		case BRIEFING_ROOM_START_RANK_ANNOUNCEMENT:
@@ -1063,9 +996,6 @@ int BriefingRoom_Update(int frameCounter) {
 			}
 			sprintf(g_frontendScratchBuffer, "wave\\frontend\\%s", rankBuffer);
 			FrontendWaveStream_PlayWaveFile(g_frontendScratchBuffer, 0, 0);
-#ifdef XWA_MODERN
-			Music_SetDatapadState(MUSIC_STATE_FRONTEND_1230);
-#else
 			musicState = MUSIC_STATE_FRONTEND_1230;
 			if (g_gameConfig.datapadMusicEnabled) {
 				Music_SetState(MUSIC_STATE_FRONTEND_1230);
@@ -1073,7 +1003,6 @@ int BriefingRoom_Update(int frameCounter) {
 			} else {
 				Music_Stop();
 			}
-#endif
 			g_briefingRoomState = BRIEFING_ROOM_WAIT_RANK_ANNOUNCEMENT;
 			g_pilotData.emkayAnnounceNewRank = g_pilotData.tacOfficerAnnounceNewRank;
 			g_pilotData.tacOfficerAnnounceNewRank = 0;

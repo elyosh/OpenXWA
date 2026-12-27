@@ -1,6 +1,9 @@
 #ifndef XWA_RUNTIME_PORT_H
 #define XWA_RUNTIME_PORT_H
 
+#include "xwa_runtime/net/mod_checksum.h"
+
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -71,6 +74,28 @@ int XwaPort_UpdateAvailable(void);
  * XwaPort_Init. */
 void XwaPort_SetModName(const char* name);
 const char* XwaPort_ModName(void);
+/* A mod on this computer that can be played, or the original game. */
+typedef struct XwaPortMod {
+	char name[256];  /* empty for the original game */
+	char path[1024]; /* its folder, empty for the original game */
+	char checksum[XWA_MOD_CHECKSUM_SIZE];
+} XwaPortMod;
+/* The host gives the function that lists them for the join screen of
+ * multiplayer games. It returns an array that the caller frees, or NULL.
+ * `canSwitch` is 0 when the player can't choose another mod, because the
+ * launch options set it. */
+typedef XwaPortMod* (*XwaPortModListFunction)(size_t* count);
+void XwaPort_SetModList(XwaPortModListFunction list, int canSwitch);
+XwaPortMod* XwaPort_ListMods(size_t* count);
+int XwaPort_CanSwitchMod(void);
+/* Asks the host to restart OpenXWA with the mod in folder `path`, or with the
+ * original game when it is empty. */
+void XwaPort_RequestMod(const char* path);
+int XwaPort_ConsumeModRequest(char* path, size_t capacity);
+/* The host sets the address of the lobby server, which lists the multiplayer
+ * games. It can be called before XwaPort_Init. */
+void XwaPort_SetLobbyUrl(const char* url);
+const char* XwaPort_LobbyUrl(void);
 /* Whether the game is in a network session, where the other players don't
  * wait. */
 int XwaPort_InNetworkSession(void);

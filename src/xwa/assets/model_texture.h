@@ -30,17 +30,11 @@ enum {
  * the head as OptTextureData and reads texels at head + sizeof(OptTextureData). The
  * legacy head stores the palette pointer in its first field (the paletteAddress alias),
  * which cannot hold a native pointer; XWA_MODERN uses data.shadeTable instead. */
-#ifndef XWA_MODERN
-#pragma pack(push, 1)
-#endif
 typedef struct ModelTextureDefaultTextureData {
 	uint8_t baseTexels[64];
 	uint8_t mipTexels[21];
 	uint16_t shadeTable[4096];
 } ModelTextureDefaultTextureData;
-#ifndef XWA_MODERN
-#pragma pack(pop)
-#endif
 
 typedef struct ModelTextureDefaultTexture {
 #ifdef XWA_MODERN

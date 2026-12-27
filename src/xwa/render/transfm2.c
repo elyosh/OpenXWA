@@ -1,6 +1,5 @@
 #include "xwa/render/renderer_internal.h"
-
-#include "xwa/math/fixed.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 // FUNCTION: XWA 0x4EA1A0
 void TRANSFM2_clipobjecteyez(int x, int y, int z) {
@@ -41,17 +40,17 @@ float TRANSFM2_ViewTransformZ(float x, float y, float z) {
 
 // FUNCTION: XWA 0x4EA2E0
 int TRANSFM2_CamMatDotRow0(int x, int y, int z) {
-	return Xwa_Q15Mul(x, g_camMatR0_X) + Xwa_Q15Mul(y, g_camMatR0_Y) + Xwa_Q15Mul(z, g_camMatR0_Z);
+	return Math_Dot3Q15(g_camMatR0_X, g_camMatR0_Y, g_camMatR0_Z, x, y, z);
 }
 
 // FUNCTION: XWA 0x4EA320
 int TRANSFM2_CamMatDotRow1(int x, int y, int z) {
-	return Xwa_Q15Mul(x, g_camMatR1_X) + Xwa_Q15Mul(y, g_camMatR1_Y) + Xwa_Q15Mul(z, g_camMatR1_Z);
+	return Math_Dot3Q15(g_camMatR1_X, g_camMatR1_Y, g_camMatR1_Z, x, y, z);
 }
 
 // FUNCTION: XWA 0x4EA360
 int TRANSFM2_CamMatDotRow2(int x, int y, int z) {
-	return Xwa_Q15Mul(x, g_camMatR2_X) + Xwa_Q15Mul(y, g_camMatR2_Y) + Xwa_Q15Mul(z, g_camMatR2_Z);
+	return Math_Dot3Q15(g_camMatR2_X, g_camMatR2_Y, g_camMatR2_Z, x, y, z);
 }
 
 // FUNCTION: XWA 0x4EA3A0

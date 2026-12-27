@@ -2,6 +2,7 @@
 #define XWA_APP_HOST_CONFIG_H
 
 #include "aeron/aeron.h"
+#include "aeron/compat/dplay_directory.h"
 #include "aeron/vfs.h"
 #include "install_paths.h"
 #include "setup.h"
@@ -41,6 +42,8 @@ typedef struct XwaHostConfig {
 	float captured_lighting_specular_strength;
 	int captured_lighting_has_ambient_fill;
 	float captured_lighting_ambient_fill[3];
+	/* network.lobby_url */
+	char lobby_url[AERON_DPLAY_DIRECTORY_URL_CAPACITY];
 	XwaModernVideoOptions video_options;
 	unsigned int video_options_override_mask;
 	XwaModernInputOptions input_defaults;

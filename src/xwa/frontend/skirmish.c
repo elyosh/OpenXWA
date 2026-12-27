@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/skirmish.h"
 
 #include "xwa/assets/ship_list.h"
@@ -6,12 +8,14 @@
 #include "xwa/frontend/briefing_script.h"
 #include "xwa/frontend/frontend_mission.h"
 #include "xwa/frontend/frontend_mission_session.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/math/scalar.h"
+#include "xwa/net/frontend_net.h"
 #include "xwa/util/memory.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/compat/crt_random.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/tech_ratings.h"
 #endif
@@ -59,14 +63,13 @@ int g_skirmishTeamHasReconRole[10];
 // GLOBAL: XWA 0x784AA0
 int g_skirmishTeamHasEscortRole[10];
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x57E370
 int Skirmish_SetupProvingGroundsSession(void) {
 	int slotIndex;
 
 	strcpy(g_mpRoster[0].name, g_pilotData.name);
 	g_mpRoster[0].playerId = 1;
-	g_mpRoster[0].rating = g_pilotData.pilotRating;
+	g_mpRoster[0].pilotRating = g_pilotData.pilotRating;
 	g_frontendMissionSessionMode = FRONTEND_MISSION_SESSION_SINGLEPLAYER;
 
 	g_pilotData.missionDirectoryId = MISSION_DIRECTORY_MELEE;

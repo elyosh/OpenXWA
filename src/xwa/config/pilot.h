@@ -1,11 +1,11 @@
 #ifndef XWA_CONFIG_PILOT_H
 #define XWA_CONFIG_PILOT_H
 
-#include <stdint.h>
-
 #ifdef XWA_MODERN
 #include "xwa_runtime/config/pilot_folder.h"
 #endif
+
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {

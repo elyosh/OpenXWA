@@ -9,9 +9,6 @@ extern char cmdLine[256];
 extern char g_filmFilePath[256];
 
 int FrontendFlight_LaunchSession(int frameCounter);
-int FrontendFlight_HasPendingLaunch(void);
-int FrontendFlight_BeginPendingLaunch(void);
-void FrontendFlight_CompleteLaunchSession(int flightResult);
 
 #ifdef __cplusplus
 }

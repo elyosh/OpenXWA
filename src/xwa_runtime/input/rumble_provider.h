@@ -9,6 +9,9 @@ extern "C" {
  * shim (AeronCompat_SetRumbleProvider), routing to XwaControllerMapping. Call
  * once at port startup. */
 void XwaRumble_RegisterProvider(void);
+/* Restarts the force feedback device after a settings or controller change. Does nothing when force
+ * feedback was never started. */
+void XwaRumble_ReconfigureForceFeedback(void);
 
 #ifdef __cplusplus
 }

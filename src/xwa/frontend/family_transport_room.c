@@ -1,5 +1,8 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/family_transport_room.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/compat/crt_random.h"
 #include "xwa_runtime/frontend/awards.h"
 #include "xwa_runtime/frontend/concourse_layout.h"
 #include "xwa_runtime/frontend/family_missions.h"
@@ -8,11 +11,9 @@
 #include "xwa/assets/file_io.h"
 #include "xwa/assets/linez.h"
 #include "xwa/assets/ship_list.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/assets/ui_string.h"
 #include "xwa/audio/music.h"
 #include "xwa/config/game_config.h"
-#include "xwa/flight/net_session.h"
 #include "xwa/frontend/briefing_room.h"
 #include "xwa/frontend/combat_sim_menu.h"
 #include "xwa/frontend/concourse.h"
@@ -27,15 +28,17 @@
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_medals.h"
 #include "xwa/frontend/frontend_mission_session.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_scratch.h"
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_scrollbar.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/frontend_wave_stream.h"
 #include "xwa/frontend/mission_setup.h"
+#include "xwa/net/frontend_net.h"
+#include "xwa/net/net_session.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/string.h"
 #include "xwa/xwa_options.h"
@@ -247,147 +250,11 @@ const char* g_familyMedalDetailImagePathByMission[FRONTEND_FAMILY_MEDAL_MISSION_
 	0
 };
 
-static __inline void FamilyTransportRoom_DrawHoverLabel(FrontendRect* rect, UIString stringId) {
-	unsigned int width;
-
-	width = FrontendText_MeasureWidth(FrontendString_Get(stringId), 15);
-	rect->left = 300 - (width >> 1);
-	rect->top = 400;
-	rect->right = width + rect->left + 40;
-	rect->bottom = 440;
-	FrontendDraw_FillRectTranslucent(rect, 0, 0, (unsigned int)g_familyTransportRoomLabelColor);
-	FrontendText_PushGlyphGradientBg(g_familyTransportRoomLabelColor);
-	FrontendText_DrawCentered(15, FrontendString_Get(stringId), rect, 0xffff);
-	FrontendText_PopGlyphGradientBg();
-}
-
-static void FamilyTransportRoom_DrawNormalBackgroundLayer(void) {
-	FrontendRect rect;
-	char buffer[20];
-	unsigned int i;
-
-	FrontImage_DrawSpriteOpaque("background", 0, 0);
-#ifdef XWA_MODERN
-	/* frontend/awards.yaml can change the missions that unlock the cologne
-	   and the Lady Blue. The detail view of each item shows the award text of
-	   its mission. */
-	if (XwaAwards_Unlocked(XWA_AWARDS_COLOGNE, 9)) {
-#else
-	if (g_pilotData.tourOfDutyMissions[8].completedCount) {
-#endif
-		FrontImage_GetResourceRect("cologne", &rect);
-		FrontendButton_DrawSpriteAtOriginWithTooltip(&rect, "cologne", FrontendString_Get(STR_FAMILY_COLOGNE),
-													 12, g_colorLightBlue);
-	}
-
-#ifdef XWA_MODERN
-	if (!XwaFamilyMissions_MissionLoaded() || (unsigned int)g_currentMissionId >= 7u) {
-#else
-	if (!g_frontendMissionLoaded || (unsigned int)g_currentMissionId >= 7u) {
-#endif
-		FrontImage_DrawSprite("helmet", 0, 0);
-		FrontImage_DrawSprite("jacket", 0, 0);
-	}
-
-	for (i = 0; i < (unsigned int)g_missionCount; ++i) {
-		int missionIdx;
-
-		missionIdx = g_missionList[i].missionIdx;
-		if (g_pilotData.tourOfDutyMissions[missionIdx].completedCount == 1) {
-			sprintf(buffer, "medal%d", missionIdx);
-			FrontImage_DrawSprite(buffer, 0, 0);
-		}
-	}
-
-	FrontImage_DrawSprite("medalcase", 0, 0);
-	for (i = 0; i < (unsigned int)g_medalCount; ++i) {
-		if (g_pilotData.tourOfDutyMissions[g_medalValues[i]].completedCount == 1) {
-			sprintf(buffer, "battle%d", i);
-			FrontImage_DrawSprite(buffer, 0, 0);
-		}
-	}
-
-#ifdef XWA_MODERN
-	if (!XwaFamilyMissions_MissionLoaded() || (unsigned int)g_currentMissionId >= 7u) {
-#else
-	if (!g_frontendMissionLoaded || (unsigned int)g_currentMissionId >= 7u) {
-#endif
-		sprintf(buffer, "rating%d", (unsigned int)g_pilotData.pilotRating >> 2);
-		FrontImage_GetResourceRect(buffer, &rect);
-		FrontImage_SetSpriteFrame(buffer, g_pilotData.pilotRating & 3);
-		FrontendButton_DrawSpriteAtOriginWithTooltip(
-			&rect, buffer, FrontendString_Get((UIString)(g_pilotData.pilotRating + STR_TARGET_DRONE)), 12,
-			g_colorLightBlue);
-	}
-
-#ifdef XWA_MODERN
-	/* Frontend/awards.yaml can add Kalidor Crescent levels. */
-	for (i = 0; i < (unsigned int)XwaAwards_KalidorSprites(); ++i) {
-#else
-	for (i = 0; i < 6; ++i) {
-#endif
-		if (g_pilotData.kalidorCresent > (int)i) {
-			sprintf(buffer, "kalidor%d", i);
-			FrontImage_DrawSprite(buffer, 0, 0);
-		}
-	}
-
-#ifdef XWA_MODERN
-	if (XwaAwards_Unlocked(XWA_AWARDS_LADY_BLUE, 23)) {
-#else
-	if (g_pilotData.tourOfDutyMissions[22].completedCount) {
-#endif
-		FrontImage_GetResourceRect("ladyblue", &rect);
-		FrontendButton_DrawSpriteAtOriginWithTooltip(
-			&rect, "ladyblue", FrontendString_Get(STR_FAMILY_LADY_BLUE), 12, g_colorLightBlue);
-	}
-}
-
-static void FamilyTransportRoom_DrawMedalCaseZoomLayer(void) {
-	char buffer[20];
-	unsigned int i;
-
-	FrontImage_DrawSpriteOpaque("background", 0, 0);
-	for (i = 0; i < (unsigned int)g_medalCount; ++i) {
-		if (g_pilotData.tourOfDutyMissions[g_medalValues[i]].completedCount == 1) {
-			sprintf(buffer, "battlezoom%d", i);
-#ifdef XWA_MODERN
-			{
-				/* Frontend/concourse/layout.yaml can move the medals and the
-				   Kalidor crescent in the medal case. */
-				int x = g_familyMedalZoomOffsetX[i];
-				int y = g_familyMedalZoomOffsetY[i];
-
-				XwaConcourseLayout_MedalPosition(i, &x, &y);
-				FrontImage_DrawSprite(buffer, x, y);
-			}
-#else
-			FrontImage_DrawSprite(buffer, g_familyMedalZoomOffsetX[i], g_familyMedalZoomOffsetY[i]);
-#endif
-		}
-	}
-
-#ifdef XWA_MODERN
-	/* Frontend/awards.yaml can add Kalidor Crescent levels. */
-	for (i = 0; i < (unsigned int)XwaAwards_KalidorSprites(); ++i) {
-#else
-	for (i = 0; i < 6; ++i) {
-#endif
-		if (g_pilotData.kalidorCresent > (int)i) {
-			sprintf(buffer, "kalidorzoom%d", i);
-#ifdef XWA_MODERN
-			XwaConcourseLayout_DrawSprite(buffer, "medals.kalidor", 224, 168);
-#else
-			FrontImage_DrawSprite(buffer, 224, 168);
-#endif
-		}
-	}
-}
-
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x564670
 int FrontendFamily_DrawRoomBackground(void) {
 	FrontendRect rect;
+	char buffer[20];
+	unsigned int layer;
 	unsigned int i;
 
 	FrontImage_FreeResourceByName("background");
@@ -395,12 +262,89 @@ int FrontendFamily_DrawRoomBackground(void) {
 		case 0:
 			FrontendText_SetGlyphGradientBg(g_colorNearBlack);
 			FrontImage_RegisterResourceDefault("frontres\\family\\familyroom.bmp", "background");
-			for (i = 0; i < 2; ++i) {
-				if (i == 1) {
+			for (layer = 0; layer < 2; ++layer) {
+				if (layer == 1) {
 					FrontendDisplay_LockOffscreenSurface();
 				}
-				FamilyTransportRoom_DrawNormalBackgroundLayer();
-				if (i == 1) {
+
+				FrontImage_DrawSpriteOpaque("background", 0, 0);
+#ifdef XWA_MODERN
+				/* frontend/awards.yaml can change the missions that unlock the cologne
+				   and the Lady Blue. The detail view of each item shows the award text of
+				   its mission. */
+				if (XwaAwards_Unlocked(XWA_AWARDS_COLOGNE, 9)) {
+#else
+				if (g_pilotData.tourOfDutyMissions[8].completedCount) {
+#endif
+					FrontImage_GetResourceRect("cologne", &rect);
+					FrontendButton_DrawSpriteAtOriginWithTooltip(
+						&rect, "cologne", FrontendString_Get(STR_FAMILY_COLOGNE), 12, g_colorLightBlue);
+				}
+
+#ifdef XWA_MODERN
+				if (!XwaFamilyMissions_MissionLoaded() || (unsigned int)g_currentMissionId >= 7u) {
+#else
+				if (!g_frontendMissionLoaded || (unsigned int)g_currentMissionId >= 7u) {
+#endif
+					FrontImage_DrawSprite("helmet", 0, 0);
+					FrontImage_DrawSprite("jacket", 0, 0);
+				}
+
+				for (i = 0; i < (unsigned int)g_missionCount; ++i) {
+					int missionIdx;
+
+					missionIdx = g_missionList[i].missionIdx;
+					if (g_pilotData.tourOfDutyMissions[missionIdx].completedCount == 1) {
+						sprintf(buffer, "medal%d", missionIdx);
+						FrontImage_DrawSprite(buffer, 0, 0);
+					}
+				}
+
+				FrontImage_DrawSprite("medalcase", 0, 0);
+				for (i = 0; i < (unsigned int)g_medalCount; ++i) {
+					if (g_pilotData.tourOfDutyMissions[g_medalValues[i]].completedCount == 1) {
+						sprintf(buffer, "battle%d", i);
+						FrontImage_DrawSprite(buffer, 0, 0);
+					}
+				}
+
+#ifdef XWA_MODERN
+				if (!XwaFamilyMissions_MissionLoaded() || (unsigned int)g_currentMissionId >= 7u) {
+#else
+				if (!g_frontendMissionLoaded || (unsigned int)g_currentMissionId >= 7u) {
+#endif
+					sprintf(buffer, "rating%d", (unsigned int)g_pilotData.pilotRating >> 2);
+					FrontImage_GetResourceRect(buffer, &rect);
+					FrontImage_SetSpriteFrame(buffer, g_pilotData.pilotRating & 3);
+					FrontendButton_DrawSpriteAtOriginWithTooltip(
+						&rect, buffer,
+						FrontendString_Get((UIString)(g_pilotData.pilotRating + STR_TARGET_DRONE)), 12,
+						g_colorLightBlue);
+				}
+
+#ifdef XWA_MODERN
+				/* Frontend/awards.yaml can add Kalidor Crescent levels. */
+				for (i = 0; i < (unsigned int)XwaAwards_KalidorSprites(); ++i) {
+#else
+				for (i = 0; i < 6; ++i) {
+#endif
+					if ((unsigned int)g_pilotData.kalidorCresent > i) {
+						sprintf(buffer, "kalidor%d", i);
+						FrontImage_DrawSprite(buffer, 0, 0);
+					}
+				}
+
+#ifdef XWA_MODERN
+				if (XwaAwards_Unlocked(XWA_AWARDS_LADY_BLUE, 23)) {
+#else
+				if (g_pilotData.tourOfDutyMissions[22].completedCount) {
+#endif
+					FrontImage_GetResourceRect("ladyblue", &rect);
+					FrontendButton_DrawSpriteAtOriginWithTooltip(
+						&rect, "ladyblue", FrontendString_Get(STR_FAMILY_LADY_BLUE), 12, g_colorLightBlue);
+				}
+
+				if (layer == 1) {
 					FrontendDisplay_UnlockOffscreenSurface(1);
 				}
 			}
@@ -432,12 +376,49 @@ int FrontendFamily_DrawRoomBackground(void) {
 			FrontImage_RegisterResourceDefault("frontres\\medals\\medback.bmp", "background");
 			FrontendDisplay_ClearBackBuffer();
 			FrontendDisplay_ClearOffscreenSurface();
-			for (i = 0; i < 2; ++i) {
-				if (i == 1) {
+			for (layer = 0; layer < 2; ++layer) {
+				if (layer == 1) {
 					FrontendDisplay_LockOffscreenSurface();
 				}
-				FamilyTransportRoom_DrawMedalCaseZoomLayer();
-				if (i == 1) {
+
+				FrontImage_DrawSpriteOpaque("background", 0, 0);
+				for (i = 0; i < (unsigned int)g_medalCount; ++i) {
+					if (g_pilotData.tourOfDutyMissions[g_medalValues[i]].completedCount == 1) {
+						sprintf(buffer, "battlezoom%d", i);
+#ifdef XWA_MODERN
+						{
+							/* Frontend/concourse/layout.yaml can move the medals and the
+							   Kalidor crescent in the medal case. */
+							int x = g_familyMedalZoomOffsetX[i];
+							int y = g_familyMedalZoomOffsetY[i];
+
+							XwaConcourseLayout_MedalPosition(i, &x, &y);
+							FrontImage_DrawSprite(buffer, x, y);
+						}
+#else
+						FrontImage_DrawSprite(buffer, g_familyMedalZoomOffsetX[i],
+											  g_familyMedalZoomOffsetY[i]);
+#endif
+					}
+				}
+
+#ifdef XWA_MODERN
+				/* Frontend/awards.yaml can add Kalidor Crescent levels. */
+				for (i = 0; i < (unsigned int)XwaAwards_KalidorSprites(); ++i) {
+#else
+				for (i = 0; i < 6; ++i) {
+#endif
+					if ((unsigned int)g_pilotData.kalidorCresent > i) {
+						sprintf(buffer, "kalidorzoom%d", i);
+#ifdef XWA_MODERN
+						XwaConcourseLayout_DrawSprite(buffer, "medals.kalidor", 224, 168);
+#else
+						FrontImage_DrawSprite(buffer, 224, 168);
+#endif
+					}
+				}
+
+				if (layer == 1) {
 					FrontendDisplay_UnlockOffscreenSurface(1);
 				}
 			}
@@ -492,11 +473,7 @@ int FrontendFamily_LoadAwardTextList(void) {
 				   sizeof(FrontendFamilyAwardTextEntry) * g_frontendFamilyAwardTextCount);
 			index = 0;
 			while (1) {
-#ifdef XWA_MODERN
-				line = File_ReadLine(stream, buffer, sizeof(buffer)) ? buffer : NULL;
-#else
-				line = fgets(buffer, sizeof(buffer), (FILE*)stream);
-#endif
+				line = File_ReadLine(stream, buffer, sizeof(buffer));
 				if (line != NULL) {
 					if (line[0] == '/' && line[1] == '/') {
 						continue;
@@ -508,11 +485,7 @@ int FrontendFamily_LoadAwardTextList(void) {
 					g_frontendFamilyAwardTexts[index].awardId = awardId;
 					g_frontendFamilyAwardTexts[index].text[0] = '\0';
 					while (1) {
-#ifdef XWA_MODERN
-						nextLine = File_ReadLine(stream, buffer, sizeof(buffer)) ? buffer : NULL;
-#else
-						nextLine = fgets(buffer, sizeof(buffer), (FILE*)stream);
-#endif
+						nextLine = File_ReadLine(stream, buffer, sizeof(buffer));
 						if (nextLine == NULL || nextLine[0] == '*') {
 							break;
 						}
@@ -520,13 +493,11 @@ int FrontendFamily_LoadAwardTextList(void) {
 							continue;
 						}
 
+						nextLine = File_ReadLine(stream, buffer, sizeof(buffer));
 #ifdef XWA_MODERN
-						nextLine = File_ReadLine(stream, buffer, sizeof(buffer)) ? buffer : NULL;
 						if (nextLine == NULL) {
 							break;
 						}
-#else
-						nextLine = fgets(buffer, sizeof(buffer), (FILE*)stream);
 #endif
 						if (nextLine[strlen(nextLine) - 1] == '\n') {
 							nextLine[strlen(nextLine) - 1] = '\0';
@@ -2062,6 +2033,7 @@ int FamilyTransportRoom_Update(int frameCounter) {
 	int trophyHotspotActive;
 	int outX;
 	FrontendRect rect;
+	unsigned int labelWidth;
 	unsigned int screenTick;
 
 	if (frameCounter) {
@@ -2210,7 +2182,18 @@ int FamilyTransportRoom_Update(int frameCounter) {
 				FrontendDraw_RectAssign(&rect, 0, 150, 120, 287);
 #endif
 				if (FrontendDraw_PointInRect(&rect, outX, frameCounter)) {
-					FamilyTransportRoom_DrawHoverLabel(&rect, STR_CONCOURSE_COMBAT_SIMULATOR);
+					labelWidth =
+						FrontendText_MeasureWidth(FrontendString_Get(STR_CONCOURSE_COMBAT_SIMULATOR), 15);
+					rect.left = 300 - (labelWidth >> 1);
+					rect.top = 400;
+					rect.right = labelWidth + rect.left + 40;
+					rect.bottom = 440;
+					FrontendDraw_FillRectTranslucent(&rect, 0, 0,
+													 (unsigned int)g_familyTransportRoomLabelColor);
+					FrontendText_PushGlyphGradientBg(g_familyTransportRoomLabelColor);
+					FrontendText_DrawCentered(15, FrontendString_Get(STR_CONCOURSE_COMBAT_SIMULATOR), &rect,
+											  0xffff);
+					FrontendText_PopGlyphGradientBg();
 					if (FrontendMouse_GetLeftClick() || FrontendMouse_GetRightClick()) {
 						g_familyTransportRoomPendingTransition =
 							FAMILY_TRANSPORT_ROOM_TRANSITION_COMBAT_SIM_MENU;
@@ -2223,7 +2206,18 @@ int FamilyTransportRoom_Update(int frameCounter) {
 				FrontendDraw_RectAssign(&rect, 0, 150, 120, 287);
 #endif
 				if (FrontendDraw_PointInRect(&rect, outX, frameCounter)) {
-					FamilyTransportRoom_DrawHoverLabel(&rect, STR_FAMILY_BACK_TO_CALAMARI);
+					labelWidth =
+						FrontendText_MeasureWidth(FrontendString_Get(STR_FAMILY_BACK_TO_CALAMARI), 15);
+					rect.left = 300 - (labelWidth >> 1);
+					rect.top = 400;
+					rect.right = labelWidth + rect.left + 40;
+					rect.bottom = 440;
+					FrontendDraw_FillRectTranslucent(&rect, 0, 0,
+													 (unsigned int)g_familyTransportRoomLabelColor);
+					FrontendText_PushGlyphGradientBg(g_familyTransportRoomLabelColor);
+					FrontendText_DrawCentered(15, FrontendString_Get(STR_FAMILY_BACK_TO_CALAMARI), &rect,
+											  0xffff);
+					FrontendText_PopGlyphGradientBg();
 					if (FrontendMouse_GetLeftClick() || FrontendMouse_GetRightClick()) {
 						g_familyTransportRoomPendingTransition = FAMILY_TRANSPORT_ROOM_TRANSITION_CONCOURSE;
 					}
@@ -2237,7 +2231,15 @@ int FamilyTransportRoom_Update(int frameCounter) {
 #endif
 			if (FrontendDraw_PointInRect(&rect, outX, frameCounter)) {
 				FrontendCursor_SetImageResourceForCurrentTheme("cursor3", g_cursorBitmap);
-				FamilyTransportRoom_DrawHoverLabel(&rect, STR_STATISTICS);
+				labelWidth = FrontendText_MeasureWidth(FrontendString_Get(STR_STATISTICS), 15);
+				rect.left = 300 - (labelWidth >> 1);
+				rect.top = 400;
+				rect.right = labelWidth + rect.left + 40;
+				rect.bottom = 440;
+				FrontendDraw_FillRectTranslucent(&rect, 0, 0, (unsigned int)g_familyTransportRoomLabelColor);
+				FrontendText_PushGlyphGradientBg(g_familyTransportRoomLabelColor);
+				FrontendText_DrawCentered(15, FrontendString_Get(STR_STATISTICS), &rect, 0xffff);
+				FrontendText_PopGlyphGradientBg();
 				if (FrontendMouse_GetLeftClick() || FrontendMouse_GetRightClick()) {
 					FrontendSound_PlayUISound("panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
 					g_frontendLeftBarAnimState = 0;
@@ -2259,7 +2261,16 @@ int FamilyTransportRoom_Update(int frameCounter) {
 				FrontendDraw_RectAssign(&rect, 103, 288, 234, 416);
 #endif
 				if (FrontendDraw_PointInRect(&rect, outX, frameCounter)) {
-					FamilyTransportRoom_DrawHoverLabel(&rect, STR_FAMILY_PLAY_MISSION);
+					labelWidth = FrontendText_MeasureWidth(FrontendString_Get(STR_FAMILY_PLAY_MISSION), 15);
+					rect.left = 300 - (labelWidth >> 1);
+					rect.top = 400;
+					rect.right = labelWidth + rect.left + 40;
+					rect.bottom = 440;
+					FrontendDraw_FillRectTranslucent(&rect, 0, 0,
+													 (unsigned int)g_familyTransportRoomLabelColor);
+					FrontendText_PushGlyphGradientBg(g_familyTransportRoomLabelColor);
+					FrontendText_DrawCentered(15, FrontendString_Get(STR_FAMILY_PLAY_MISSION), &rect, 0xffff);
+					FrontendText_PopGlyphGradientBg();
 					if (FrontendMouse_GetLeftClick() || FrontendMouse_GetRightClick()) {
 						g_familyTransportRoomPendingTransition =
 							FAMILY_TRANSPORT_ROOM_TRANSITION_BRIEFING_ROOM;

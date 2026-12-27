@@ -14,8 +14,6 @@ extern int g_optIsClient;
 extern int g_optSkipIntro;
 extern int g_noPageFlip;
 
-void XwaOptions_ParseCommandLine(const char* commandLine);
-
 #ifdef __cplusplus
 }
 #endif

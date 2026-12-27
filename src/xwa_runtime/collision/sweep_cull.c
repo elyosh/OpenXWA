@@ -2,7 +2,7 @@
 
 #include "xwa/assets/object_type_info.h"
 #include "xwa/flight/flight.h"
-#include "xwa/flight/object/collision.h"
+#include "xwa/flight/object/collision_opt.h"
 #include "xwa_runtime/models/opt_synth.h"
 
 #include <math.h>
@@ -34,7 +34,7 @@ XwaSweepCullRotScale* XwaSweepCull_RotScaleEntry(int objectType, int meshIndex) 
 	if (!(g_objectTypes[objectType].assetFlags & 1)) {
 		return NULL;
 	}
-	modelHandle = g_loadedModels.byObjectType[objectType];
+	modelHandle = g_loadedModels[objectType];
 	entry = &s_rotScaleCache[((unsigned int)objectType * 61u + (unsigned int)meshIndex) &
 							 (SWEEP_CULL_ROT_SCALE_CACHE_SIZE - 1u)];
 	if (entry->generation != g_handleGeneration + 1u || entry->objectType != (uint16_t)objectType ||
@@ -213,7 +213,7 @@ static int SweepCull_AddPivot(XwaSweepCullEntry* entry, const MeshDescriptor* de
    ModelMesh_GetObjectTypeMeshDescriptor gives the type's own descriptors. */
 const XwaSweepCullEntry* XwaSweepCull_Entry(unsigned int objectType, const OptimizedPolyObject* model) {
 	XwaSweepCullEntry* entry;
-	const MemoryHandle modelHandle = g_loadedModels.byObjectType[objectType];
+	const MemoryHandle modelHandle = g_loadedModels[objectType];
 	const uint8_t modelLoaded = (uint8_t)(g_objectTypes[objectType].assetFlags & 1);
 	int i;
 

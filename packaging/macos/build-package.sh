@@ -437,6 +437,7 @@ stage_licenses() {
     cp "${repo_root}/aeron/third_party/fidelityfx-fsr3/LICENSE.txt" \
         "${license_dir}/FidelityFX-FSR3.txt"
     cp "${repo_root}/aeron/third_party/libyaml/License" "${license_dir}/libyaml.txt"
+    cp "${repo_root}/aeron/third_party/libjuice/LICENSE" "${license_dir}/libjuice.txt"
     cp "${repo_root}/aeron/third_party/imgui/LICENSE.txt" "${license_dir}/Dear-ImGui.txt"
     cp "${repo_root}/aeron/third_party/slhdsa-c/LICENSE" "${license_dir}/slhdsa-c.txt"
     # Code that the mod importer uses.

@@ -32,7 +32,7 @@
 int Craft_FindCraftTypeForObjectType(unsigned short objectType) {
 	int i;
 
-	for (i = 0; i < XWA_CRAFT_TYPE_TO_OBJECT_TYPE_COUNT; ++i) {
+	for (i = 0; i < XWA_CRAFT_TYPE_REVERSE_SEARCH_COUNT; ++i) {
 		if (g_objectTypeTables.craftTypeToObjectType[i] == objectType) {
 			return i;
 		}
@@ -270,7 +270,7 @@ int16_t Hangar_LoadCraftModelByType(uint16_t objectType) {
 		g_loadingModel = 0;
 		return 0;
 	}
-	g_loadedModels.byObjectType[objectType] = modelHandle;
+	g_loadedModels[objectType] = modelHandle;
 #ifdef XWA_MODERN
 	XwaHangars_ModelLoaded(objectType, modelHandle);
 #endif
@@ -283,7 +283,7 @@ int16_t Hangar_LoadCraftModelByType(uint16_t objectType) {
 		g_objectTypeMeshCache[objectType].meshTypes[meshIndex] = ModelMesh_GetType(objectType, meshIndex);
 		g_objectTypeMeshCache[objectType].meshDescriptors[meshIndex] =
 			ModelMesh_GetDescriptor(objectType, meshIndex);
-		DebugPrintf((const char*)(uintptr_t)objectType, meshIndex);
+		ModelMesh_ReleaseObjectTypeMeshDescriptor(objectType, meshIndex);
 	}
 
 	g_loadingModel = 0;

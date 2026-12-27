@@ -7,6 +7,8 @@
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
+#include "xwa/frontend/frontend_state.h"
+#include "xwa/input/dinput.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/debug.h"
 #ifdef XWA_MODERN
@@ -16,22 +18,11 @@
 #include <stddef.h>
 #include <string.h>
 
-/* Main window handle used for SetCooperativeLevel; owned by the display layer. The
- * DirectInput shim ignores it, but the recovered init passes it as the original did. */
-extern void* g_hWnd;
-#ifndef XWA_MODERN
-extern void* g_hInstance;
-#endif
-
-/* Original debugFuncPtr @ 0x8D5758 (channel-tagged logger); channel 2 is the FF channel. */
-#define debugFuncPtr DebugPrintfChannel
-
 /* Runtime record for one preallocated DirectInput force-feedback effect. In the 32-bit
  * original this is a 14-byte packed struct walked by pointer; the port uses named fields
  * over a fixed [10] array (runtime state only, so layout is free). field_0D == 1 marks an
  * effect that is not auto-timed (played until explicitly stopped); when 0 the effect
  * expires after remainingTicks reaches zero. */
-#pragma pack(push, 1)
 typedef struct ForceFeedbackEffectSlot {
 	uint8_t isPlaying;
 	IDirectInputEffect* effect;
@@ -39,7 +30,6 @@ typedef struct ForceFeedbackEffectSlot {
 	int32_t remainingTicks;
 	uint8_t field_0D;
 } ForceFeedbackEffectSlot;
-#pragma pack(pop)
 
 // GLOBAL: XWA 0x63CF78
 IDirectInputA* g_directInputInterface;
@@ -58,11 +48,32 @@ int g_forceFeedbackEffectGainSupported;
 // GLOBAL: XWA 0x63CF80
 uint8_t g_forceFeedbackSuppressEffect7RestartOnce;
 
-static void ForceFeedback_StartEffect(int effectNum);
 int ForceFeedback_ReportError(int hresult);
 int ForceFeedback_InitEffect(void);
 int AERON_DXAPI ForceFeedback_EnumDeviceCallback(const DIDEVICEINSTANCEA* deviceInstance, void* context);
 int AERON_DXAPI ForceFeedback_EnumEffectsNoopCallback(const DIEFFECTINFOA* effectInfo, void* context);
+
+extern __inline void ForceFeedback_StartEffect(int effectNum);
+
+/* The exe has this code 13 times, but not as a function of its own. */
+static __inline void ForceFeedback_StopEffect(int effectNum) {
+	HRESULT hr;
+
+	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled) {
+		if (effectNum >= 10 || effectNum < 0) {
+			DebugPrintfChannel(2, "EffectNum out of range in StopEffect");
+		} else if (g_forceFeedbackEffects[effectNum].effect) {
+			hr = g_forceFeedbackEffects[effectNum].effect->lpVtbl->Stop(
+				g_forceFeedbackEffects[effectNum].effect);
+			if (hr < 0) {
+				DebugPrintfChannel(2, "StopEffect on effect %d failed ", effectNum);
+				ForceFeedback_ReportError(hr);
+			}
+			g_forceFeedbackEffects[effectNum].isPlaying = 0;
+			g_forceFeedbackEffects[effectNum].remainingTicks = 0;
+		}
+	}
+}
 
 // FUNCTION: XWA 0x435490
 uint8_t ForceFeedback_CheckDevice(void) {
@@ -71,17 +82,13 @@ uint8_t ForceFeedback_CheckDevice(void) {
 
 	createdInterface = 0;
 	if (g_forceFeedbackDevice) {
-		debugFuncPtr(2, "FF presence check TRUE when we already have a device acquired.\n");
+		DebugPrintfChannel(2, "FF presence check TRUE when we already have a device acquired.\n");
 		return 1;
 	}
 	if (!g_directInputInterface) {
-#ifdef XWA_MODERN
-		hr = DirectInputCreateA(NULL, 0x0500u, &g_directInputInterface, NULL);
-#else
 		hr = DirectInputCreateA(g_hInstance, 0x0500u, &g_directInputInterface, NULL);
-#endif
 		if (hr || g_directInputInterface == NULL) {
-			debugFuncPtr(2, "Unable to create DI for FF check ");
+			DebugPrintfChannel(2, "Unable to create DI for FF check ");
 			ForceFeedback_ReportError(hr);
 			return 0;
 		}
@@ -91,7 +98,7 @@ uint8_t ForceFeedback_CheckDevice(void) {
 													ForceFeedback_EnumDeviceCallback, NULL,
 													DIEDFL_ATTACHEDONLY | DIEDFL_FORCEFEEDBACK) >= 0) {
 		if (!g_forceFeedbackDevice) {
-			debugFuncPtr(2, "FF check found no FF devices.\n");
+			DebugPrintfChannel(2, "FF check found no FF devices.\n");
 			if (createdInterface && g_directInputInterface) {
 				g_directInputInterface->lpVtbl->Release(g_directInputInterface);
 				g_directInputInterface = NULL;
@@ -104,10 +111,10 @@ uint8_t ForceFeedback_CheckDevice(void) {
 			g_directInputInterface->lpVtbl->Release(g_directInputInterface);
 			g_directInputInterface = NULL;
 		}
-		debugFuncPtr(2, "FF check found a FF device.\n");
+		DebugPrintfChannel(2, "FF check found a FF device.\n");
 		return 1;
 	}
-	debugFuncPtr(2, "FF device check failed.  EnumDevices failed.\n");
+	DebugPrintfChannel(2, "FF device check failed.  EnumDevices failed.\n");
 	if (createdInterface && g_directInputInterface) {
 		g_directInputInterface->lpVtbl->Release(g_directInputInterface);
 		g_directInputInterface = NULL;
@@ -148,38 +155,38 @@ int ForceFeedback_Init(void) {
 	int i;
 	HRESULT hr;
 
-	debugFuncPtr(2, "Initializing Force Feedback...\n");
+	DebugPrintfChannel(2, "Initializing Force Feedback...\n");
 	if (!g_directInputInterface) {
 		if (DirectInputCreateA(NULL, 0x0500u, &g_directInputInterface, NULL)) {
-			debugFuncPtr(2, "Unable to create DI object.\n");
+			DebugPrintfChannel(2, "Unable to create DI object.\n");
 			return 0;
 		}
 	}
 	if (g_forceFeedbackDevice) {
-		debugFuncPtr(2, "FF already initialized.\n");
+		DebugPrintfChannel(2, "FF already initialized.\n");
 		return 1;
 	}
 	if (!g_gameConfig.ffEnabled) {
-		debugFuncPtr(2, "FF Marked as Disabled.  Aborting initialization.\n");
+		DebugPrintfChannel(2, "FF Marked as Disabled.  Aborting initialization.\n");
 		return 0;
 	}
 	if (g_directInputInterface->lpVtbl->EnumDevices(g_directInputInterface, DIDEVTYPE_JOYSTICK,
 													ForceFeedback_EnumDeviceCallback, NULL,
 													DIEDFL_ATTACHEDONLY | DIEDFL_FORCEFEEDBACK) < 0) {
-		debugFuncPtr(2, "Enum on FF devices failed.\n");
+		DebugPrintfChannel(2, "Enum on FF devices failed.\n");
 		return 0;
 	}
 	if (!g_forceFeedbackDevice) {
-		debugFuncPtr(2, "No FF devices available.\n");
+		DebugPrintfChannel(2, "No FF devices available.\n");
 		return 0;
 	}
-	if (g_forceFeedbackDevice->lpVtbl->SetCooperativeLevel(g_forceFeedbackDevice, g_hWnd,
+	if (g_forceFeedbackDevice->lpVtbl->SetCooperativeLevel(g_forceFeedbackDevice, g_frontState.hWnd,
 														   DISCL_EXCLUSIVE | DISCL_FOREGROUND) < 0) {
 		g_forceFeedbackDevice->lpVtbl->Release(g_forceFeedbackDevice);
 		g_forceFeedbackDevice = NULL;
 		g_directInputInterface->lpVtbl->Release(g_directInputInterface);
 		g_directInputInterface = NULL;
-		debugFuncPtr(2, "FF init failed; couldn't set coop level.\n");
+		DebugPrintfChannel(2, "FF init failed; couldn't set coop level.\n");
 		return 0;
 	}
 	if (g_forceFeedbackDevice->lpVtbl->SetDataFormat(g_forceFeedbackDevice, &c_dfDIJoystick) < 0) {
@@ -187,7 +194,7 @@ int ForceFeedback_Init(void) {
 		g_forceFeedbackDevice = NULL;
 		g_directInputInterface->lpVtbl->Release(g_directInputInterface);
 		g_directInputInterface = NULL;
-		debugFuncPtr(2, "FF init failed; couldn't set data format.\n");
+		DebugPrintfChannel(2, "FF init failed; couldn't set data format.\n");
 		return 0;
 	}
 	/* Disable joystick autocentering so it does not fight commanded effects. */
@@ -203,7 +210,7 @@ int ForceFeedback_Init(void) {
 		g_forceFeedbackDevice = NULL;
 		g_directInputInterface->lpVtbl->Release(g_directInputInterface);
 		g_directInputInterface = NULL;
-		debugFuncPtr(2, "FF init failed; setting autocentering property.\n");
+		DebugPrintfChannel(2, "FF init failed; setting autocentering property.\n");
 		ForceFeedback_ReportError(hr);
 		return 0;
 	}
@@ -221,15 +228,8 @@ int ForceFeedback_Init(void) {
 	/* Stop any effects still marked playing before re-arming the amplification gain. */
 	if (g_forceFeedbackEffectsEnabled) {
 		for (i = 0; i < 10; ++i) {
-			if (g_forceFeedbackEffects[i].isPlaying && g_forceFeedbackDevice &&
-				g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[i].effect) {
-				hr = g_forceFeedbackEffects[i].effect->lpVtbl->Stop(g_forceFeedbackEffects[i].effect);
-				if (hr < 0) {
-					debugFuncPtr(2, "StopEffect on effect %d failed ", i);
-					ForceFeedback_ReportError(hr);
-				}
-				g_forceFeedbackEffects[i].isPlaying = 0;
-				g_forceFeedbackEffects[i].remainingTicks = 0;
+			if (g_forceFeedbackEffects[i].isPlaying) {
+				ForceFeedback_StopEffect(i);
 			}
 		}
 		g_forceFeedbackEffectsEnabled = 0;
@@ -242,13 +242,13 @@ int ForceFeedback_Init(void) {
 	gain.dwData = strength ? strength : 1;
 	hr = g_forceFeedbackDevice->lpVtbl->SetProperty(g_forceFeedbackDevice, DINPUT_DIPROP_FFGAIN, &gain.diph);
 	if (hr < 0) {
-		debugFuncPtr(2, "UpdateFFAmplification failed ");
+		DebugPrintfChannel(2, "UpdateFFAmplification failed ");
 		ForceFeedback_ReportError(hr);
 		g_forceFeedbackDevice->lpVtbl->Release(g_forceFeedbackDevice);
 		g_forceFeedbackDevice = NULL;
 		g_directInputInterface->lpVtbl->Release(g_directInputInterface);
 		g_directInputInterface = NULL;
-		debugFuncPtr(2, "FF init failed; setting amplification level.\n");
+		DebugPrintfChannel(2, "FF init failed; setting amplification level.\n");
 		return 0;
 	}
 	if (g_forceFeedbackDevice && g_forceFeedbackStrength) {
@@ -260,18 +260,18 @@ int ForceFeedback_Init(void) {
 		g_forceFeedbackDevice = NULL;
 		g_directInputInterface->lpVtbl->Release(g_directInputInterface);
 		g_directInputInterface = NULL;
-		debugFuncPtr(2, "FF init failed; acquiring device.\n");
+		DebugPrintfChannel(2, "FF init failed; acquiring device.\n");
 		return 0;
 	}
 	memset(g_forceFeedbackEffects, 0, sizeof(g_forceFeedbackEffects));
 	loaded = ForceFeedback_InitEffect();
 	ForceFeedback_SetCenteringStrength(centerStrength);
 	if (loaded == 10) {
-		debugFuncPtr(2, "Force Feedback initialized completely, successfully\n");
+		DebugPrintfChannel(2, "Force Feedback initialized completely, successfully\n");
 		return 1;
 	}
 	if (loaded > 0) {
-		debugFuncPtr(2, "** Unable to load all FF effects (loaded %d of %d).\n", loaded, 10);
+		DebugPrintfChannel(2, "** Unable to load all FF effects (loaded %d of %d).\n", loaded, 10);
 		return 1;
 	}
 	g_forceFeedbackEffectsEnabled = 0;
@@ -279,7 +279,7 @@ int ForceFeedback_Init(void) {
 	g_forceFeedbackDevice = NULL;
 	g_directInputInterface->lpVtbl->Release(g_directInputInterface);
 	g_directInputInterface = NULL;
-	debugFuncPtr(2, "Unable to initialize Force Feedback.\n");
+	DebugPrintfChannel(2, "Unable to initialize Force Feedback.\n");
 	return 0;
 }
 
@@ -300,18 +300,6 @@ void ForceFeedback_ShutdownDevice(void) {
 	if (g_directInputInterface) {
 		g_directInputInterface->lpVtbl->Release(g_directInputInterface);
 		g_directInputInterface = NULL;
-	}
-}
-
-void ForceFeedback_Reconfigure(void) {
-	const int was_initialized = g_directInputInterface != NULL || g_forceFeedbackDevice != NULL;
-
-	if (!was_initialized) {
-		return;
-	}
-	ForceFeedback_ShutdownDevice();
-	if (g_gameConfig.ffEnabled) {
-		ForceFeedback_Init();
 	}
 }
 
@@ -366,13 +354,13 @@ int ForceFeedback_InitEffect(void) {
 				g_forceFeedbackEffects[5].field_0D = 1;
 				g_forceFeedbackEffects[5].effect = NULL;
 				if (!g_forceFeedbackDevice) {
-					debugFuncPtr(2, "FF Device Failure in InitializeEffect");
+					DebugPrintfChannel(2, "FF Device Failure in InitializeEffect");
 					return 5;
 				}
 				hr = g_forceFeedbackDevice->lpVtbl->CreateEffect(g_forceFeedbackDevice, &guid, &eff,
 																 &g_forceFeedbackEffects[5].effect, NULL);
 				if (hr < 0) {
-					debugFuncPtr(2, "Failed to create effect %d ", 5);
+					DebugPrintfChannel(2, "Failed to create effect %d ", 5);
 					ForceFeedback_ReportError(hr);
 					return 5;
 				}
@@ -408,13 +396,13 @@ int ForceFeedback_InitEffect(void) {
 				g_forceFeedbackEffects[1].field_0D = 1;
 				g_forceFeedbackEffects[1].effect = NULL;
 				if (!g_forceFeedbackDevice) {
-					debugFuncPtr(2, "FF Device Failure in InitializeEffect");
+					DebugPrintfChannel(2, "FF Device Failure in InitializeEffect");
 					return 1;
 				}
 				hr = g_forceFeedbackDevice->lpVtbl->CreateEffect(g_forceFeedbackDevice, &guid, &eff,
 																 &g_forceFeedbackEffects[1].effect, NULL);
 				if (hr < 0) {
-					debugFuncPtr(2, "Failed to create effect %d ", 1);
+					DebugPrintfChannel(2, "Failed to create effect %d ", 1);
 					ForceFeedback_ReportError(hr);
 					return 1;
 				}
@@ -427,10 +415,10 @@ int ForceFeedback_InitEffect(void) {
 				g_forceFeedbackDevice->lpVtbl->GetEffectInfo(g_forceFeedbackDevice, &info, &guid);
 				if (info.dwDynamicParams & DIEP_GAIN) {
 					*(unsigned char*)&g_forceFeedbackEffectGainSupported = 1;
-					debugFuncPtr(2, "Can change gain of centering force while active..\n");
+					DebugPrintfChannel(2, "Can change gain of centering force while active..\n");
 				} else {
 					*(unsigned char*)&g_forceFeedbackEffectGainSupported = 0;
-					debugFuncPtr(2, "Cannot change gain of centering force while active..\n");
+					DebugPrintfChannel(2, "Cannot change gain of centering force while active..\n");
 				}
 				guid = GUID_Spring;
 				memset(&eff, 0, sizeof(eff));
@@ -464,13 +452,13 @@ int ForceFeedback_InitEffect(void) {
 				g_forceFeedbackEffects[0].field_0D = 1;
 				g_forceFeedbackEffects[0].effect = NULL;
 				if (!g_forceFeedbackDevice) {
-					debugFuncPtr(2, "FF Device Failure in InitializeEffect");
+					DebugPrintfChannel(2, "FF Device Failure in InitializeEffect");
 					return i;
 				}
 				hr = g_forceFeedbackDevice->lpVtbl->CreateEffect(g_forceFeedbackDevice, &guid, &eff,
 																 &g_forceFeedbackEffects[0].effect, NULL);
 				if (hr < 0) {
-					debugFuncPtr(2, "Failed to create effect %d ", 0);
+					DebugPrintfChannel(2, "Failed to create effect %d ", 0);
 					ForceFeedback_ReportError(hr);
 					return i;
 				}
@@ -506,13 +494,13 @@ int ForceFeedback_InitEffect(void) {
 				g_forceFeedbackEffects[2].field_0D = 1;
 				g_forceFeedbackEffects[2].effect = NULL;
 				if (!g_forceFeedbackDevice) {
-					debugFuncPtr(2, "FF Device Failure in InitializeEffect");
+					DebugPrintfChannel(2, "FF Device Failure in InitializeEffect");
 					return 2;
 				}
 				hr = g_forceFeedbackDevice->lpVtbl->CreateEffect(g_forceFeedbackDevice, &guid, &eff,
 																 &g_forceFeedbackEffects[2].effect, NULL);
 				if (hr < 0) {
-					debugFuncPtr(2, "Failed to create effect %d ", 2);
+					DebugPrintfChannel(2, "Failed to create effect %d ", 2);
 					ForceFeedback_ReportError(hr);
 					return 2;
 				}
@@ -546,13 +534,13 @@ int ForceFeedback_InitEffect(void) {
 				g_forceFeedbackEffects[3].field_0D = 1;
 				g_forceFeedbackEffects[3].effect = NULL;
 				if (!g_forceFeedbackDevice) {
-					debugFuncPtr(2, "FF Device Failure in InitializeEffect");
+					DebugPrintfChannel(2, "FF Device Failure in InitializeEffect");
 					return 3;
 				}
 				hr = g_forceFeedbackDevice->lpVtbl->CreateEffect(g_forceFeedbackDevice, &guid, &eff,
 																 &g_forceFeedbackEffects[3].effect, NULL);
 				if (hr < 0) {
-					debugFuncPtr(2, "Failed to create effect %d ", 3);
+					DebugPrintfChannel(2, "Failed to create effect %d ", 3);
 					ForceFeedback_ReportError(hr);
 					return 3;
 				}
@@ -586,13 +574,13 @@ int ForceFeedback_InitEffect(void) {
 				g_forceFeedbackEffects[8].field_0D = 1;
 				g_forceFeedbackEffects[8].effect = NULL;
 				if (!g_forceFeedbackDevice) {
-					debugFuncPtr(2, "FF Device Failure in InitializeEffect");
+					DebugPrintfChannel(2, "FF Device Failure in InitializeEffect");
 					return 8;
 				}
 				hr = g_forceFeedbackDevice->lpVtbl->CreateEffect(g_forceFeedbackDevice, &guid, &eff,
 																 &g_forceFeedbackEffects[8].effect, NULL);
 				if (hr < 0) {
-					debugFuncPtr(2, "Failed to create effect %d ", 8);
+					DebugPrintfChannel(2, "Failed to create effect %d ", 8);
 					ForceFeedback_ReportError(hr);
 					return 8;
 				}
@@ -626,13 +614,13 @@ int ForceFeedback_InitEffect(void) {
 				g_forceFeedbackEffects[9].field_0D = 1;
 				g_forceFeedbackEffects[9].effect = NULL;
 				if (!g_forceFeedbackDevice) {
-					debugFuncPtr(2, "FF Device Failure in InitializeEffect");
+					DebugPrintfChannel(2, "FF Device Failure in InitializeEffect");
 					return i;
 				}
 				hr = g_forceFeedbackDevice->lpVtbl->CreateEffect(g_forceFeedbackDevice, &guid, &eff,
 																 &g_forceFeedbackEffects[9].effect, NULL);
 				if (hr < 0) {
-					debugFuncPtr(2, "Failed to create effect %d ", 9);
+					DebugPrintfChannel(2, "Failed to create effect %d ", 9);
 					ForceFeedback_ReportError(hr);
 					return i;
 				}
@@ -669,13 +657,13 @@ int ForceFeedback_InitEffect(void) {
 				g_forceFeedbackEffects[4].field_0D = 1;
 				g_forceFeedbackEffects[4].effect = NULL;
 				if (!g_forceFeedbackDevice) {
-					debugFuncPtr(2, "FF Device Failure in InitializeEffect");
+					DebugPrintfChannel(2, "FF Device Failure in InitializeEffect");
 					return 4;
 				}
 				hr = g_forceFeedbackDevice->lpVtbl->CreateEffect(g_forceFeedbackDevice, &guid, &eff,
 																 &g_forceFeedbackEffects[4].effect, NULL);
 				if (hr < 0) {
-					debugFuncPtr(2, "Failed to create effect %d ", 4);
+					DebugPrintfChannel(2, "Failed to create effect %d ", 4);
 					ForceFeedback_ReportError(hr);
 					return 4;
 				}
@@ -714,13 +702,13 @@ int ForceFeedback_InitEffect(void) {
 				g_forceFeedbackEffects[6].field_0D = 1;
 				g_forceFeedbackEffects[6].effect = NULL;
 				if (!g_forceFeedbackDevice) {
-					debugFuncPtr(2, "FF Device Failure in InitializeEffect");
+					DebugPrintfChannel(2, "FF Device Failure in InitializeEffect");
 					return 6;
 				}
 				hr = g_forceFeedbackDevice->lpVtbl->CreateEffect(g_forceFeedbackDevice, &guid, &eff,
 																 &g_forceFeedbackEffects[6].effect, NULL);
 				if (hr < 0) {
-					debugFuncPtr(2, "Failed to create effect %d ", 6);
+					DebugPrintfChannel(2, "Failed to create effect %d ", 6);
 					ForceFeedback_ReportError(hr);
 					return 6;
 				}
@@ -759,13 +747,13 @@ int ForceFeedback_InitEffect(void) {
 				g_forceFeedbackEffects[7].field_0D = 1;
 				g_forceFeedbackEffects[7].effect = NULL;
 				if (!g_forceFeedbackDevice) {
-					debugFuncPtr(2, "FF Device Failure in InitializeEffect");
+					DebugPrintfChannel(2, "FF Device Failure in InitializeEffect");
 					return 7;
 				}
 				hr = g_forceFeedbackDevice->lpVtbl->CreateEffect(g_forceFeedbackDevice, &guid, &eff,
 																 &g_forceFeedbackEffects[7].effect, NULL);
 				if (hr < 0) {
-					debugFuncPtr(2, "Failed to create effect %d ", 7);
+					DebugPrintfChannel(2, "Failed to create effect %d ", 7);
 					ForceFeedback_ReportError(hr);
 					return 7;
 				}
@@ -792,83 +780,81 @@ int AERON_DXAPI ForceFeedback_EnumEffectsNoopCallback(const DIEFFECTINFOA* effec
 int ForceFeedback_ReportError(int hresult) {
 	if ((unsigned int)hresult <= 0x80004005) {
 		if (hresult == (int)0x80004005) {
-			return debugFuncPtr(2, "Due to GENERIC error.\n");
+			return DebugPrintfChannel(2, "Due to GENERIC error.\n");
 		}
 		if (hresult == (int)0x80004001) {
-			return debugFuncPtr(2, "Due to UNSUPPORTED error.\n");
+			return DebugPrintfChannel(2, "Due to UNSUPPORTED error.\n");
 		}
-		return debugFuncPtr(2, "Due to unknown error (%lx).\n", hresult);
+		return DebugPrintfChannel(2, "Due to unknown error (%lx).\n", hresult);
 	}
 	if ((unsigned int)hresult <= 0x80040201) {
 		if (hresult == (int)0x80040201) {
-			return debugFuncPtr(2, "Due to DEVICEFULL error.\n");
+			return DebugPrintfChannel(2, "Due to DEVICEFULL error.\n");
 		}
 		if (hresult == (int)0x80040154) {
-			return debugFuncPtr(2, "Due to DEVICENOTREG error.\n");
+			return DebugPrintfChannel(2, "Due to DEVICENOTREG error.\n");
 		}
-		return debugFuncPtr(2, "Due to unknown error (%lx).\n", hresult);
+		return DebugPrintfChannel(2, "Due to unknown error (%lx).\n", hresult);
 	}
 	if ((unsigned int)hresult <= 0x8007000E) {
 		switch (hresult) {
 			case (int)0x8007000E:
-				return debugFuncPtr(2, "Due to OUTOFMEMORY error.\n");
+				return DebugPrintfChannel(2, "Due to OUTOFMEMORY error.\n");
 			case (int)0x80040206:
-				return debugFuncPtr(2, "Due to INCOMPLETEEFFECT error.\n");
+				return DebugPrintfChannel(2, "Due to INCOMPLETEEFFECT error.\n");
 			case (int)0x80040208:
-				return debugFuncPtr(2, "Due to EFFECTPLAYING error.\n");
+				return DebugPrintfChannel(2, "Due to EFFECTPLAYING error.\n");
 		}
-		return debugFuncPtr(2, "Due to unknown error (%lx).\n", hresult);
+		return DebugPrintfChannel(2, "Due to unknown error (%lx).\n", hresult);
 	}
 	if ((unsigned int)hresult <= 0x80070057) {
 		if (hresult == (int)0x80070057) {
-			return debugFuncPtr(2, "Due to INVALIDPARM error.\n");
+			return DebugPrintfChannel(2, "Due to INVALIDPARM error.\n");
 		}
 		if (hresult == (int)0x80070015) {
-			return debugFuncPtr(2, "Due to NOTINITIALIZED error.\n");
+			return DebugPrintfChannel(2, "Due to NOTINITIALIZED error.\n");
 		}
-		return debugFuncPtr(2, "Due to unknown error (%lx).\n", hresult);
+		return DebugPrintfChannel(2, "Due to unknown error (%lx).\n", hresult);
 	}
 	if ((unsigned int)hresult <= 0x800700AA) {
 		if (hresult == (int)0x800700AA) {
-			return debugFuncPtr(2, "Due to ACQUIRED error.\n");
+			return DebugPrintfChannel(2, "Due to ACQUIRED error.\n");
 		}
 		if (hresult == (int)0x80070077) {
-			return debugFuncPtr(2, "Due to BADDRIVERVER error.\n");
+			return DebugPrintfChannel(2, "Due to BADDRIVERVER error.\n");
 		}
-		return debugFuncPtr(2, "Due to unknown error (%lx).\n", hresult);
+		return DebugPrintfChannel(2, "Due to unknown error (%lx).\n", hresult);
 	}
 	if ((unsigned int)hresult <= 0x800704DF) {
 		if (hresult == (int)0x800704DF) {
-			return debugFuncPtr(2, "Due to ALREADYINITIALIZED error.\n");
+			return DebugPrintfChannel(2, "Due to ALREADYINITIALIZED error.\n");
 		}
 		if (hresult == (int)0x80070481) {
-			return debugFuncPtr(2, "Due to BETADIRECTINPUTVERSION error.\n");
+			return DebugPrintfChannel(2, "Due to BETADIRECTINPUTVERSION error.\n");
 		}
-		return debugFuncPtr(2, "Due to unknown error (%lx).\n", hresult);
+		return DebugPrintfChannel(2, "Due to unknown error (%lx).\n", hresult);
 	}
 	switch (hresult) {
 		case 0:
-			return debugFuncPtr(2, "Due to... DI_OK.  o.O\n");
+			return DebugPrintfChannel(2, "Due to... DI_OK.  o.O\n");
 		case 1:
-			return debugFuncPtr(2, "Due to BUFFEROVERFLOW or NOEFFECT or NOTATTACHED error.\n");
+			return DebugPrintfChannel(2, "Due to BUFFEROVERFLOW or NOEFFECT or NOTATTACHED error.\n");
 		case 2:
-			return debugFuncPtr(2, "Due to POLLDEVICE error.\n");
+			return DebugPrintfChannel(2, "Due to POLLDEVICE error.\n");
 		case 3:
-			return debugFuncPtr(2, "Due to DOWNLOADSKIPPED error.\n");
+			return DebugPrintfChannel(2, "Due to DOWNLOADSKIPPED error.\n");
 		case 4:
-			return debugFuncPtr(2, "Due to EFFECTRESTARTED error.\n");
+			return DebugPrintfChannel(2, "Due to EFFECTRESTARTED error.\n");
 		case 8:
-			return debugFuncPtr(2, "Due to TRUNCATED success.\n");
+			return DebugPrintfChannel(2, "Due to TRUNCATED success.\n");
 		default:
-			return debugFuncPtr(2, "Due to unknown error (%lx).\n", hresult);
+			return DebugPrintfChannel(2, "Due to unknown error (%lx).\n", hresult);
 	}
 }
 
 // FUNCTION: XWA 0x436C40
 uint8_t ForceFeedback_SetStrength(unsigned int strength) {
 	DIPROPDWORD gain;
-	ForceFeedbackEffectSlot* slot;
-	IDirectInputEffect** effectPtr;
 	int i;
 	HRESULT hr;
 
@@ -888,47 +874,17 @@ uint8_t ForceFeedback_SetStrength(unsigned int strength) {
 	}
 
 	if (g_forceFeedbackEffectsEnabled) {
-#ifdef XWA_MODERN
 		for (i = 0; i < 10; ++i) {
-			slot = &g_forceFeedbackEffects[i];
-			effectPtr = &slot->effect;
-#else
-		i = 0;
-		effectPtr = &g_forceFeedbackEffects[0].effect;
-		while ((intptr_t)effectPtr <
-			   (intptr_t)&g_forceFeedbackEffects[0].effect + (intptr_t)sizeof(g_forceFeedbackEffects)) {
-			slot = (ForceFeedbackEffectSlot*)((char*)effectPtr - offsetof(ForceFeedbackEffectSlot, effect));
-#endif
-			if (slot->isPlaying && g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled) {
-#ifdef XWA_MODERN
-				if ((unsigned int)i >= 10) {
-#else
-				if ((intptr_t)effectPtr >= (intptr_t)&g_forceFeedbackEffects[0].effect +
-											   (intptr_t)sizeof(g_forceFeedbackEffects) ||
-					(intptr_t)effectPtr < (intptr_t)&g_forceFeedbackEffects[0].effect) {
-#endif
-					debugFuncPtr(2, "EffectNum out of range in StopEffect");
-				} else if (*effectPtr) {
-					hr = (*effectPtr)->lpVtbl->Stop(*effectPtr);
-					if (hr < 0) {
-						debugFuncPtr(2, "StopEffect on effect %d failed ", i);
-						ForceFeedback_ReportError(hr);
-					}
-					slot->isPlaying = 0;
-					slot->remainingTicks = 0;
-				}
+			if (g_forceFeedbackEffects[i].isPlaying) {
+				ForceFeedback_StopEffect(i);
 			}
-#ifndef XWA_MODERN
-			effectPtr = (IDirectInputEffect**)((char*)effectPtr + sizeof(ForceFeedbackEffectSlot));
-			++i;
-#endif
 		}
 		g_forceFeedbackEffectsEnabled = 0;
 	}
 
 	hr = g_forceFeedbackDevice->lpVtbl->SetProperty(g_forceFeedbackDevice, DINPUT_DIPROP_FFGAIN, &gain.diph);
 	if (hr < 0) {
-		debugFuncPtr(2, "UpdateFFAmplification failed ");
+		DebugPrintfChannel(2, "UpdateFFAmplification failed ");
 		ForceFeedback_ReportError(hr);
 		return 0;
 	}
@@ -970,15 +926,7 @@ int ForceFeedback_SetCenteringStrength(unsigned int centerStrength) {
 	eff.cbTypeSpecificParams = 2 * sizeof(DICONDITION);
 	eff.lpvTypeSpecificParams = cond;
 
-	if (g_forceFeedbackEffects[0].effect) {
-		hr = g_forceFeedbackEffects[0].effect->lpVtbl->Stop(g_forceFeedbackEffects[0].effect);
-		if (hr < 0) {
-			debugFuncPtr(2, "StopEffect on effect %d failed ", 0);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[0].isPlaying = 0;
-		g_forceFeedbackEffects[0].remainingTicks = 0;
-	}
+	ForceFeedback_StopEffect(0);
 	if (!g_forceFeedbackDevice) {
 		return (int)(intptr_t)g_forceFeedbackEffects[0].effect;
 	}
@@ -986,20 +934,11 @@ int ForceFeedback_SetCenteringStrength(unsigned int centerStrength) {
 		hr = g_forceFeedbackEffects[0].effect->lpVtbl->SetParameters(g_forceFeedbackEffects[0].effect, &eff,
 																	 DIEP_TYPESPECIFICPARAMS);
 		if (hr < 0) {
-			debugFuncPtr(2, "Failed setting parameters for effect %d ", 0);
+			DebugPrintfChannel(2, "Failed setting parameters for effect %d ", 0);
 			ForceFeedback_ReportError(hr);
 		}
 	}
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[0].effect &&
-		g_forceFeedbackStrength) {
-		hr = g_forceFeedbackEffects[0].effect->lpVtbl->Start(g_forceFeedbackEffects[0].effect, 1, 0);
-		if (hr < 0) {
-			debugFuncPtr(2, "StartEffect on effect %d failed ", 0);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[0].isPlaying = 1;
-		g_forceFeedbackEffects[0].remainingTicks = g_forceFeedbackEffects[0].durationTicks;
-	}
+	ForceFeedback_StartEffect(0);
 	return (int)(intptr_t)g_forceFeedbackEffects[0].effect;
 }
 
@@ -1008,46 +947,13 @@ unsigned int ForceFeedback_GetCenteringStrength(void) { return g_forceFeedbackCe
 
 // FUNCTION: XWA 0x436F60
 void ForceFeedback_StopAllEffects(void) {
-	ForceFeedbackEffectSlot* slot;
-	IDirectInputEffect** effectPtr;
 	int i;
-	HRESULT hr;
 
 	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled) {
-#ifdef XWA_MODERN
 		for (i = 0; i < 10; ++i) {
-			slot = &g_forceFeedbackEffects[i];
-			effectPtr = &slot->effect;
-#else
-		i = 0;
-		effectPtr = &g_forceFeedbackEffects[0].effect;
-		while ((intptr_t)effectPtr <
-			   (intptr_t)&g_forceFeedbackEffects[0].effect + (intptr_t)sizeof(g_forceFeedbackEffects)) {
-			slot = (ForceFeedbackEffectSlot*)((char*)effectPtr - offsetof(ForceFeedbackEffectSlot, effect));
-#endif
-			if (slot->isPlaying && g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled) {
-#ifdef XWA_MODERN
-				if ((unsigned int)i >= 10) {
-#else
-				if ((intptr_t)effectPtr >= (intptr_t)&g_forceFeedbackEffects[0].effect +
-											   (intptr_t)sizeof(g_forceFeedbackEffects) ||
-					(intptr_t)effectPtr < (intptr_t)&g_forceFeedbackEffects[0].effect) {
-#endif
-					debugFuncPtr(2, "EffectNum out of range in StopEffect");
-				} else if (*effectPtr) {
-					hr = (*effectPtr)->lpVtbl->Stop(*effectPtr);
-					if (hr < 0) {
-						debugFuncPtr(2, "StopEffect on effect %d failed ", i);
-						ForceFeedback_ReportError(hr);
-					}
-					slot->isPlaying = 0;
-					slot->remainingTicks = 0;
-				}
+			if (g_forceFeedbackEffects[i].isPlaying) {
+				ForceFeedback_StopEffect(i);
 			}
-#ifndef XWA_MODERN
-			effectPtr = (IDirectInputEffect**)((char*)effectPtr + sizeof(ForceFeedbackEffectSlot));
-			++i;
-#endif
 		}
 		g_forceFeedbackEffectsEnabled = 0;
 	}
@@ -1066,7 +972,6 @@ int ForceFeedback_EnableEffects(void) {
 void ForceFeedback_UpdateActiveEffects(int elapsedTicks) {
 	int restartPending;
 	int i;
-	HRESULT hr;
 
 	if (!g_forceFeedbackDevice || !g_forceFeedbackEffectsEnabled || !g_forceFeedbackStrength) {
 		return;
@@ -1075,104 +980,42 @@ void ForceFeedback_UpdateActiveEffects(int elapsedTicks) {
 	restartPending = 0;
 	for (i = 0; i < 10; ++i) {
 		if (restartPending) {
-			if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[i].effect &&
-				g_forceFeedbackStrength) {
-				hr = g_forceFeedbackEffects[i].effect->lpVtbl->Start(g_forceFeedbackEffects[i].effect, 1, 0);
-				if (hr < 0) {
-					debugFuncPtr(2, "StartEffect on effect %d failed ", i);
-					ForceFeedback_ReportError(hr);
-				}
-				g_forceFeedbackEffects[i].isPlaying = 1;
-				g_forceFeedbackEffects[i].remainingTicks = g_forceFeedbackEffects[i].durationTicks;
-			}
+			ForceFeedback_StartEffect(i);
 			restartPending = 0;
 		}
 		if (!g_forceFeedbackEffects[i].field_0D && g_forceFeedbackEffects[i].isPlaying == 1) {
 			g_forceFeedbackEffects[i].remainingTicks -= elapsedTicks;
 			if (g_forceFeedbackEffects[i].remainingTicks <= 0) {
-				if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled &&
-					g_forceFeedbackEffects[i].effect) {
-					hr = g_forceFeedbackEffects[i].effect->lpVtbl->Stop(g_forceFeedbackEffects[i].effect);
-					if (hr < 0) {
-						debugFuncPtr(2, "StopEffect on effect %d failed ", i);
-						ForceFeedback_ReportError(hr);
-					}
-					g_forceFeedbackEffects[i].isPlaying = 0;
-					g_forceFeedbackEffects[i].remainingTicks = 0;
-				}
+				ForceFeedback_StopEffect(i);
 				restartPending = 1;
 			}
 		}
 	}
 
 #ifdef XWA_MODERN
-	if (!XwaModernFlightTiming_IsHighRate() || XwaModernFlightTiming_IsLegacyCadenceDue()) {
+	if (XwaModernFlightTiming_IsLegacyCadenceDue()) {
 #endif
 		if (g_forceFeedbackSuppressEffect7RestartOnce) {
 			g_forceFeedbackSuppressEffect7RestartOnce = 0;
 		} else if (g_forceFeedbackEffects[6].isPlaying) {
-			if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[7].effect &&
-				g_forceFeedbackStrength) {
-				hr = g_forceFeedbackEffects[7].effect->lpVtbl->Start(g_forceFeedbackEffects[7].effect, 1, 0);
-				if (hr < 0) {
-					debugFuncPtr(2, "StartEffect on effect %d failed ", 7);
-					ForceFeedback_ReportError(hr);
-				}
-				g_forceFeedbackEffects[7].isPlaying = 1;
-				g_forceFeedbackEffects[7].remainingTicks = g_forceFeedbackEffects[7].durationTicks;
-			}
-			if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[6].effect) {
-				hr = g_forceFeedbackEffects[6].effect->lpVtbl->Stop(g_forceFeedbackEffects[6].effect);
-				if (hr < 0) {
-					debugFuncPtr(2, "StopEffect on effect %d failed ", 6);
-					ForceFeedback_ReportError(hr);
-				}
-				g_forceFeedbackEffects[6].isPlaying = 0;
-				g_forceFeedbackEffects[6].remainingTicks = 0;
-			}
+			ForceFeedback_StartEffect(7);
+			ForceFeedback_StopEffect(6);
 		}
 #ifdef XWA_MODERN
 	}
 #endif
 
 	if (g_players[g_localPlayer].objectIndex) {
-		/* Roll the current local speed snapshot into the unused previous-snapshot pair. */
-		g_unusedForceFeedbackPrevSpeedSnapshotLo = g_forceFeedbackLocalSpeedSnapshot.packed;
-		g_unusedForceFeedbackPrevSpeedSnapshotHigh = g_forceFeedbackLocalSpeedSnapshotHigh;
+		/* Nothing reads the previous snapshot. */
+		g_unusedForceFeedbackPrevSpeedSnapshot = g_forceFeedbackLocalSpeedSnapshot;
 	}
 }
 
 // FUNCTION: XWA 0x437280
-void ForceFeedback_PlayLaserFireEffect(void) {
-	HRESULT hr;
-
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[5].effect &&
-		g_forceFeedbackStrength) {
-		hr = g_forceFeedbackEffects[5].effect->lpVtbl->Start(g_forceFeedbackEffects[5].effect, 1, 0);
-		if (hr < 0) {
-			debugFuncPtr(2, "StartEffect on effect %d failed ", 5);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[5].isPlaying = 1;
-		g_forceFeedbackEffects[5].remainingTicks = g_forceFeedbackEffects[5].durationTicks;
-	}
-}
+void ForceFeedback_PlayLaserFireEffect(void) { ForceFeedback_StartEffect(5); }
 
 // FUNCTION: XWA 0x4372F0
-void ForceFeedback_PlayWarheadFireEffect(void) {
-	HRESULT hr;
-
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[1].effect &&
-		g_forceFeedbackStrength) {
-		hr = g_forceFeedbackEffects[1].effect->lpVtbl->Start(g_forceFeedbackEffects[1].effect, 1, 0);
-		if (hr < 0) {
-			debugFuncPtr(2, "StartEffect on effect %d failed ", 1);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[1].isPlaying = 1;
-		g_forceFeedbackEffects[1].remainingTicks = g_forceFeedbackEffects[1].durationTicks;
-	}
-}
+void ForceFeedback_PlayWarheadFireEffect(void) { ForceFeedback_StartEffect(1); }
 
 // FUNCTION: XWA 0x437360
 void ForceFeedback_PlayLongDirectionalDamageEffect(int directionDegrees) {
@@ -1194,33 +1037,16 @@ void ForceFeedback_PlayLongDirectionalDamageEffect(int directionDegrees) {
 	eff.rgdwAxes = axes;
 	eff.rglDirection = dir;
 
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect) {
-		hr = g_forceFeedbackEffects[2].effect->lpVtbl->Stop(g_forceFeedbackEffects[2].effect);
-		if (hr < 0) {
-			debugFuncPtr(2, "StopEffect on effect %d failed ", 2);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[2].isPlaying = 0;
-		g_forceFeedbackEffects[2].remainingTicks = 0;
-	}
+	ForceFeedback_StopEffect(2);
 	effect = g_forceFeedbackEffects[2].effect;
 	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && effect && g_forceFeedbackStrength) {
 		hr = effect->lpVtbl->SetParameters(effect, &eff, DIEP_GAIN | DIEP_DIRECTION);
 		if (hr < 0) {
-			debugFuncPtr(2, "Failed setting parameters for effect %d ", 2);
+			DebugPrintfChannel(2, "Failed setting parameters for effect %d ", 2);
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[2].effect->lpVtbl->Start(g_forceFeedbackEffects[2].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 2);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[2].isPlaying = 1;
-			g_forceFeedbackEffects[2].remainingTicks = g_forceFeedbackEffects[2].durationTicks;
-		}
+		ForceFeedback_StartEffect(2);
 	}
 }
 
@@ -1244,33 +1070,16 @@ void ForceFeedback_PlayShortDirectionalDamageEffect(int directionDegrees) {
 	eff.rgdwAxes = axes;
 	eff.rglDirection = dir;
 
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect) {
-		hr = g_forceFeedbackEffects[2].effect->lpVtbl->Stop(g_forceFeedbackEffects[2].effect);
-		if (hr < 0) {
-			debugFuncPtr(2, "StopEffect on effect %d failed ", 2);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[2].isPlaying = 0;
-		g_forceFeedbackEffects[2].remainingTicks = 0;
-	}
+	ForceFeedback_StopEffect(2);
 	effect = g_forceFeedbackEffects[2].effect;
 	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && effect && g_forceFeedbackStrength) {
 		hr = effect->lpVtbl->SetParameters(effect, &eff, DIEP_GAIN | DIEP_DIRECTION);
 		if (hr < 0) {
-			debugFuncPtr(2, "Failed setting parameters for effect %d ", 2);
+			DebugPrintfChannel(2, "Failed setting parameters for effect %d ", 2);
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[2].effect->lpVtbl->Start(g_forceFeedbackEffects[2].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 2);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[2].isPlaying = 1;
-			g_forceFeedbackEffects[2].remainingTicks = g_forceFeedbackEffects[2].durationTicks;
-		}
+		ForceFeedback_StartEffect(2);
 	}
 }
 
@@ -1282,7 +1091,6 @@ void ForceFeedback_PlayProximityEffectForObject(int proximityEffectKind, unsigne
 	int dy;
 	int dz;
 	unsigned int distance;
-	HRESULT hr;
 
 	if (!g_flightSideEffectsEnabled || g_flightSimSideEffectsSuppressed || !g_forceFeedbackDevice ||
 		!g_forceFeedbackStrength || !g_forceFeedbackEffectsEnabled) {
@@ -1310,17 +1118,7 @@ void ForceFeedback_PlayProximityEffectForObject(int proximityEffectKind, unsigne
 	switch (proximityEffectKind) {
 		case 1:
 			if (distance < 0x4000) {
-				if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled &&
-					g_forceFeedbackEffects[3].effect && g_forceFeedbackStrength) {
-					hr = g_forceFeedbackEffects[3].effect->lpVtbl->Start(g_forceFeedbackEffects[3].effect, 1,
-																		 0);
-					if (hr < 0) {
-						debugFuncPtr(2, "StartEffect on effect %d failed ", 3);
-						ForceFeedback_ReportError(hr);
-					}
-					g_forceFeedbackEffects[3].isPlaying = 1;
-					g_forceFeedbackEffects[3].remainingTicks = g_forceFeedbackEffects[3].durationTicks;
-				}
+				ForceFeedback_StartEffect(3);
 			}
 			return;
 		case 0:
@@ -1334,46 +1132,28 @@ void ForceFeedback_PlayProximityEffectForObject(int proximityEffectKind, unsigne
 	}
 	if (distance < 0x4000) {
 		/* Very close: fire the short close-impact effect 8, else fall back to effect 3. */
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[8].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[8].effect->lpVtbl->Start(g_forceFeedbackEffects[8].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 8);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[8].isPlaying = 1;
-			g_forceFeedbackEffects[8].remainingTicks = g_forceFeedbackEffects[8].durationTicks;
-		}
+		ForceFeedback_StartEffect(8);
 		if (g_forceFeedbackEffects[8].isPlaying != 1) {
 			ForceFeedback_StartEffect(3);
 		}
 		return;
 	}
 	/* Mid range: play the periodic proximity effect 3. */
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[3].effect &&
-		g_forceFeedbackStrength) {
-		hr = g_forceFeedbackEffects[3].effect->lpVtbl->Start(g_forceFeedbackEffects[3].effect, 1, 0);
-		if (hr < 0) {
-			debugFuncPtr(2, "StartEffect on effect %d failed ", 3);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[3].isPlaying = 1;
-		g_forceFeedbackEffects[3].remainingTicks = g_forceFeedbackEffects[3].durationTicks;
-	}
+	ForceFeedback_StartEffect(3);
 }
 
 // FUNCTION: XWA 0x4378A0
-static void ForceFeedback_StartEffect(int effectNum) {
+extern __inline void ForceFeedback_StartEffect(int effectNum) {
 	HRESULT hr;
 
 	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled) {
 		if (effectNum >= 10 || effectNum < 0) {
-			debugFuncPtr(2, "EffectNum out of range in StartEffect");
+			DebugPrintfChannel(2, "EffectNum out of range in StartEffect");
 		} else if (g_forceFeedbackEffects[effectNum].effect && g_forceFeedbackStrength) {
 			hr = g_forceFeedbackEffects[effectNum].effect->lpVtbl->Start(
 				g_forceFeedbackEffects[effectNum].effect, 1, 0);
 			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", effectNum);
+				DebugPrintfChannel(2, "StartEffect on effect %d failed ", effectNum);
 				ForceFeedback_ReportError(hr);
 			}
 			g_forceFeedbackEffects[effectNum].isPlaying = 1;
@@ -1410,20 +1190,11 @@ void ForceFeedback_PlayImpactEffect(int directionDegrees, int impactMagnitude) {
 		hr = g_forceFeedbackEffects[4].effect->lpVtbl->SetParameters(g_forceFeedbackEffects[4].effect, &eff,
 																	 DIEP_DURATION | DIEP_DIRECTION);
 		if (hr < 0) {
-			debugFuncPtr(2, "Failed setting parameters for effect %d ", 4);
+			DebugPrintfChannel(2, "Failed setting parameters for effect %d ", 4);
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[4].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[4].effect->lpVtbl->Start(g_forceFeedbackEffects[4].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 4);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[4].isPlaying = 1;
-			g_forceFeedbackEffects[4].remainingTicks = g_forceFeedbackEffects[4].durationTicks;
-		}
+		ForceFeedback_StartEffect(4);
 	}
 }
 
@@ -1439,7 +1210,7 @@ void ForceFeedback_PlayCriticalDamageEffect(void) {
 			g_forceFeedbackStrength) {
 			hr = g_forceFeedbackEffects[6].effect->lpVtbl->Start(g_forceFeedbackEffects[6].effect, 1, 0);
 			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 6);
+				DebugPrintfChannel(2, "StartEffect on effect %d failed ", 6);
 				ForceFeedback_ReportError(hr);
 			}
 			g_forceFeedbackEffects[6].isPlaying = 1;
@@ -1462,34 +1233,17 @@ void ForceFeedback_PlayCriticalDamageEffect(void) {
 	eff.rgdwAxes = axes;
 	eff.rglDirection = dir;
 
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect) {
-		hr = g_forceFeedbackEffects[2].effect->lpVtbl->Stop(g_forceFeedbackEffects[2].effect);
-		if (hr < 0) {
-			debugFuncPtr(2, "StopEffect on effect %d failed ", 2);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[2].isPlaying = 0;
-		g_forceFeedbackEffects[2].remainingTicks = 0;
-	}
+	ForceFeedback_StopEffect(2);
 	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect &&
 		g_forceFeedbackStrength) {
 		hr = g_forceFeedbackEffects[2].effect->lpVtbl->SetParameters(g_forceFeedbackEffects[2].effect, &eff,
 																	 DIEP_GAIN | DIEP_DIRECTION);
 		if (hr < 0) {
-			debugFuncPtr(2, "Failed setting parameters for effect %d ", 2);
+			DebugPrintfChannel(2, "Failed setting parameters for effect %d ", 2);
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[2].effect->lpVtbl->Start(g_forceFeedbackEffects[2].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 2);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[2].isPlaying = 1;
-			g_forceFeedbackEffects[2].remainingTicks = g_forceFeedbackEffects[2].durationTicks;
-		}
+		ForceFeedback_StartEffect(2);
 	}
 }
 
@@ -1513,33 +1267,16 @@ void ForceFeedback_PlayBoardOrPickupReleaseEffect(void) {
 	eff.rgdwAxes = axes;
 	eff.rglDirection = dir;
 
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect) {
-		hr = g_forceFeedbackEffects[2].effect->lpVtbl->Stop(g_forceFeedbackEffects[2].effect);
-		if (hr < 0) {
-			debugFuncPtr(2, "StopEffect on effect %d failed ", 2);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[2].isPlaying = 0;
-		g_forceFeedbackEffects[2].remainingTicks = 0;
-	}
+	ForceFeedback_StopEffect(2);
 	effect = g_forceFeedbackEffects[2].effect;
 	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && effect && g_forceFeedbackStrength) {
 		hr = effect->lpVtbl->SetParameters(effect, &eff, DIEP_GAIN | DIEP_DIRECTION);
 		if (hr < 0) {
-			debugFuncPtr(2, "Failed setting parameters for effect %d ", 2);
+			DebugPrintfChannel(2, "Failed setting parameters for effect %d ", 2);
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[2].effect->lpVtbl->Start(g_forceFeedbackEffects[2].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 2);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[2].isPlaying = 1;
-			g_forceFeedbackEffects[2].remainingTicks = g_forceFeedbackEffects[2].durationTicks;
-		}
+		ForceFeedback_StartEffect(2);
 	}
 }
 
@@ -1567,20 +1304,11 @@ void ForceFeedback_PlayHyperspaceOutboundEffect(void) {
 		hr = g_forceFeedbackEffects[4].effect->lpVtbl->SetParameters(g_forceFeedbackEffects[4].effect, &eff,
 																	 DIEP_DURATION | DIEP_DIRECTION);
 		if (hr < 0) {
-			debugFuncPtr(2, "Failed setting parameters for effect %d ", 4);
+			DebugPrintfChannel(2, "Failed setting parameters for effect %d ", 4);
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[4].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[4].effect->lpVtbl->Start(g_forceFeedbackEffects[4].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 4);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[4].isPlaying = 1;
-			g_forceFeedbackEffects[4].remainingTicks = g_forceFeedbackEffects[4].durationTicks;
-		}
+		ForceFeedback_StartEffect(4);
 	}
 }
 
@@ -1608,20 +1336,11 @@ void ForceFeedback_PlayHyperspaceInboundEffect(void) {
 		hr = g_forceFeedbackEffects[4].effect->lpVtbl->SetParameters(g_forceFeedbackEffects[4].effect, &eff,
 																	 DIEP_DURATION | DIEP_DIRECTION);
 		if (hr < 0) {
-			debugFuncPtr(2, "Failed setting parameters for effect %d ", 4);
+			DebugPrintfChannel(2, "Failed setting parameters for effect %d ", 4);
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[4].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[4].effect->lpVtbl->Start(g_forceFeedbackEffects[4].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 4);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[4].isPlaying = 1;
-			g_forceFeedbackEffects[4].remainingTicks = g_forceFeedbackEffects[4].durationTicks;
-		}
+		ForceFeedback_StartEffect(4);
 	}
 }
 
@@ -1638,7 +1357,7 @@ void ForceFeedback_PlayCraftDestructionEffect(void) {
 			g_forceFeedbackStrength) {
 			hr = g_forceFeedbackEffects[6].effect->lpVtbl->Start(g_forceFeedbackEffects[6].effect, 1, 0);
 			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 6);
+				DebugPrintfChannel(2, "StartEffect on effect %d failed ", 6);
 				ForceFeedback_ReportError(hr);
 			}
 			g_forceFeedbackEffects[6].isPlaying = 1;
@@ -1661,32 +1380,15 @@ void ForceFeedback_PlayCraftDestructionEffect(void) {
 	eff.rgdwAxes = axes;
 	eff.rglDirection = dir;
 
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect) {
-		hr = g_forceFeedbackEffects[2].effect->lpVtbl->Stop(g_forceFeedbackEffects[2].effect);
-		if (hr < 0) {
-			debugFuncPtr(2, "StopEffect on effect %d failed ", 2);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[2].isPlaying = 0;
-		g_forceFeedbackEffects[2].remainingTicks = 0;
-	}
+	ForceFeedback_StopEffect(2);
 	effect = g_forceFeedbackEffects[2].effect;
 	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && effect && g_forceFeedbackStrength) {
 		hr = effect->lpVtbl->SetParameters(effect, &eff, DIEP_GAIN | DIEP_DIRECTION);
 		if (hr < 0) {
-			debugFuncPtr(2, "Failed setting parameters for effect %d ", 2);
+			DebugPrintfChannel(2, "Failed setting parameters for effect %d ", 2);
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[2].effect->lpVtbl->Start(g_forceFeedbackEffects[2].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 2);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[2].isPlaying = 1;
-			g_forceFeedbackEffects[2].remainingTicks = g_forceFeedbackEffects[2].durationTicks;
-		}
+		ForceFeedback_StartEffect(2);
 	}
 }

@@ -5,6 +5,7 @@
 #include "xwa/flight/flight.h"
 #include "xwa/frontend/frontend_mission.h"
 #include "xwa_runtime/models/names.h"
+#include "xwa_runtime/net/coop_missions.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -79,6 +80,7 @@ int XwaWarheadPools_ReadFlightGroup(const char* path, const char* fgKey, int fgI
 }
 
 int XwaWarheadPools_Left(int fgIdx, int warheadType) {
+	fgIdx = XwaCoop_SourceFlightGroup(fgIdx);
 	if (!s_cleared || fgIdx < 0 || fgIdx >= WARHEAD_POOLS_FLIGHT_GROUPS || warheadType < 1 ||
 		warheadType > WARHEAD_POOLS_TYPES) {
 		return -1;

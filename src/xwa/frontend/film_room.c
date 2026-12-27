@@ -1,7 +1,8 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/film_room.h"
 
 #include "xwa/assets/file_io.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/assets/ui_string.h"
 #include "xwa/config/game_config.h"
 #include "xwa/frontend/concourse.h"
@@ -18,15 +19,17 @@
 #include "xwa/frontend/frontend_image.h"
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_mission_session.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_scratch.h"
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_scrollbar.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/movie/movie.h"
+#include "xwa/net/frontend_net.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/frontend/modal_dialogs.h"
 #include "xwa_runtime/runtime/movie_task.h"
 #endif
 
@@ -34,8 +37,6 @@
 #include <stdio.h>
 #include <string.h>
 
-// GLOBAL: XWA 0x5FFB90
-int g_filmFeatureEnabled = 1;
 // GLOBAL: XWA 0x783FE8
 int g_filmRoomListScrollOffset;
 // GLOBAL: XWA 0x783FEC
@@ -225,12 +226,11 @@ int FilmRoom_DrawLoadDeleteButtons(void) {
 	FrontendDraw_RectAssign(&buttonRect, 320, 351, 419, 363);
 	FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_DELETE), &buttonRect, textColor);
 #ifdef XWA_MODERN
-	if (pressed || FrontendDialog_ConfirmClickPending(FRONTEND_CONFIRM_CLICK_DELETE_FILM)) {
-		if (FrontendDialog_ConfirmClick(FRONTEND_CONFIRM_CLICK_DELETE_FILM, pressed, NULL,
-										FrontendString_Get(STR_FILM_CONFIRM_DELETE1),
-										FrontendString_Get(STR_FILM_CONFIRM_DELETE2),
-										FrontendString_Get(STR_FILM_CONFIRM_DELETE3),
-										FrontendString_Get(STR_OKAY), FrontendString_Get(STR_CANCEL))) {
+	if (pressed || XwaModalDialog_ConfirmClickPending(XWA_CONFIRM_CLICK_DELETE_FILM)) {
+		if (XwaModalDialog_ConfirmClick(
+				XWA_CONFIRM_CLICK_DELETE_FILM, pressed, NULL, FrontendString_Get(STR_FILM_CONFIRM_DELETE1),
+				FrontendString_Get(STR_FILM_CONFIRM_DELETE2), FrontendString_Get(STR_FILM_CONFIRM_DELETE3),
+				FrontendString_Get(STR_OKAY), FrontendString_Get(STR_CANCEL))) {
 #else
 	if (pressed) {
 		if (FrontendDialog_ShowConfirmDialog(FrontendString_Get(STR_FILM_CONFIRM_DELETE1),
@@ -274,10 +274,10 @@ int FilmRoom_DrawLoadDeleteButtons(void) {
 	return 0;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x573020
 int FilmRoom_Update(int frameCounter) {
 	FrontendRect rect;
+	int result;
 #ifdef XWA_MODERN
 	static int entryMoviePending;
 
@@ -333,103 +333,111 @@ int FilmRoom_Update(int frameCounter) {
 
 	if (g_filmRoomPendingAction != FILM_ROOM_ACTION_NONE) {
 		FilmRoom_UpdateRightBarAnimation();
-		if (g_frontendLeftBarAnimState != 3 || g_frontendRightBarAnimState != 3) {
-			return 0;
-		}
+		if (g_frontendLeftBarAnimState == 3 && g_frontendRightBarAnimState == 3) {
+			switch (g_filmRoomPendingAction) {
+				case FILM_ROOM_ACTION_PLAY_SELECTED_FILM: {
+					FrontFilenameListNode* node;
+					int filmIndex;
 
-		if (g_filmRoomPendingAction != FILM_ROOM_ACTION_EXIT_CONCOURSE) {
-			FrontFilenameListNode* node;
-			int filmCount;
-			int filmIndex;
+					node = g_filmRoomFilmList->head;
+					g_filmFilePath[0] = '\0';
+					for (filmIndex = 0; filmIndex < g_filmRoomFilmList->count; ++filmIndex) {
+						if (filmIndex == g_filmRoomSelectedFilmIndex) {
+							sprintf(g_filmFilePath, "film\\%s", node->fileName);
+							break;
+						}
+						node = node->next;
+					}
 
-			if (g_filmRoomPendingAction != FILM_ROOM_ACTION_PLAY_SELECTED_FILM) {
-				return 0;
-			}
+					if (g_filmFilePath[0]) {
+						XwaFile* filmFile;
+						uint16_t filmDisk;
+						int requiredDisk;
 
-			node = g_filmRoomFilmList->head;
-			g_filmFilePath[0] = '\0';
-			filmCount = g_filmRoomFilmList->count;
-			filmIndex = 0;
-			while (filmIndex < filmCount) {
-				if (filmIndex == g_filmRoomSelectedFilmIndex) {
-					sprintf(g_filmFilePath, "film\\%s", node->fileName);
-					break;
-				}
-				node = node->next;
-				++filmIndex;
-			}
+						filmFile = File_Open(AERON_VFS_ROOT_USER, g_filmFilePath, "rb");
+						if (filmFile == NULL) {
+							g_filmRoomPendingAction = FILM_ROOM_ACTION_NONE;
+							g_frontendRightBarAnimState = 0;
+							if (g_gameConfig.sfxDatapadEnabled) {
+								FrontendSound_PlayUISound("panelarm", 1, 0, 255,
+														  12 * g_gameConfig.sfxDatapadVolume, 63);
+							}
+							break;
+						}
 
-			if (g_filmFilePath[0]) {
-				XwaFile* filmFile;
+						File_ReadWord(filmFile, &filmDisk);
+						requiredDisk = filmDisk;
+						File_Close(filmFile);
 
-				filmFile = File_Open(AERON_VFS_ROOT_USER, g_filmFilePath, "rb");
-				if (filmFile != NULL) {
-					int requiredDisk;
-					int continuePlayback;
+						result = 1;
+						if (requiredDisk < 2 && requiredDisk != g_currentCdDisk) {
+							do {
+								result = 0;
+								if (File_CheckGameCdPresent(requiredDisk)) {
+									g_currentCdDisk = requiredDisk;
+									result = 1;
+								}
+								if (result) {
+									break;
+								}
 
-					File_ReadWord(filmFile, &frameCounter);
-					requiredDisk = (uint16_t)frameCounter;
-					File_Close(filmFile);
-
-					continuePlayback = 1;
-					if (requiredDisk < 2 && requiredDisk != g_currentCdDisk) {
-						do {
-							continuePlayback = 0;
-							if (File_CheckGameCdPresent(requiredDisk)) {
-								g_currentCdDisk = requiredDisk;
-								continuePlayback = 1;
-							} else {
-								if (requiredDisk != 0) {
-									continuePlayback = FrontendDialog_ShowConfirmDialog(
+								if (requiredDisk) {
+									result = FrontendDialog_ShowConfirmDialog(
 										FrontendString_Get(STR_FAILED_TO_DETECT2_1),
 										FrontendString_Get(STR_FAILED_TO_DETECT2_2), NULL,
 										FrontendString_Get(STR_OKAY), FrontendString_Get(STR_CANCEL));
 								} else {
-									continuePlayback = FrontendDialog_ShowConfirmDialog(
+									result = FrontendDialog_ShowConfirmDialog(
 										FrontendString_Get(STR_FAILED_TO_DETECT1_1),
 										FrontendString_Get(STR_FAILED_TO_DETECT1_2), NULL,
 										FrontendString_Get(STR_OKAY), FrontendString_Get(STR_CANCEL));
 								}
-							}
-						} while (continuePlayback && requiredDisk != g_currentCdDisk);
-					}
+							} while (result);
+						}
 
-					if (continuePlayback) {
-						strcpy(g_mpRoster[0].name, g_pilotData.name);
-						g_mpRoster[0].playerId = 1;
-						g_mpRoster[0].rating = g_pilotData.pilotRating;
-						g_frontendMissionSessionMode = FRONTEND_MISSION_SESSION_SINGLEPLAYER;
-						g_pilotData.campaignMode = 0;
-						g_unusedFrontendMissionLaunchPrepared = 1;
-						FrontendScreen_SetCallbacks(FlightLoading_GetReadyScreen, NULL);
-						return 0;
-					}
-				}
+						if (result) {
+							strcpy(g_mpRoster[0].name, g_pilotData.name);
+							g_mpRoster[0].playerId = 1;
+							g_mpRoster[0].pilotRating = g_pilotData.pilotRating;
+							g_frontendMissionSessionMode = FRONTEND_MISSION_SESSION_SINGLEPLAYER;
+							g_pilotData.campaignMode = 0;
+							g_unusedFrontendMissionLaunchPrepared = 1;
+							FrontendScreen_SetCallbacks(FlightLoading_GetReadyScreen, NULL);
+							return 0;
+						}
 
-				g_filmRoomPendingAction = FILM_ROOM_ACTION_NONE;
-				g_frontendRightBarAnimState = 0;
-				if (g_gameConfig.sfxDatapadEnabled) {
-					FrontendSound_PlayUISound("panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
+						g_filmRoomPendingAction = FILM_ROOM_ACTION_NONE;
+						g_frontendRightBarAnimState = 0;
+						if (g_gameConfig.sfxDatapadEnabled) {
+							FrontendSound_PlayUISound("panelarm", 1, 0, 255,
+													  12 * g_gameConfig.sfxDatapadVolume, 63);
+						}
+					} else {
+						FrontendScreen_SetCallbacks(Concourse_Update, Concourse_Exit);
+					}
+					break;
 				}
-				return 0;
+				case FILM_ROOM_ACTION_EXIT_CONCOURSE:
+					g_filmFilePath[0] = '\0';
+					FrontendScreen_SetCallbacks(Concourse_Update, Concourse_Exit);
+					break;
 			}
 		}
-
-		g_filmFilePath[0] = '\0';
-		FrontendScreen_SetCallbacks(Concourse_Update, Concourse_Exit);
 		return 0;
 	}
 
 	FrontendDraw_RectAssign(&rect, 65, 60, 575, 75);
 	FrontendText_DrawCentered(12, FrontendString_Get(STR_FILM_ROOM), &rect, g_colorLightBlue);
 
-	if (g_filmRoomFilmList != NULL && g_filmRoomFilmList->count > 0 && FilmRoom_DrawFilmList(frameCounter) &&
-		g_filmRoomFilmList->count > 0) {
-		if (g_gameConfig.sfxDatapadEnabled) {
-			FrontendSound_PlayUISound("panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
+	if (g_filmRoomFilmList != NULL && g_filmRoomFilmList->count > 0) {
+		result = FilmRoom_DrawFilmList(frameCounter);
+		if (result && g_filmRoomFilmList->count > 0) {
+			if (g_gameConfig.sfxDatapadEnabled) {
+				FrontendSound_PlayUISound("panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
+			}
+			g_frontendRightBarAnimState = 2;
+			g_filmRoomPendingAction = FILM_ROOM_ACTION_PLAY_SELECTED_FILM;
 		}
-		g_frontendRightBarAnimState = 2;
-		g_filmRoomPendingAction = FILM_ROOM_ACTION_PLAY_SELECTED_FILM;
 	}
 
 	FilmRoom_UpdateRightBarAnimation();
@@ -440,8 +448,10 @@ int FilmRoom_Update(int frameCounter) {
 			FrontendDraw_RectCopy(&rect, &g_frontendSidebarButtonRects[9]);
 		}
 
-		if (FrontendButton_DrawSpriteWithHoverText(&rect, "back", "back", (void*)FrontendString_Get(STR_BACK),
-												   g_colorPaleBlue, g_colorLightBlue, 240, "jewelsound")) {
+		result =
+			FrontendButton_DrawSpriteWithHoverText(&rect, "back", "back", (void*)FrontendString_Get(STR_BACK),
+												   g_colorPaleBlue, g_colorLightBlue, 240, "jewelsound");
+		if (result) {
 			g_frontendRightBarAnimState = 2;
 			if (g_gameConfig.sfxDatapadEnabled) {
 				FrontendSound_PlayUISound("panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
@@ -451,9 +461,10 @@ int FilmRoom_Update(int frameCounter) {
 
 		if (g_frontendRightBarPanelIndex == 2) {
 			FrontendDraw_RectCopy(&rect, &g_frontendSidebarButtonRects[9]);
-			if (FrontendButton_DrawSpriteWithHoverText(
-					&rect, "connect", "connect", (void*)FrontendString_Get(STR_PLAY_FILM), g_colorPaleBlue,
-					g_colorLightBlue, 241, "jewelsound")) {
+			result = FrontendButton_DrawSpriteWithHoverText(
+				&rect, "connect", "connect", (void*)FrontendString_Get(STR_PLAY_FILM), g_colorPaleBlue,
+				g_colorLightBlue, 241, "jewelsound");
+			if (result) {
 				g_frontendRightBarAnimState = 2;
 				if (g_gameConfig.sfxDatapadEnabled) {
 					FrontendSound_PlayUISound("panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
@@ -463,7 +474,8 @@ int FilmRoom_Update(int frameCounter) {
 		}
 	}
 
-	if (FilmRoom_DrawLoadDeleteButtons() && g_filmRoomFilmList->count > 0) {
+	result = FilmRoom_DrawLoadDeleteButtons();
+	if (result && g_filmRoomFilmList->count > 0) {
 		if (g_gameConfig.sfxDatapadEnabled) {
 			FrontendSound_PlayUISound("panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
 		}
@@ -471,7 +483,8 @@ int FilmRoom_Update(int frameCounter) {
 		g_filmRoomPendingAction = FILM_ROOM_ACTION_PLAY_SELECTED_FILM;
 	}
 
-	return Frontend_HandleEscapeQuit(1) == 1;
+	result = Frontend_HandleEscapeQuit(1);
+	return result == 1;
 }
 
 // FUNCTION: XWA 0x572FE0

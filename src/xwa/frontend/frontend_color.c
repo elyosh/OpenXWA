@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_color.h"
 
 #include "xwa/frontend/frontend_display.h"
@@ -68,7 +70,6 @@ int g_pulseColorRamp[12];
 // GLOBAL: XWA 0x9F4A20
 int g_textShadeRamps[5][8];
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x528140
 int FrontendColor_GetIndexed(int index) { return g_indexedColors[index]; }
 

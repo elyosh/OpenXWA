@@ -24,20 +24,18 @@ typedef enum FlightResolutionMode {
 	FLIGHT_RES_1600x1200 = 5
 } FlightResolutionMode;
 
-typedef union FlightForceFeedbackSpeedSnapshot {
-	uint32_t packed;
-	uint16_t words[2];
+typedef struct FlightForceFeedbackSpeedSnapshot {
+	uint16_t targetSpeed;
+	uint16_t rollTarget;
+	uint32_t unused;
 } FlightForceFeedbackSpeedSnapshot;
-
-typedef union FlightCraftModelIndex {
-	uint32_t packed;
-	uint16_t words[2];
-} FlightCraftModelIndex;
 
 typedef enum GameActionKey {
 	KEY_NONE = 0x000,
 	KEY_BACKSPACE = 0x008,
 	KEY_TAB = 0x009,
+	/* Shift+Tab gives the same code. */
+	KEY_CTRL_ENTER = 0x00a,
 	KEY_ENTER = 0x00d,
 	KEY_ESCAPE = 0x01b,
 	KEY_SPACE = 0x020,
@@ -187,6 +185,7 @@ typedef enum GameActionKey {
 	KEY_THROTTLE_13 = 0x0e5,
 	KEY_THROTTLE_14 = 0x0e6,
 	KEY_THROTTLE_15 = 0x0e7,
+	KEY_ALT_F12 = 0x0fb,
 	KEY_MFD_OVERLAY = 0x12d,
 	KEY_HUD_TOGGLE = 0x12c,
 	KEY_CONSOLE_TOGGLE = 0x111,
@@ -208,7 +207,6 @@ typedef enum GameActionKey {
 #endif
 } GameActionKey;
 
-#pragma pack(push, 1)
 typedef struct RemotePlayerRenderSample {
 	int valid;
 	uint16_t objectSignature;
@@ -227,7 +225,6 @@ typedef struct RemotePlayerRenderSample {
 	uint16_t speedMagnitude;
 	int simStateTimestamp;
 } RemotePlayerRenderSample;
-#pragma pack(pop)
 
 typedef struct FlightNetWorldStateChunkPacket {
 	uint32_t packetType;
@@ -277,14 +274,16 @@ enum {
 
 typedef char xwa_flight_input_frame_record_size[(sizeof(FlightInputFrameRecord) == 0x08) ? 1 : -1];
 typedef char xwa_input_frame_size[(sizeof(InputFrame) == 0x14) ? 1 : -1];
-typedef char xwa_remote_player_render_sample_size[(sizeof(RemotePlayerRenderSample) == 0x30) ? 1 : -1];
 #ifdef XWA_MODERN
 /* The network input packet carries only the low 9 bits of a key. */
 typedef char xwa_throttle_flick_key_fits_network[(KEY_THROTTLE_PRESET_SILENT_DOWN < 0x200) ? 1 : -1];
 #endif
+#ifdef _M_IX86
+typedef char xwa_remote_player_render_sample_size[(sizeof(RemotePlayerRenderSample) == 0x30) ? 1 : -1];
 typedef char
 	xwa_remote_player_render_sample_world_x_offset[(offsetof(RemotePlayerRenderSample, worldX) == 0x6) ? 1
 																									   : -1];
+#endif
 
 extern int g_asyncFlag;
 extern int g_fpsSampleRingIndex;
@@ -386,21 +385,19 @@ extern uint16_t g_simStepScale;
 extern uint8_t g_flightRegionSessionGateMode;
 extern uint8_t g_dormantFlightRegionSessionEarlyReturnFlag;
 extern uint16_t g_unusedFlightSimStepScaleWordMirror;
-extern FlightCraftModelIndex g_curCraftModelIndex;
+extern uint16_t g_curCraftModelIndex;
 extern int g_flightNetClockProbeTimestamp;
 extern int g_flightNetPeerSilenceTicks[8];
 extern int g_flightNetRecoveryUiBlinkTime;
 extern int g_flightNetWorldStateAckReceivedFlag;
 extern int g_singleObjectUpdateOverrideIdx;
-extern uint32_t g_unusedForceFeedbackPrevSpeedSnapshotLo;
+extern FlightForceFeedbackSpeedSnapshot g_unusedForceFeedbackPrevSpeedSnapshot;
 extern FlightForceFeedbackSpeedSnapshot g_forceFeedbackLocalSpeedSnapshot;
-extern uint32_t g_forceFeedbackLocalSpeedSnapshotHigh;
 extern uint8_t g_unusedFlightAction140ToggleFlag;
-extern uint32_t g_unusedForceFeedbackPrevSpeedSnapshotHigh;
 extern uint32_t g_worldChecksum[16];
 extern uint32_t peerChecksum[16];
 extern int g_flightNetLocalResyncChecksums[128];
-extern int g_flightNetRemoteResyncChecksums[125];
+extern int g_flightNetRemoteResyncChecksums[126];
 extern FlightNetWorldStateChunkPacket g_flightNetWorldStateChunkPackets[16];
 extern int g_flightNetRecoverySavedInputTimestamp;
 extern int g_flightNetWorldChecksumResetAccumMs;
@@ -477,57 +474,14 @@ int Flight_ApplyWorldStateObjectPresenceMap(const uint8_t* presenceMap);
 int Flight_SaveWorldState(void);
 int Flight_ChecksumWorldState(int expectedChecksum, int serverTicks);
 void Flight_RestoreWorldState(void);
-#ifdef XWA_MODERN
-/* Write the world state's extension block. original_film.c uses them to
-   convert films from the original game. EncodeExtensionRecord writes the
-   record for `craft` in `objectSlot`. EncodeExtensionBlock writes the block
-   header, `count` records and an empty articulation list, and returns the
-   number of bytes written. */
-size_t FlightWorldState_ExtensionRecordSize(void);
-void FlightWorldState_EncodeExtensionRecord(uint8_t* dst, uint16_t objectSlot, const CraftData* craft);
-size_t FlightWorldState_EncodeExtensionBlock(uint8_t* dst, const uint8_t* records, uint16_t count);
-
-/* Where each part of a serialized world state ends, in bytes from its
-   start. The extension block runs from playersEnd to the end. */
-typedef struct FlightWorldStateSections {
-	size_t objectsEnd; /* the objects, with their mobile objects, craft and warheads */
-	size_t missionEnd; /* the flight groups, mission state, timers, plans and random seed */
-	size_t playersEnd; /* the players */
-} FlightWorldStateSections;
-
-/* Writes the world state to `buffer`, as Flight_SaveWorldState writes it to
-   the world-state buffer, and returns its size. Like snprintf, it writes
-   only what fits in `capacity` bytes: when the size is larger, the buffer
-   doesn't hold the whole state. Changes no game state. `sections` can be
-   NULL. */
-size_t Flight_SerializeWorldState(uint8_t* buffer, size_t capacity, FlightWorldStateSections* sections);
-#endif
 int Flight_CheckMissionEndAndExitRequest(void);
-int Flight_ApplyConfigToRuntime(GameConfig* oldConfig, GameConfig* newConfig);
 void Flight_UpdateDynamicMusicState(void);
 int Flight_UpdateFighterWarnings(char resetState);
 void Flight_RecomputeCraftSpeedFromPowerSettings(int objectIdx);
 void Flight_SlewObjectSpeedTowardTarget(int objectIdx, int targetSpeed, int allowDecel, int fracQ16);
-void Flight_ProcessPlayerActions(unsigned int playerIdx);
-void Flight_UpdateEntity(unsigned int playerIdx);
 void Flight_AdvanceOneStep(int targetTimestamp);
 void Flight_StepSimToTime(int targetTimestamp);
-#ifdef XWA_MODERN
-void Flight_ModernResetHighRateIntegration(void);
-/* Drops the AI turns that high-rate mode still has to apply. */
-void Flight_ModernResetAiTurns(void);
-/* While the options menu is open, runs one more step of it and returns 1.
-   Returns 0 when it isn't open. Flight timing resumes only after the menu
-   closes. */
-int Flight_ContinueOptionsModal(void);
-/* While the film name prompt of a stopped recording is open, runs one more
-   step of it and returns 1. It also returns 1 on the tick it closes. Returns
-   0 when no film is being saved. */
-int Flight_ContinueFilmSave(void);
-int Flight_IsFilmSavePending(void);
-#endif
 int Flight_PumpWindowMessages(void);
-int Pause_ProcessInput(void);
 int sub_4D4640(void);
 void Flight_UpdateActivePlayerCount(void);
 void Flight_UpdateTimers(void);
@@ -535,8 +489,6 @@ int FlightInput_HasKeyReady(void);
 int FlightInput_GetNextKey(void);
 uint16_t FlightInput_Read(int playerIdxOrSentinel);
 void FlightInput_ResetRuntimeState(void);
-ObjectIndex FilmOverlay_FindNextSelectableObject(ObjectIndex currentObjIdx, int16_t step, int unusedPlayerIdx,
-												 int excludedObjIdx);
 void FlightObject_InitMeshAnimationDefaults(int objIdx);
 void FlightObject_AnimateCrewMeshRotations(int objectIndex, int resetToNeutral);
 void FlightObject_UpdateDebrisAndTransientAnimations(void);

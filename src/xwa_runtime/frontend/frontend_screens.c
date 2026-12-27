@@ -11,16 +11,18 @@
 #include "xwa/frontend/film_room.h"
 #include "xwa/frontend/flight_loading.h"
 #include "xwa/frontend/frontend_dialog.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_screen.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/mission_briefing.h"
 #include "xwa/frontend/mission_debrief.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/frontend/tech_library.h"
+#include "xwa/net/frontend_net.h"
 #include "xwa_runtime/frontend/family_missions.h"
 #include "xwa_runtime/frontend/frontend_config.h"
 #include "xwa_runtime/frontend/frontend_geometry.h"
+#include "xwa_runtime/runtime/flight_task.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -254,9 +256,9 @@ static int screens_listed_layout(XwaScreenId screen) {
  * below them. */
 static int screens_stack_layout(int index, XwaScreenId* shown) {
 	for (; index >= 0; index--) {
-		const XwaScreenId screen =
-			screens_find(index == g_screenRunIndex && g_screenRunUpdate ? g_screenRunUpdate
-																		: g_screenStates[index].updateFn);
+		const XwaScreenId screen = screens_find(index == g_screenRunIndex && g_screenRunUpdate
+													? g_screenRunUpdate
+													: g_frontState.screenStates[index].updateFn);
 		int layout;
 
 		if (screen == SCREEN_NONE) {
@@ -308,8 +310,8 @@ static int screens_background_layout(void) {
 }
 
 void XwaFrontendScreens_NoteRun(void) {
-	g_screenRunIndex = g_screenStackTop;
-	g_screenRunUpdate = g_screenStates[g_screenStackTop].updateFn;
+	g_screenRunIndex = g_frontState.screenStackTop;
+	g_screenRunUpdate = g_frontState.screenStates[g_frontState.screenStackTop].updateFn;
 	g_screenFrames++;
 }
 
@@ -332,14 +334,15 @@ XwaFrontendLayout XwaFrontendScreens_Layout(void) {
 	screens_load();
 	/* The flight task draws the loading screen before the tick sets the scene
 	   kind, so the attached surfaces also mean it is shown. */
-	if (XwaSnapshot_SceneKind() == XWA_SCENE_LOADING || FlightLoading_AreFrontendSurfacesAttached()) {
+	if (XwaSnapshot_SceneKind() == XWA_SCENE_LOADING || XwaFlightTask_AreFrontendSurfacesAttached()) {
 		shown = SCREEN_LOADING;
 		layout = screens_listed_layout(SCREEN_LOADING);
 		if (layout < 0) {
 			layout = g_screenDefault;
 		}
 	} else {
-		layout = screens_stack_layout(g_screenRunIndex < 0 ? g_screenStackTop : g_screenRunIndex, &shown);
+		layout = screens_stack_layout(g_screenRunIndex < 0 ? g_frontState.screenStackTop : g_screenRunIndex,
+									  &shown);
 	}
 	/* The layout of the background image replaces the screen's layout. */
 	if (background >= 0) {

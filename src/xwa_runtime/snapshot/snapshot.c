@@ -48,11 +48,13 @@
 #include "xwa/frontend/frontend_draw.h"
 #include "xwa/frontend/frontend_image.h"
 #include "xwa/frontend/frontend_mission.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/camera/camera_shadow.h"
 #include "xwa_runtime/models/gunner_seats.h"
 
 #include <math.h>
@@ -401,7 +403,7 @@ void XwaSnapshot_Commit(void) {
 	s->game_time_ticks = g_filmPlaybackMode >= 2 ? g_filmStepInputTimestamp : g_gameTime;
 	s->host_time_us = XwaTime_GetElapsedUs();
 	s->frontend_layout = (uint8_t)XwaFrontendScreens_TakeFrameLayout();
-	s->offscreen_restore_enabled = g_offscreenRestoreEnabled;
+	s->offscreen_restore_enabled = g_frontState.offscreenRestoreEnabled;
 	snapshot_capture_frontend_assets(s);
 	XwaSnapshotExport_CaptureOptAssets(s);
 	XwaSnapshotExport_CaptureTextureAssets(s);
@@ -451,8 +453,8 @@ void XwaSnapshot_Commit(void) {
 	}
 	{
 		size_t n = 0;
-		while (n < sizeof s->cursor_sprite - 1 && g_cursorSpriteName[n] != '\0') {
-			s->cursor_sprite[n] = g_cursorSpriteName[n];
+		while (n < sizeof s->cursor_sprite - 1 && g_frontState.cursorSpriteName[n] != '\0') {
+			s->cursor_sprite[n] = g_frontState.cursorSpriteName[n];
 			n++;
 		}
 		s->cursor_sprite[n] = '\0';
@@ -537,23 +539,25 @@ void XwaSnapshot_SetEmitTarget(XwaEmitTarget target) { g_emit_target = target; }
 
 void XwaSnapshot_BeginCursor(void) {
 	g_cursor_target = XWA_EMIT_TARGET_CURSOR;
-	XwaSnapshot_EmitSurfaceEvent(XWA_SURFACE_EVENT_CURSOR, g_mouseX, g_mouseY, g_mouseX + g_cursorWidth - 1,
-								 g_mouseY + g_cursorHeight - 1);
+	XwaSnapshot_EmitSurfaceEvent(XWA_SURFACE_EVENT_CURSOR, g_frontState.mouseX, g_frontState.mouseY,
+								 g_frontState.mouseX + g_frontState.cursorWidth - 1,
+								 g_frontState.mouseY + g_frontState.cursorHeight - 1);
 	/* The built-in mask writes pixels directly instead of using a sprite blitter. */
-	if (!g_cursorSpriteName[0] && g_cursorMaskPixels) {
-		for (int y = 0; y < g_cursorHeight; y++) {
-			for (int x = 0; x < g_cursorWidth; x++) {
-				const unsigned mask = g_cursorMaskPixels[y * g_cursorWidth + x];
-				if ((g_displayBpp == 8 && mask) || (g_displayBpp == 16 && (mask == 1 || mask == 255))) {
+	if (!g_frontState.cursorSpriteName[0] && g_frontState.cursorMaskPixels) {
+		for (int y = 0; y < g_frontState.cursorHeight; y++) {
+			for (int x = 0; x < g_frontState.cursorWidth; x++) {
+				const unsigned mask = g_frontState.cursorMaskPixels[y * g_frontState.cursorWidth + x];
+				if ((g_frontState.displayBpp == 8 && mask) ||
+					(g_frontState.displayBpp == 16 && (mask == 1 || mask == 255))) {
 					uint32_t color = mask == 1 ? 0x001f : 0xffff;
-					if (g_displayBpp == 8) {
-						const FrontendPaletteEntry* entry = &g_displayPalette[mask];
-						color = ((uint32_t)(entry->peRed >> 3) << (g_pixelFormat555 ? 10 : 11)) |
-								((uint32_t)(entry->peGreen >> (g_pixelFormat555 ? 3 : 2)) << 5) |
+					if (g_frontState.displayBpp == 8) {
+						const FrontendPaletteEntry* entry = &g_frontState.displayPalette[mask];
+						color = ((uint32_t)(entry->peRed >> 3) << (g_frontState.pixelFormat555 ? 10 : 11)) |
+								((uint32_t)(entry->peGreen >> (g_frontState.pixelFormat555 ? 3 : 2)) << 5) |
 								(entry->peBlue >> 3);
 					}
-					XwaSnapshot_EmitPaint(XWA_PAINT_PIXEL, g_mouseX + x, g_mouseY + y, g_mouseX + x,
-										  g_mouseY + y, 0, 0, color);
+					XwaSnapshot_EmitPaint(XWA_PAINT_PIXEL, g_frontState.mouseX + x, g_frontState.mouseY + y,
+										  g_frontState.mouseX + x, g_frontState.mouseY + y, 0, 0, color);
 				}
 			}
 		}
@@ -755,10 +759,14 @@ static const XwaGeometryAtlas* binding_video(const char* fileName) {
 	return atlas && atlas->video[0] ? atlas : NULL;
 }
 
-void XwaSnapshot_NoteResourceBinding(const char* fileName, const char* name, int frame_count) {
-	if (!fileName || !name || !fileName[0] || !name[0]) {
+void XwaSnapshot_NoteResource(const char* fileName, const char* name) {
+	const int resource = FrontImage_FindResourceByName(name);
+	int frame_count;
+
+	if (!fileName || !fileName[0] || resource < 0 || !g_frontState.resourceTable[resource].desc) {
 		return;
 	}
+	frame_count = g_frontState.resourceTable[resource].desc->frameCount;
 	char file[XWA_SNAP_FRONTEND_FILE_MAX];
 	binding_normalize_file(fileName, file, sizeof file);
 	uint16_t frames = frame_count > 0 && frame_count <= UINT16_MAX ? (uint16_t)frame_count : 1;
@@ -1644,7 +1652,7 @@ void XwaSnapshot_CaptureFlight(void) {
 	c->world_pos[1] = vs->savedTargetY;
 	c->world_pos[2] = vs->savedTargetZ;
 	XwaSnapshotCamera_PositionFraction(c->world_pos, c->world_pos_fraction);
-	FVIEW_CopyRenderCameraRows(c->rows);
+	XwaCameraShadow_CopyRows(c->rows);
 	c->view_pitch = vs->viewPitch;
 	c->view_yaw = vs->viewYaw;
 	c->view_roll = vs->viewRoll;
@@ -1770,7 +1778,7 @@ void XwaSnapshot_CaptureFlight(void) {
 				k->inverted = (uint8_t)XwaGunnerSeats_Value(pobj->objectType, k->seat - 1,
 															XWA_GUNNER_SEAT_INVERTED, k->seat == 2);
 				if (turretType != 0) {
-					handle = g_loadedModels.byObjectType[turretType];
+					handle = g_loadedModels[turretType];
 				}
 				if (pobj->mobj != NULL && pobj->mobj->pCraft != NULL) {
 					k->aim_angle_a = (int16_t)pobj->mobj->pCraft->turretAim.aimAngleA[(k->seat - 1) & 1];
@@ -1935,7 +1943,7 @@ void XwaSnapshot_EmitGlyphFrac(int font_size, unsigned char ch, int x, int x_fra
 	/* Record the color the glyph is actually drawn with: the engine's
 	 * blitter fades it while the text fade-in timer runs (every
 	 * FrontendText_Draw* loop passes allowColorRemap=1). */
-	if (color != 0 && g_glyphScratchTtl != 0) {
+	if (color != 0 && g_frontState.glyphScratchTtl != 0) {
 		color = FrontImage_GetFadedGlyphColor16((uint16_t)color);
 	}
 	if (s->glyph_count >= XWA_SNAP_MAX_GLYPHS) {

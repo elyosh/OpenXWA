@@ -1,5 +1,8 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/concourse.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/compat/crt_random.h"
 #include "xwa_runtime/frontend/concourse_layout.h"
 #include "xwa_runtime/frontend/concourse_planet.h"
 #include "xwa_runtime/frontend/family_missions.h"
@@ -12,10 +15,10 @@
 
 #include "xwa/assets/file_io.h"
 #include "xwa/assets/sprite_resource.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/audio/music.h"
 #include "xwa/config/game_config.h"
 #include "xwa/config/pilot.h"
+#include "xwa/flight/user.h"
 #include "xwa/frontend/briefing_room.h"
 #include "xwa/frontend/combat_sim_menu.h"
 #include "xwa/frontend/family_transport_room.h"
@@ -32,17 +35,18 @@
 #include "xwa/frontend/frontend_mission.h"
 #include "xwa/frontend/frontend_mission_list.h"
 #include "xwa/frontend/frontend_mission_session.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_scratch.h"
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/frontend_wave_stream.h"
 #include "xwa/frontend/mission_setup.h"
-#include "xwa/frontend/net_transport.h"
 #include "xwa/frontend/skirmish.h"
 #include "xwa/frontend/tech_library.h"
+#include "xwa/net/frontend_net.h"
+#include "xwa/net/net.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/time.h"
@@ -59,7 +63,6 @@ enum {
 	CONCOURSE_PLANET_GROUP_ID_BASE = 15009,
 };
 
-// GLOBAL: XWA 0xABC96C
 extern int g_currentCdDisk;
 
 // GLOBAL: XWA 0x7838A4
@@ -96,7 +99,6 @@ int Concourse_FreeBackground(void) {
 	return 1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x55DCA0
 int Concourse_LoadPlanetSprite(int planetId) {
 #ifdef XWA_MODERN
@@ -733,7 +735,7 @@ int Concourse_Update(int frameCounter) {
 			g_optIsHost = 0;
 			g_frontendMissionSessionMode = FRONTEND_MISSION_SESSION_NET_HOST;
 			g_gameConfig.networkType = NET_TRANSPORT_TCPIP;
-			isHost = 1;
+			g_missionSetupIsHost = 1;
 			FrontendDisplay_FlipDirectDrawToGDISurface();
 			strcpy(g_frontendScratchBuffer, g_gameConfig.ipAddress);
 			port = g_gameConfig.firewall ? g_gameConfig.portNumber : 0;
@@ -741,8 +743,8 @@ int Concourse_Update(int frameCounter) {
 			localPlayerInfo[0] = (char)g_pilotData.pilotRating + 1;
 			localPlayerInfo[1] = '\0';
 			FrontendCursor_ShowOsCursor();
-			if (!Net_StartNetworkSession(*(const XwaGuid*)&g_frontendNetXwaDirectPlayAppGuid, localPlayerInfo,
-										 g_pilotData.name, isHost, g_pilotData.multiplayerGameName,
+			if (!Net_StartNetworkSession(g_frontendNetXwaDirectPlayAppGuid, localPlayerInfo, g_pilotData.name,
+										 g_missionSetupIsHost, g_pilotData.multiplayerGameName,
 										 g_gameConfig.networkType, 0, 0, g_frontendScratchBuffer, NULL)) {
 				FrontendDisplay_UnlockBackBuffer();
 				FrontendCursor_HideOsCursor();
@@ -759,7 +761,7 @@ int Concourse_Update(int frameCounter) {
 				memset(g_mpRoster, 0, sizeof(g_mpRoster));
 				strcpy(g_mpRoster[0].name, g_pilotData.name);
 				g_mpRoster[0].playerId = Net_GetLocalPlayerId();
-				g_mpRoster[0].rating = g_pilotData.pilotRating;
+				g_mpRoster[0].pilotRating = g_pilotData.pilotRating;
 				FrontendScreen_SetCallbacks(MissionSetup_Update, MissionSetup_Exit);
 			}
 

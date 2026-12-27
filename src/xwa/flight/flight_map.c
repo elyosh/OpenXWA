@@ -17,18 +17,21 @@
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/damage.h"
 #include "xwa/flight/object/object.h"
-#include "xwa/math/fixed.h"
+#include "xwa/flight/object/static.h"
+#include "xwa/flight/user.h"
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer.h"
 #include "xwa/render/renderer_internal.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 // GLOBAL: XWA 0x749AB8
 int g_unusedFlightMapRenderFlag;
 
+// GLOBAL: XWA 0x5A9AD8
 const uint16_t g_flightMapIconByObjectType[OBJ_NoAsset_222 + 1] = {
-#include "flight_map_icons.inc"
+#include "xwa/flight/flight_map_icons.inc"
 };
 
 // FUNCTION: XWA 0x49F540
@@ -38,8 +41,8 @@ void RenderList_Reset(void) {
 }
 
 // FUNCTION: XWA 0x49F460
-void RenderList_QueueObject(int objectIdx, int sortDepth, int viewX, int viewY, int viewZ, int cullFlags,
-							int projectedRadius) {
+extern __inline void RenderList_QueueObject(int objectIdx, int sortDepth, int viewX, int viewY, int viewZ,
+											int cullFlags, int projectedRadius) {
 	if (g_renderObjectListCount >= RENDER_OBJECT_LIST_CAPACITY) {
 		return;
 	}
@@ -447,11 +450,11 @@ void FlightMap_UpdateCamera(int playerIdx) {
 								(int16_t)g_players[playerIdx].viewState.hudAimY, NULL, -1);
 		if (g_players[playerIdx].viewState.cameraFocusObjIdx != 0xffff) {
 			g_players[playerIdx].viewState.savedTargetX -=
-				Xwa_Q15MulReuseFirstSlot(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_X);
+				Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_X);
 			g_players[playerIdx].viewState.savedTargetY -=
-				Xwa_Q15MulReuseFirstSlot(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Y);
+				Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Y);
 			g_players[playerIdx].viewState.savedTargetZ -=
-				Xwa_Q15MulReuseFirstSlot(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Z);
+				Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Z);
 		}
 		return;
 	}
@@ -495,11 +498,11 @@ void FlightMap_UpdateCamera(int playerIdx) {
 
 	if (g_players[playerIdx].viewState.cameraFocusObjIdx != 0xffff) {
 		g_players[playerIdx].viewState.savedTargetX -=
-			Xwa_Q15MulReuseFirstSlot(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_X);
+			Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_X);
 		g_players[playerIdx].viewState.savedTargetY -=
-			Xwa_Q15MulReuseFirstSlot(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Y);
+			Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Y);
 		g_players[playerIdx].viewState.savedTargetZ -=
-			Xwa_Q15MulReuseFirstSlot(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Z);
+			Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Z);
 	}
 
 	if (g_players[playerIdx].viewState.aimTargetIdx != 0xffff) {
@@ -818,16 +821,14 @@ void FlightMap_DrawObjectPass(int pass) {
 														   g_objectTable[objectIdx].angleD,
 														   &g_objectTable[objectIdx]);
 								}
-								g_camRelWorldX += Xwa_Q15MulReuseFirstSlot(0x100, mobj->moveX);
-								g_camRelWorldY += Xwa_Q15MulReuseFirstSlot(0x100, mobj->moveY);
+								g_camRelWorldX += Math_MulQ15(0x100, mobj->moveX);
+								g_camRelWorldY += Math_MulQ15(0x100, mobj->moveY);
 								if (mobj->speed >= 0x400u) {
 									g_camRelWorldX += mobj->moveX;
 									g_camRelWorldY += mobj->moveY;
 								} else {
-									g_camRelWorldX +=
-										Xwa_Q15MulReuseFirstSlot((int)(32 * mobj->speed), mobj->moveX);
-									g_camRelWorldY +=
-										Xwa_Q15MulReuseFirstSlot((int)(32 * mobj->speed), mobj->moveY);
+									g_camRelWorldX += Math_MulQ15((int)(32 * mobj->speed), mobj->moveX);
+									g_camRelWorldY += Math_MulQ15((int)(32 * mobj->speed), mobj->moveY);
 								}
 
 								nextViewX = TRANSFM2_CamMatDotRow0(
@@ -1399,10 +1400,6 @@ void FlightMap_DrawObjectBoxCorners(int x, int y, int width, int height, uint8_t
 	FlightSurface_Unlock();
 }
 
-static const uint8_t s_pickPrimaryGenusDispatch[GENUS_WeaponEmplacement + 1] = {
-	0, 0, 0, 0, 0, 0, 3, 3, 3, 1, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2,
-};
-
 // FUNCTION: XWA 0x4A0FB0
 int FlightMap_PickObjectNearestScreenCenter(int playerIdx) {
 	uint8_t mapCameraState;
@@ -1445,43 +1442,45 @@ int FlightMap_PickObjectNearestScreenCenter(int playerIdx) {
 			obj = &g_objectTable[objectIdx];
 			objectType = obj->objectType;
 			if (objectType != OBJ_None) {
-				unsigned int genusId;
+				switch (obj->genusId) {
+					case GENUS_Fighter:
+					case GENUS_Transport:
+					case GENUS_Utility:
+					case GENUS_Freighter:
+					case GENUS_Starship:
+					case GENUS_Platform:
+					case GENUS_SatelliteBuoy:
+					case GENUS_Container:
+					case GENUS_PilotDroid:
+					case GENUS_WeaponEmplacement:
+						if (RenderList_ProjectObjectBoundsForCulling(
+								objectIdx, g_objectTypes[objectType].maxBoundsExtent, playerIdx)) {
+							int projectedX;
+							int projectedY;
+							int score;
 
-				genusId = obj->genusId;
-				if (genusId <= GENUS_WeaponEmplacement) {
-					switch (s_pickPrimaryGenusDispatch[genusId]) {
-						case 0:
-						case 1:
-						case 2:
-							if (RenderList_ProjectObjectBoundsForCulling(
-									objectIdx, g_objectTypes[objectType].maxBoundsExtent, playerIdx)) {
-								int projectedX;
-								int projectedY;
-								int score;
+							projectedX = (viewX << perspShift) / viewZ;
+							projectedY = (viewY << perspShift) / viewZ;
+							score = projectedX * projectedX + projectedY * projectedY;
 
-								projectedX = (viewX << perspShift) / viewZ;
-								projectedY = (viewY << perspShift) / viewZ;
-								score = projectedX * projectedX + projectedY * projectedY;
+							if (objectIdx == (uint32_t)g_players[playerIdx].viewState.aimTargetIdx ||
+								objectIdx == (uint32_t)g_players[playerIdx].viewState.cameraFocusObjIdx) {
+								int biasX;
+								int biasY;
 
-								if (objectIdx == (uint32_t)g_players[playerIdx].viewState.aimTargetIdx ||
-									objectIdx == (uint32_t)g_players[playerIdx].viewState.cameraFocusObjIdx) {
-									int biasX;
-									int biasY;
-
-									biasX = g_screenWidth >> 4;
-									biasY = g_screenHeight >> 4;
-									score += biasX * biasX + biasY * biasY;
-								}
-
-								if (score < bestScore) {
-									bestScore = score;
-									bestObjectIdx = objectIdx;
-								}
+								biasX = g_screenWidth >> 4;
+								biasY = g_screenHeight >> 4;
+								score += biasX * biasX + biasY * biasY;
 							}
-							break;
-						default:
-							break;
-					}
+
+							if (score < bestScore) {
+								bestScore = score;
+								bestObjectIdx = objectIdx;
+							}
+						}
+						break;
+					default:
+						break;
 				}
 			}
 			++objectIdx;
@@ -1535,25 +1534,6 @@ int FlightMap_PickObjectNearestScreenCenter(int playerIdx) {
 	return bestObjectIdx;
 }
 
-static __inline void FlightMap_QueueDynamicRenderObject(int objectIdx, int sortDepth, int viewPosX,
-														int viewPosY, int viewPosZ, int cullFlags,
-														int projectedRadius) {
-	if (g_renderObjectListCount >= RENDER_OBJECT_LIST_CAPACITY) {
-		return;
-	}
-
-	g_renderObjectListEntries[g_renderObjectListCount].sortDepth = sortDepth;
-	g_renderObjectListEntries[g_renderObjectListCount].objectIdx = objectIdx;
-	g_renderObjectListEntries[g_renderObjectListCount].next = g_renderListHead;
-	g_renderObjectListEntries[g_renderObjectListCount].viewX = viewPosX;
-	g_renderObjectListEntries[g_renderObjectListCount].viewY = viewPosY;
-	g_renderObjectListEntries[g_renderObjectListCount].viewZ = viewPosZ;
-	g_renderObjectListEntries[g_renderObjectListCount].cullFlags = cullFlags;
-	g_renderObjectListEntries[g_renderObjectListCount].projectedRadius = projectedRadius;
-	g_renderListHead = &g_renderObjectListEntries[g_renderObjectListCount];
-	++g_renderObjectListCount;
-}
-
 // FUNCTION: XWA 0x49EAD0
 void FlightMap_RenderView(void) {
 	uint32_t objectIdx;
@@ -1586,8 +1566,7 @@ void FlightMap_RenderView(void) {
 			case GENUS_WeaponEmplacement:
 				if (RenderList_ProjectObjectBoundsForCulling(
 						(uint16_t)objectIdx, g_objectTypes[objectType].maxBoundsExtent, g_localPlayer)) {
-					FlightMap_QueueDynamicRenderObject((int)objectIdx, viewZ, viewX, viewY, viewZ, 0x1f,
-													   g_screenWidth);
+					RenderList_QueueObject((int)objectIdx, viewZ, viewX, viewY, viewZ, 0x1f, g_screenWidth);
 				}
 				break;
 
@@ -1597,8 +1576,7 @@ void FlightMap_RenderView(void) {
 			case GENUS_Explosion:
 				if (FlightView_IsObjectSphereVisible((int)objectIdx,
 													 g_objectTypes[objectType].maxBoundsExtent)) {
-					FlightMap_QueueDynamicRenderObject((int)objectIdx, viewZ, viewX, viewY, viewZ, 0x1f,
-													   g_screenWidth);
+					RenderList_QueueObject((int)objectIdx, viewZ, viewX, viewY, viewZ, 0x1f, g_screenWidth);
 				}
 				break;
 

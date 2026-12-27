@@ -12,13 +12,6 @@ extern "C" {
 
 enum { XWA_PLAYER_COUNT = 8 };
 
-#pragma pack(push, 1)
-#define XWA_PLAYER_PACKED_STRUCT
-#if defined(__GNUC__) || defined(__clang__)
-#undef XWA_PLAYER_PACKED_STRUCT
-#define XWA_PLAYER_PACKED_STRUCT __attribute__((packed))
-#endif
-
 typedef uint8_t PlayerHyperspacePhase;
 enum {
 	PLAYER_HYPERSPACE_PHASE_NONE = 0,
@@ -27,7 +20,9 @@ enum {
 	PLAYER_HYPERSPACE_REGION_TRANSFER = 4,
 };
 
-typedef struct XWA_PLAYER_PACKED_STRUCT MfdCommandMenuState {
+/* The world state contains the players with the layout of the exe. */
+#pragma pack(push, 1)
+typedef struct MfdCommandMenuState {
 	uint8_t gap0[2];
 	uint8_t commandableTargetCount;
 	uint8_t selectedTargetSlot;
@@ -41,7 +36,7 @@ typedef struct XWA_PLAYER_PACKED_STRUCT MfdCommandMenuState {
 	uint8_t gap6C[6];
 } MfdCommandMenuState;
 
-typedef struct XWA_PLAYER_PACKED_STRUCT MfdState {
+typedef struct MfdState {
 	uint8_t enabled[3];
 	char savedSideEnabled[2];
 	uint8_t consolePageAvailable;
@@ -55,7 +50,7 @@ typedef struct XWA_PLAYER_PACKED_STRUCT MfdState {
 	uint8_t reinforcementCommandAvailable;
 } MfdState;
 
-typedef struct XWA_PLAYER_PACKED_STRUCT PlayerMissionRuntimeStats {
+typedef struct PlayerMissionRuntimeStats {
 	int missionScore;
 	int missionBonusScoreTenths;
 	int ratingPromoPoints;
@@ -69,7 +64,7 @@ typedef struct XWA_PLAYER_PACKED_STRUCT PlayerMissionRuntimeStats {
 	uint16_t ionHitsScored;
 } PlayerMissionRuntimeStats;
 
-typedef struct XWA_PLAYER_PACKED_STRUCT PerMissionKills {
+typedef struct PerMissionKills {
 	uint16_t warheadHits;
 	uint16_t field2;
 	uint16_t numSpecialInspected;
@@ -97,12 +92,12 @@ typedef struct XWA_PLAYER_PACKED_STRUCT PerMissionKills {
 	uint16_t killedByAiRating;
 } PerMissionKills;
 
-typedef struct XWA_PLAYER_PACKED_STRUCT PlayerNetworkRuntimeTail {
+typedef struct PlayerNetworkRuntimeTail {
 	uint16_t flightResolutionMode;
 	int directPlayId;
 } PlayerNetworkRuntimeTail;
 
-typedef struct XWA_PLAYER_PACKED_STRUCT PlayerHyperspaceRuntime {
+typedef struct PlayerHyperspaceRuntime {
 	uint8_t targetRegionOrMode;
 	uint8_t hyperBuoyPromptCooldown;
 	uint8_t regionTransferArrivalCounted[5];
@@ -110,7 +105,7 @@ typedef struct XWA_PLAYER_PACKED_STRUCT PlayerHyperspaceRuntime {
 	uint8_t targetBoxEnabled;
 } PlayerHyperspaceRuntime;
 
-typedef struct XWA_PLAYER_PACKED_STRUCT PlayerViewState {
+typedef struct PlayerViewState {
 	int savedTargetX;
 	int savedTargetY;
 	int savedTargetZ;
@@ -145,7 +140,7 @@ typedef struct XWA_PLAYER_PACKED_STRUCT PlayerViewState {
 	uint16_t gap_4B;
 } PlayerViewState;
 
-typedef struct XWA_PLAYER_PACKED_STRUCT PlayerData {
+typedef struct PlayerData {
 	int objectIndex;
 	unsigned int boundObjectSignature;
 	uint16_t pilotRating;
@@ -242,6 +237,7 @@ typedef struct XWA_PLAYER_PACKED_STRUCT PlayerData {
 	int impactDamageCooldownTime;
 	uint8_t hasCheckpointFlag;
 } PlayerData;
+#pragma pack(pop)
 
 typedef char xwa_mfd_command_menu_state_size[(sizeof(MfdCommandMenuState) == 0x72) ? 1 : -1];
 typedef char xwa_mfd_state_size[(sizeof(MfdState) == 0x83) ? 1 : -1];
@@ -252,9 +248,6 @@ typedef char xwa_player_network_runtime_tail_size[(sizeof(PlayerNetworkRuntimeTa
 typedef char xwa_player_view_state_size[(sizeof(PlayerViewState) == 0x4d) ? 1 : -1];
 typedef char xwa_player_data_size[(sizeof(PlayerData) == 0xbcf) ? 1 : -1];
 
-#pragma pack(pop)
-#undef XWA_PLAYER_PACKED_STRUCT
-
 extern PlayerData g_players[XWA_PLAYER_COUNT];
 extern PlayerData g_localPlayerSnapshotOnFlightExit;
 extern PlayerViewState g_filmOverlayViewState;
@@ -264,45 +257,11 @@ extern uint8_t g_padlockMouseLookEnabled;
 extern uint8_t g_padlockMouseLookInvertPitch;
 extern uint8_t g_padlockMouseLookIgnoreNextDelta;
 
-void Player_EmitRemotePlayerDepartedMessages(unsigned int playerIdx);
-void Player_ReleaseCarriedObject(unsigned int playerIdx);
-void Player_AutoGunnerToggle(unsigned int playerIdx);
-void Player_HandlePickupCommand(unsigned int playerIdx);
-void Player_HandleDockBoardCommand(unsigned int playerIdx);
-void Player_HandleReportInCommand(int playerIdx, int targetObjIdx);
-void Player_HandleResupplyCommand(int playerIdx, int targetObjIdx);
-void Player_HandleEvadeCommand(int playerIdx, int targetObjIdx);
-void Player_HandleHyperspaceCommand(struct CraftData* craft, unsigned int playerIdx, char hyperMode);
-void Player_IssueAiWingmanTargetOrder(uint16_t targetObjIdx, int wingmanObjIdx, int16_t hudMessageId,
-									  uint16_t voiceVariant, int playerIdx);
-void Player_HandleCoverMeCommand(int playerIdx, int targetObjIdx);
 int Player_UnbindFromCurrentCraft(int playerIdx, int requireAnotherOwnedCraft, int restoreMissionAiPlan);
 int Player_BindToAvailableCraft(unsigned int playerIdx, unsigned int previousObjIdx,
 								unsigned int preferredObjectSignature, int resetTargetState);
-int Player_FindLinkedGunnerForFlightGroup(int playerIdx);
-int Player_FindNearestEnemyFighter(int playerIdx, int excludeObjIdx);
-int16_t Player_FindAttackerOfTarget(uint16_t targetObjIdx, int16_t playerObjIdx);
-uint16_t Player_PickTargetInSight(int playerIdx);
-void Player_StartPostDestructionState(unsigned int playerIdx, unsigned int killerObjIdx, int killerPlayerIdx);
-int Player_HandleCraftDestruction(unsigned int playerIdx);
-void Player_UpdateParticipationState(void);
-void Player_EndFlightParticipation(int playerIdx);
-int Player_AppendKillMessageActorName(unsigned int msgSlot, char* nameBuffer, int objIdx);
 void Player_SaveCraftSettings(int playerIdx);
-void Player_UpdateHudViewForCameraFocus(int playerIdx);
 int Player_ResetGunnerSeatCameraState(unsigned int playerIdx, int objectIndex, int resetFlags);
-void Player_CycleGunnerSeat(int playerIdx, void* forcePilotFlag);
-void Player_StepExtView(int playerIdx);
-void Player_ComputePolarToObjectRef(int playerIdx, unsigned int objectRef);
-int8_t Player_CanRadioCommandCraft(unsigned int targetObjIdx, int playerIdx);
-void Player_SetTarget(uint16_t newTargetObjIdx, unsigned int playerIdx);
-void Player_ValidateCurrentTargets(int playerIdx);
-void Player_ValidateAllCurrentTargets(void);
-uint16_t Player_CycleTargetAnyIFF(int startObjIdx, int direction, int playerIdx);
-uint16_t Player_CycleTarget(int startObjIdx, int direction, int playerIdx, int iffCategory, char modeFlags);
-int16_t Player_FindNearestObjective(int goalCondType, int playerIdx);
-int Player_HasAvailableOwnedCraft(int playerIdx);
-void Player_TransferShieldBankEnergy(uint16_t dstBank, uint16_t srcBank, int playerIdx);
 
 #ifdef __cplusplus
 }

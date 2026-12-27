@@ -1,9 +1,12 @@
+// FLAGS: XWA /O2 /Og- /Oi-
+
 #include "xwa/render/renderer_internal.h"
 #include "xwa/render/std3d_device.h"
 
 // GLOBAL: XWA 0x5ABC30
 const float g_std3DFrameIncrement = 1.0f;
 
+// FUNCTION: XWA 0x44A5E0
 int Renderer_FlushTextureCacheAndReturnTrue(void) {
 	std3D_FlushTextureCache();
 	return 1;
@@ -12,7 +15,6 @@ int Renderer_FlushTextureCacheAndReturnTrue(void) {
 /* std3D_FreePalettes @0x593E0D and std3D_CreatePaletteForTexture @0x593E7B live in
  * std3d_texture.c with the palette list. */
 
-// FLAGS: /O2 /Og- /Oi-
 // FUNCTION: XWA 0x593610
 void std3D_LockVBuffer(Std3DVBuffer* pVBuffer) {
 	if (pVBuffer->storageType == 1 && pVBuffer->lockCount == 0) {
@@ -633,11 +635,7 @@ char std3D_ExecuteBuffer(void) {
 }
 
 // FUNCTION: XWA 0x598396
-int std3D_BuildViewportQuad(const Std3DViewportRect* rect) {
-	if (rect == NULL) {
-		return 0;
-	}
-
+void std3D_BuildViewportQuad(const Std3DViewportRect* rect) {
 	memcpy(&g_std3DQuadRect, rect, sizeof(g_std3DQuadRect));
 	memset(g_std3DQuadVerts, 0, sizeof(g_std3DQuadVerts));
 	g_std3DQuadVerts[0].sx = (float)g_std3DQuadRect.x;
@@ -649,16 +647,16 @@ int std3D_BuildViewportQuad(const Std3DViewportRect* rect) {
 	g_std3DQuadVerts[3].sx = (float)g_std3DQuadRect.x;
 	g_std3DQuadVerts[3].sy = (float)(g_std3DQuadRect.y + g_std3DQuadRect.height);
 
-	memset(g_std3DQuadTris, 0, sizeof(g_std3DQuadTris));
 	g_std3DQuadTris[0].v0 = 0;
 	g_std3DQuadTris[0].v1 = 1;
 	g_std3DQuadTris[0].v2 = 2;
+	g_std3DQuadTris[0].texture = NULL;
 	g_std3DQuadTris[0].flags = 0x8200;
 	g_std3DQuadTris[1].v0 = 0;
 	g_std3DQuadTris[1].v1 = 2;
 	g_std3DQuadTris[1].v2 = 3;
+	g_std3DQuadTris[1].texture = NULL;
 	g_std3DQuadTris[1].flags = 0x8200;
-	return g_std3DQuadRect.y + g_std3DQuadRect.height;
 }
 
 // FUNCTION: XWA 0x599D95
@@ -919,4 +917,4 @@ void std3D_Shutdown(void) {
 	g_std3DStartupDone = 0;
 }
 
-/* Renderer_InitD3DDevice @0x441EE0 lives in std3d_device.c with the device chain. */
+/* Renderer_InitD3DDevice @0x441EE0 lives in render_scene_core.c. */

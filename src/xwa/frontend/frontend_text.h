@@ -1,11 +1,11 @@
 #ifndef XWA_FRONTEND_FRONTEND_TEXT_H
 #define XWA_FRONTEND_FRONTEND_TEXT_H
 
-#include <stddef.h>
-#include <stdint.h>
-
 #include "xwa/frontend/frontend_color.h"
 #include "xwa/frontend/frontend_rect.h"
+
+#include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -23,15 +23,6 @@ typedef struct BitmapFont {
 } BitmapFont;
 
 /* Frontend text/glyph globals shared with FrontImage glyph rendering. */
-extern int g_textColorCodes[6];
-extern BitmapFont g_fontSlots[10];
-extern BitmapFont* g_fontBySize[256];
-extern int g_glyphGradientBg;
-extern int g_glyphGradientFgCached;
-extern int g_glyphGradientLut[32];
-extern int g_glyphScratchTtl;
-extern int g_glyphScratchReload;
-extern uint16_t g_glyphScratchBuffer[65536];
 extern int g_textFieldCursorCharIndex;
 extern int g_textFieldLength;
 extern int g_activeTextFieldId;

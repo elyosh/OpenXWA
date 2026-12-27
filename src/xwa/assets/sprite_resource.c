@@ -1,56 +1,21 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/assets/sprite_resource.h"
 
-#include "aeron/byte_order.h"
-#include "aeron/log.h"
-
-#include "xwa/assets/file_io.h"
 #ifdef XWA_MODERN
-#include "xwa_runtime/frontend/frontend_geometry.h"
-#include "xwa_runtime/snapshot/snapshot.h"
+#include "xwa_runtime/frontend/sprite_groups.h"
 #else
+#include "xwa/assets/file_io.h"
 #include "xwa/frontend/frontend_display.h"
+#include "xwa_runtime/compat/win32_api.h"
 #endif
 
-#include <ctype.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
-#define SPRITE_RESOURCE_LIST_READ_LIMIT 10000
-#define SPRITE_RESOURCE_INVALID_GROUP 0xffffu
-#define SPRITE_RESOURCE_INDEX_ENTRY_SIZE 8
-#define SPRITE_RESOURCE_SPRITE_HEADER_SIZE 18
-
-enum {
-	SPRITE_RESOURCE_SPRITE_TYPE_OFFSET = 0,
-	SPRITE_RESOURCE_SPRITE_WIDTH_OFFSET = 2,
-	SPRITE_RESOURCE_SPRITE_HEIGHT_OFFSET = 4,
-	SPRITE_RESOURCE_SPRITE_COLOR_KEY_OFFSET = 6,
-	SPRITE_RESOURCE_SPRITE_GROUP_ID_OFFSET = 10,
-	SPRITE_RESOURCE_SPRITE_ID_OFFSET = 12,
-	SPRITE_RESOURCE_SPRITE_PIXEL_DATA_SIZE_OFFSET = 14,
-};
-
-enum {
-	SPRITE_RESOURCE_PAYLOAD_COLOR_TABLE_24_OFFSET_OFFSET = 4,
-	SPRITE_RESOURCE_PAYLOAD_ROW_DATA_OFFSET_OFFSET = 8,
-	SPRITE_RESOURCE_PAYLOAD_PALETTE16_OFFSET_OFFSET = 12,
-	SPRITE_RESOURCE_PAYLOAD_ANCHOR_X_OFFSET = 24,
-	SPRITE_RESOURCE_PAYLOAD_ANCHOR_Y_OFFSET = 28,
-	SPRITE_RESOURCE_PAYLOAD_COLOR_COUNT_OFFSET = 40,
-};
-
-typedef struct SpriteResourceFileEntry {
-	uint16_t groupId;
-	uint16_t spriteCount;
-	uint32_t dataBytes;
-	uint32_t colorCount;
-	uint32_t field0C;
-	uint32_t field10;
-	uint32_t dataOffset;
-} SpriteResourceFileEntry;
+enum { SPRITE_RESOURCE_LIST_READ_LIMIT = 10000, SPRITE_RESOURCE_INVALID_GROUP = 0xffff };
 
 #ifndef XWA_MODERN
 typedef struct SpriteResourceDatHeader {
@@ -97,560 +62,152 @@ typedef struct SpriteResourceSpriteHeader {
 } SpriteResourceSpriteHeader;
 #endif
 
-#if defined(_MSC_VER)
-#pragma pack(push, 1)
-#define XWA_SPRITE_RESOURCE_PACKED_STRUCT
-#else
-#define XWA_SPRITE_RESOURCE_PACKED_STRUCT __attribute__((packed))
-#endif
-
-typedef struct XWA_SPRITE_RESOURCE_PACKED_STRUCT SpriteResourceIndexEntry {
-	uint16_t spriteId;
-	uint32_t dataOffset;
-	uint16_t unused;
-} SpriteResourceIndexEntry;
-
-#if defined(_MSC_VER)
-#pragma pack(pop)
-#endif
-#undef XWA_SPRITE_RESOURCE_PACKED_STRUCT
-
 // GLOBAL: XWA 0x968BC0
 char g_resdataPath[256];
 // GLOBAL: XWA 0x968CC0
-int g_resourceFileCount = 0;
+uint16_t g_resourceFileCount = 0;
 // GLOBAL: XWA 0x968BB4
-int g_unusedFlightSwRotSpriteInitWord = 0;
+uint16_t g_unusedFlightSwRotSpriteInitWord = 0;
 // GLOBAL: XWA 0x96A140
 SpriteCatalogEntry g_spriteCatalog[SPRITE_RESOURCE_MAX_CATALOG];
 // GLOBAL: XWA 0x968CE0
 SpriteGroup g_spriteGroups[SPRITE_RESOURCE_MAX_GROUPS];
 
-static int g_spriteResourceUsePixelFormat555 = 0;
-
 #ifndef XWA_MODERN
-#if defined(_MSC_VER) && _MSC_VER < 1300
-typedef int(__stdcall* SpriteResourceGlobalUnlockProc)(unsigned char*);
-typedef unsigned char*(__stdcall* SpriteResourceGlobalFreeProc)(unsigned char*);
-typedef unsigned char*(__stdcall* SpriteResourceGlobalAllocProc)(unsigned int, uint32_t);
-typedef unsigned char*(__stdcall* SpriteResourceGlobalLockProc)(unsigned char*);
-typedef unsigned char*(__stdcall* SpriteResourceGlobalReAllocProc)(unsigned char*, uint32_t, unsigned int);
-typedef int(__stdcall* SpriteResourceLegacyOpenProc)(const char*, int);
-typedef unsigned int(__stdcall* SpriteResourceLegacyReadProc)(int, void*, unsigned int);
-typedef long(__stdcall* SpriteResourceLegacyHugeReadProc)(int, void*, long);
-typedef long(__stdcall* SpriteResourceLegacySeekProc)(int, long, int);
-typedef int(__stdcall* SpriteResourceLegacyCloseProc)(int);
-#else
-typedef int (*SpriteResourceGlobalUnlockProc)(unsigned char*);
-typedef unsigned char* (*SpriteResourceGlobalFreeProc)(unsigned char*);
+__declspec(dllimport) int __stdcall _lopen(const char* path, int mode);
+__declspec(dllimport) unsigned int __stdcall _lread(int file, void* buffer, unsigned int size);
+__declspec(dllimport) long __stdcall _hread(int file, void* buffer, long size);
+__declspec(dllimport) long __stdcall _llseek(int file, long offset, int origin);
+__declspec(dllimport) int __stdcall _lclose(int file);
 #endif
 
-// GLOBAL: XWA 0x5A9078
-SpriteResourceGlobalUnlockProc GlobalUnlock;
-// GLOBAL: XWA 0x5A909C
-SpriteResourceGlobalFreeProc GlobalFree;
-#if defined(_MSC_VER) && _MSC_VER < 1300
-// GLOBAL: XWA 0x5A908C
-SpriteResourceGlobalAllocProc GlobalAlloc;
-// GLOBAL: XWA 0x5A9088
-SpriteResourceGlobalLockProc GlobalLock;
-// GLOBAL: XWA 0x5A907C
-SpriteResourceGlobalReAllocProc GlobalReAlloc;
-// GLOBAL: XWA 0x5A90A0
-SpriteResourceLegacyOpenProc lopen;
-// GLOBAL: XWA 0x5A90A4
-SpriteResourceLegacyReadProc lread;
-// GLOBAL: XWA 0x5A9080
-SpriteResourceLegacyHugeReadProc hread;
-// GLOBAL: XWA 0x5A9084
-SpriteResourceLegacySeekProc llseek;
-// GLOBAL: XWA 0x5A90A8
-SpriteResourceLegacyCloseProc lclose;
-#endif
-#endif
-
-// FLAGS: /O2 /G6
-static const unsigned char* SpriteResource_GetSpriteBytes(const Sprite* sprite) {
-	return (const unsigned char*)sprite;
-}
-
-static unsigned char* SpriteResource_GetMutableSpriteBytes(Sprite* sprite) { return (unsigned char*)sprite; }
-
-static int SpriteResource_IsPaletteSpriteType(uint16_t type) {
-	switch (type) {
-		case 7:
-		case 9:
-		case 11:
-		case 13:
-		case 15:
-		case 17:
-		case 19:
-		case 21:
-		case 23:
-			return 1;
-		default:
-			return 0;
-	}
-}
-
-static int SpriteResource_DisplayIsPixelFormat555(void) { return g_spriteResourceUsePixelFormat555; }
-
-static void SpriteResource_UppercasePath(char* path) {
-	for (; *path != '\0'; ++path) {
-		*path = (char)toupper((unsigned char)*path);
-	}
-}
-
-static XwaFile* SpriteResource_OpenRead(char* path) {
-	char uppercasePath[512];
-	XwaFile* stream = File_Open(AERON_VFS_ROOT_ASSET, path, "rb");
-
-	if (stream != NULL) {
-		return stream;
-	}
-
-	snprintf(uppercasePath, sizeof(uppercasePath), "%s", path);
-	SpriteResource_UppercasePath(uppercasePath);
-	return File_Open(AERON_VFS_ROOT_ASSET, uppercasePath, "rb");
-}
-
-static int SpriteResource_ReadExact(XwaFile* stream, void* buffer, size_t size) {
-	return File_ReadCount(stream, buffer, size);
-}
-
-static void SpriteResource_InitGroups(void) {
-	int i;
-
+// FUNCTION: XWA 0x4CD390
+int16_t SpriteResource_LoadCatalog(char* listFile) {
 #ifdef XWA_MODERN
-	XwaSnapshot_NoteSpriteGroupsReset();
-#endif
+	return (int16_t)XwaSpriteGroups_LoadCatalog(listFile);
+#else
+	char listBuffer[SPRITE_RESOURCE_LIST_READ_LIMIT];
+	char path[256];
+	char cdPath[259];
+	SpriteResourceDatHeader datHeader;
+	SpriteResourceDirectoryEntry24 entry24;
+	SpriteResourceDirectoryEntry12 entry12;
+	SpriteCatalogEntry catalogEntry;
+	uint16_t listSize;
+	uint16_t listOffset;
+	uint16_t pathLength;
+	uint16_t catalogIndex;
+	uint16_t entryCount;
+	uint16_t i;
+	int file;
+
+	cdPath[0] = File_GetCdDriveLetter();
+	cdPath[1] = ':';
+	cdPath[2] = '\\';
+	g_unusedFlightSwRotSpriteInitWord = 0;
 	for (i = 0; i < SPRITE_RESOURCE_MAX_GROUPS; ++i) {
 		g_spriteGroups[i].groupId = -1;
 	}
-}
-
-static void SpriteResource_InitCatalog(void) {
-	int i;
-
 	for (i = 0; i < SPRITE_RESOURCE_MAX_CATALOG; ++i) {
 		g_spriteCatalog[i].groupId = SPRITE_RESOURCE_INVALID_GROUP;
 	}
-}
 
-static int SpriteResource_ReadListLine(const unsigned char* buffer, int size, int* offset, char* path) {
-	int length = 0;
-
-	if (*offset >= size) {
-		return 0;
-	}
-
-	while (*offset < size && buffer[*offset] != '\n') {
-		if (length < 255) {
-			path[length++] = (char)buffer[*offset];
-		}
-		++*offset;
-	}
-
-	if (*offset < size && buffer[*offset] == '\n') {
-		++*offset;
-	}
-
-	while (length > 0 && (path[length - 1] == '\r' || path[length - 1] == '\n')) {
-		--length;
-	}
-
-	path[length] = '\0';
-	return length > 0 || *offset <= size;
-}
-
-static int SpriteResource_ReadDatDirectory(XwaFile* stream, SpriteResourceFileEntry* entries, int maxEntries,
-										   int* entryCount, int* recordFormat) {
-	unsigned char header[10];
-	unsigned char record[24];
-	int i;
-	int recordSize;
-
-	if (!SpriteResource_ReadExact(stream, header, sizeof(header))) {
-		return 0;
-	}
-
-	*recordFormat = Aeron_ReadU16Le(header + 8);
-	recordSize = *recordFormat == 0 ? 12 : 24;
-
-	if (!SpriteResource_ReadExact(stream, record, (size_t)recordSize)) {
-		return 0;
-	}
-
-	*entryCount = Aeron_ReadU16Le(record);
-	if (*entryCount > maxEntries) {
-		return 0;
-	}
-
-	for (i = 0; i < *entryCount; ++i) {
-		if (!SpriteResource_ReadExact(stream, record, (size_t)recordSize)) {
-			return 0;
-		}
-
-		entries[i].groupId = Aeron_ReadU16Le(record);
-		entries[i].spriteCount = Aeron_ReadU16Le(record + 2);
-		entries[i].dataBytes = Aeron_ReadU32Le(record + 4);
-		entries[i].colorCount = *recordFormat == 0 ? 0 : Aeron_ReadU32Le(record + 8);
-		entries[i].field0C = *recordFormat == 0 ? 0 : Aeron_ReadU32Le(record + 12);
-		entries[i].field10 = *recordFormat == 0 ? 0 : Aeron_ReadU32Le(record + 16);
-		entries[i].dataOffset = Aeron_ReadU32Le(record + (recordSize - 4));
-		if (*recordFormat != 0) {
-			entries[i].dataBytes += 4 * entries[i].colorCount;
-		}
-	}
-
-	return 1;
-}
-
-static int SpriteResource_FindLoadedGroup(int16_t groupId) {
-	int i;
-
-	for (i = 0; i < SPRITE_RESOURCE_MAX_GROUPS; ++i) {
-		if (g_spriteGroups[i].groupId == groupId) {
-			return i;
-		}
-	}
-
-	return -1;
-}
-
-static int SpriteResource_FindFreeGroup(void) {
-	int i;
-
-	for (i = 0; i < SPRITE_RESOURCE_MAX_GROUPS; ++i) {
-		if (g_spriteGroups[i].groupId == -1) {
-			return i;
-		}
-	}
-
-	return -1;
-}
-
-static unsigned char* SpriteResource_GetIndexEntry(SpriteGroup* group, int index) {
-	return group->indexBase + SPRITE_RESOURCE_INDEX_ENTRY_SIZE * index;
-}
-
-static uint16_t SpriteResource_GetIndexSpriteId(SpriteGroup* group, int index) {
-	return Aeron_ReadU16Le(SpriteResource_GetIndexEntry(group, index));
-}
-
-static void SpriteResource_SetIndexEntry(SpriteGroup* group, int index, uint16_t spriteId,
-										 uint32_t dataOffset) {
-	unsigned char* entry = SpriteResource_GetIndexEntry(group, index);
-
-	Aeron_WriteU16Le(entry, spriteId);
-	Aeron_WriteU32Le(entry + 2, dataOffset);
-}
-
-static int SpriteResource_FindCatalogStartForFile(int fileIndex) {
-	int catalogIndex = 0;
-	int currentFile;
-
-	for (currentFile = 0; currentFile < fileIndex; ++currentFile) {
-		while (catalogIndex < SPRITE_RESOURCE_MAX_CATALOG &&
-			   g_spriteCatalog[catalogIndex].groupId != SPRITE_RESOURCE_INVALID_GROUP) {
-			++catalogIndex;
-		}
-
-		++catalogIndex;
-	}
-
-	return catalogIndex;
-}
-
-static int SpriteResource_FileContainsGroup(int catalogIndex, int16_t groupId) {
-	while (catalogIndex < SPRITE_RESOURCE_MAX_CATALOG &&
-		   g_spriteCatalog[catalogIndex].groupId != SPRITE_RESOURCE_INVALID_GROUP) {
-		if (g_spriteCatalog[catalogIndex].groupId == (uint16_t)groupId) {
-			return 1;
-		}
-
-		++catalogIndex;
-	}
-
-	return 0;
-}
-
-static int SpriteResource_FindDirectoryEntry(SpriteResourceFileEntry* entries, int count, int16_t groupId) {
-	int i;
-
-	for (i = 0; i < count; ++i) {
-		if (entries[i].groupId == (uint16_t)groupId) {
-			return i;
-		}
-	}
-
-	return -1;
-}
-
-static int SpriteResource_FindInsertIndex(SpriteGroup* group, uint16_t spriteId, int* duplicate) {
-	int i;
-
-	*duplicate = 0;
-	for (i = 0; i < group->spriteCount; ++i) {
-		uint16_t indexedSpriteId = SpriteResource_GetIndexSpriteId(group, i);
-
-		if (spriteId == indexedSpriteId) {
-			*duplicate = 1;
-			return i;
-		}
-
-		if (spriteId < indexedSpriteId) {
-			return i;
-		}
-	}
-
-	return group->spriteCount;
-}
-
-static void SpriteResource_InsertIndexEntry(SpriteGroup* group, int insertIndex, uint16_t spriteId,
-											uint32_t dataOffset) {
-	int i;
-
-	for (i = group->spriteCount; i > insertIndex; --i) {
-		memcpy(SpriteResource_GetIndexEntry(group, i), SpriteResource_GetIndexEntry(group, i - 1),
-			   SPRITE_RESOURCE_INDEX_ENTRY_SIZE);
-	}
-
-	SpriteResource_SetIndexEntry(group, insertIndex, spriteId, dataOffset);
-	++group->spriteCount;
-}
-
-static uint16_t SpriteResource_ConvertColor555(const unsigned char* rgb) {
-	return (uint16_t)(((rgb[0] & 0xf8u) << 7) | ((rgb[1] & 0xf8u) << 2) | (rgb[2] >> 3));
-}
-
-static uint16_t SpriteResource_ConvertColor565(const unsigned char* rgb) {
-	return (uint16_t)(((rgb[0] & 0xf8u) << 8) | ((rgb[1] & 0xfcu) << 3) | (rgb[2] >> 3));
-}
-
-static uint32_t SpriteResource_AppendPalette16(unsigned char* destination, const unsigned char* spriteData) {
-	uint32_t colorTableOffset =
-		Aeron_ReadU32Le(spriteData + SPRITE_RESOURCE_PAYLOAD_COLOR_TABLE_24_OFFSET_OFFSET);
-	uint32_t colorCount = Aeron_ReadU32Le(spriteData + SPRITE_RESOURCE_PAYLOAD_COLOR_COUNT_OFFSET);
-	const unsigned char* rgb = spriteData + colorTableOffset;
-	uint32_t i;
-
-	for (i = 0; i < colorCount; ++i) {
-		uint16_t color = SpriteResource_DisplayIsPixelFormat555() ? SpriteResource_ConvertColor555(rgb)
-																  : SpriteResource_ConvertColor565(rgb);
-		Aeron_WriteU16Le(destination + 2 * i, color);
-		rgb += 3;
-	}
-
-	return 2 * colorCount;
-}
-
-static void SpriteResource_ResetGroup(SpriteGroup* group) {
-	free(group->hGlobal);
-	group->groupId = -1;
-	group->spriteCount = 0;
-	group->indexSize = 0;
-	group->dataSize = 0;
-	group->hGlobal = NULL;
-	group->lockState = 0;
-	group->indexBase = NULL;
-	group->dataBase = NULL;
-}
-
-uint16_t SpriteResource_GetSpriteType(const Sprite* sprite) {
-	return sprite == NULL
-			   ? 0
-			   : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) + SPRITE_RESOURCE_SPRITE_TYPE_OFFSET);
-}
-
-uint16_t SpriteResource_GetSpriteWidth(const Sprite* sprite) {
-	return sprite == NULL
-			   ? 0
-			   : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) + SPRITE_RESOURCE_SPRITE_WIDTH_OFFSET);
-}
-
-uint16_t SpriteResource_GetSpriteHeight(const Sprite* sprite) {
-	return sprite == NULL ? 0
-						  : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
-											SPRITE_RESOURCE_SPRITE_HEIGHT_OFFSET);
-}
-
-uint16_t SpriteResource_GetSpriteColorKey(const Sprite* sprite) {
-	return sprite == NULL ? 0
-						  : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
-											SPRITE_RESOURCE_SPRITE_COLOR_KEY_OFFSET);
-}
-
-uint16_t SpriteResource_GetSpriteGroupId(const Sprite* sprite) {
-	return sprite == NULL ? 0
-						  : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
-											SPRITE_RESOURCE_SPRITE_GROUP_ID_OFFSET);
-}
-
-uint16_t SpriteResource_GetSpriteId(const Sprite* sprite) {
-	return sprite == NULL
-			   ? 0
-			   : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) + SPRITE_RESOURCE_SPRITE_ID_OFFSET);
-}
-
-uint32_t SpriteResource_GetSpritePixelDataSize(const Sprite* sprite) {
-	return sprite == NULL ? 0
-						  : Aeron_ReadU32Le(SpriteResource_GetSpriteBytes(sprite) +
-											SPRITE_RESOURCE_SPRITE_PIXEL_DATA_SIZE_OFFSET);
-}
-
-const unsigned char* SpriteResource_GetSpritePayload(const Sprite* sprite) {
-	return sprite == NULL ? NULL : SpriteResource_GetSpriteBytes(sprite) + SPRITE_RESOURCE_SPRITE_HEADER_SIZE;
-}
-
-unsigned char* SpriteResource_GetMutableSpritePayload(Sprite* sprite) {
-	return sprite == NULL ? NULL
-						  : SpriteResource_GetMutableSpriteBytes(sprite) + SPRITE_RESOURCE_SPRITE_HEADER_SIZE;
-}
-
-const unsigned char* SpriteResource_GetSpritePalette16(const Sprite* sprite) {
-	const unsigned char* payload;
-	uint32_t paletteOffset;
-
-	if (sprite == NULL) {
-		return NULL;
-	}
-
-	payload = SpriteResource_GetSpritePayload(sprite);
-	paletteOffset = Aeron_ReadU32Le(payload + SPRITE_RESOURCE_PAYLOAD_PALETTE16_OFFSET_OFFSET);
-	return payload + paletteOffset;
-}
-
-int16_t SpriteResource_GetSpriteAnchorX(const Sprite* sprite) {
-	const unsigned char* payload;
-
-	if (sprite == NULL) {
-		return 0;
-	}
-
-	payload = SpriteResource_GetSpritePayload(sprite);
-	return (int16_t)Aeron_ReadU16Le(payload + SPRITE_RESOURCE_PAYLOAD_ANCHOR_X_OFFSET);
-}
-
-int16_t SpriteResource_GetSpriteAnchorY(const Sprite* sprite) {
-	const unsigned char* payload;
-
-	if (sprite == NULL) {
-		return 0;
-	}
-
-	payload = SpriteResource_GetSpritePayload(sprite);
-	return (int16_t)Aeron_ReadU16Le(payload + SPRITE_RESOURCE_PAYLOAD_ANCHOR_Y_OFFSET);
-}
-
-void SpriteResource_SetPixelFormat555(int enabled) { g_spriteResourceUsePixelFormat555 = enabled != 0; }
-
-// FUNCTION: XWA 0x4CD390
-int SpriteResource_LoadCatalog(char* listFile) {
-	XwaFile* listStream;
-	unsigned char listBuffer[SPRITE_RESOURCE_LIST_READ_LIMIT];
-	int listSize;
-	int offset = 0;
-	int catalogIndex = 0;
-	char path[256];
-
-	g_unusedFlightSwRotSpriteInitWord = 0;
-	SpriteResource_InitGroups();
-	SpriteResource_InitCatalog();
 	strncpy(g_resdataPath, listFile, sizeof(g_resdataPath));
-
-	listStream = SpriteResource_OpenRead(g_resdataPath);
-	if (listStream == NULL) {
-		Aeron_LogError("xwa.assets", "Failed to open sprite resource catalog '%s'", g_resdataPath);
+	file = _lopen(g_resdataPath, 0);
+	if (file == -1) {
 		return -1;
 	}
+	listSize = _lread(file, listBuffer, sizeof(listBuffer));
+	_lclose(file);
 
-	listSize = File_GetSize(listStream);
-	if (listSize > (int)sizeof(listBuffer)) {
-		listSize = (int)sizeof(listBuffer);
-	}
-	if (listSize > 0 && !File_ReadCount(listStream, listBuffer, (size_t)listSize)) {
-		File_Close(listStream);
-		Aeron_LogError("xwa.assets", "Failed to read sprite resource catalog '%s'", g_resdataPath);
-		return -1;
-	}
-	File_Close(listStream);
+	catalogIndex = 0;
 	g_resourceFileCount = 0;
-	if (listSize <= 0) {
-		return 0;
-	}
-
-	while (offset < listSize) {
-		XwaFile* datStream;
-		SpriteResourceFileEntry entries[512];
-		int entryCount;
-		int recordFormat;
-		int i;
-
-		if (!SpriteResource_ReadListLine(listBuffer, listSize, &offset, path) || path[0] == '\0') {
-			break;
+	listOffset = 0;
+	while (listOffset < listSize) {
+		pathLength = 0;
+		while (listBuffer[listOffset] != '\n') {
+			path[pathLength++] = listBuffer[listOffset++];
 		}
+		++listOffset;
+		path[pathLength - 1] = '\0';
 
-		datStream = SpriteResource_OpenRead(path);
-		if (datStream != NULL) {
-			if (!SpriteResource_ReadDatDirectory(datStream, entries, 512, &entryCount, &recordFormat)) {
-				File_Close(datStream);
-				Aeron_LogError("xwa.assets", "Failed to read sprite DAT directory '%s'", path);
+		file = _lopen(path, 0);
+		if (file == -1) {
+			strcpy(cdPath + 3, path);
+			file = _lopen(cdPath, 0);
+		}
+		if (file != -1) {
+			if (_lread(file, &datHeader, sizeof(datHeader)) == (unsigned int)-1) {
 				return -1;
 			}
-
-			for (i = 0; i < entryCount; ++i) {
-				(void)recordFormat;
-				g_spriteCatalog[catalogIndex].groupId = entries[i].groupId;
-				g_spriteCatalog[catalogIndex].spriteCount = entries[i].spriteCount;
-				g_spriteCatalog[catalogIndex].dataBytes = entries[i].dataBytes;
-				++catalogIndex;
+			if (datHeader.format == 0) {
+				if (_lread(file, &entry12, sizeof(entry12)) == (unsigned int)-1) {
+					return -1;
+				}
+				entryCount = entry12.groupId;
+				for (i = 0; i < entryCount; ++i) {
+					if (_lread(file, &entry12, sizeof(entry12)) == (unsigned int)-1) {
+						return -1;
+					}
+					catalogEntry.groupId = entry12.groupId;
+					catalogEntry.spriteCount = entry12.spriteCount;
+					catalogEntry.dataBytes = entry12.dataBytes;
+					g_spriteCatalog[catalogIndex++] = catalogEntry;
+				}
+			} else {
+				if (_lread(file, &entry24, sizeof(entry24)) == (unsigned int)-1) {
+					return -1;
+				}
+				entryCount = entry24.groupId;
+				for (i = 0; i < entryCount; ++i) {
+					if (_lread(file, &entry24, sizeof(entry24)) == (unsigned int)-1) {
+						return -1;
+					}
+					catalogEntry.groupId = entry24.groupId;
+					catalogEntry.spriteCount = entry24.spriteCount;
+					catalogEntry.dataBytes = entry24.dataBytes + 4 * entry24.colorCount;
+					g_spriteCatalog[catalogIndex++] = catalogEntry;
+				}
 			}
-
-			File_Close(datStream);
+			_lclose(file);
 		}
 
-		g_spriteCatalog[catalogIndex].groupId = SPRITE_RESOURCE_INVALID_GROUP;
-		g_spriteCatalog[catalogIndex].spriteCount = 0;
-		g_spriteCatalog[catalogIndex].dataBytes = 0;
-		++catalogIndex;
+		catalogEntry.groupId = SPRITE_RESOURCE_INVALID_GROUP;
+		catalogEntry.spriteCount = 0;
+		catalogEntry.dataBytes = 0;
+		g_spriteCatalog[catalogIndex++] = catalogEntry;
 		++g_resourceFileCount;
 	}
 
 	return 0;
+#endif
 }
 
 // FUNCTION: XWA 0x4CD680
 void SpriteResource_FreeGroups(void) {
+#ifdef XWA_MODERN
+	XwaSpriteGroups_FreeAll();
+#else
 	int i;
 	SpriteGroup* group;
-
-#if defined(_MSC_VER) && _MSC_VER < 1300
-	SpriteResourceGlobalUnlockProc unlockMemory = GlobalUnlock;
-	SpriteResourceGlobalFreeProc freeMemory = GlobalFree;
-#endif
 
 	group = g_spriteGroups;
 	for (i = 0; i < SPRITE_RESOURCE_MAX_GROUPS; ++i, ++group) {
 		if ((uint16_t)group->groupId != SPRITE_RESOURCE_INVALID_GROUP) {
-#if defined(_MSC_VER) && _MSC_VER < 1300
 			if (group->lockState == 1) {
-				unlockMemory(group->hGlobal);
+				GlobalUnlock(group->hGlobal);
 			}
-			freeMemory(group->hGlobal);
-#else
-			free(group->hGlobal);
-#endif
+			GlobalFree(group->hGlobal);
 		}
 	}
-#ifdef XWA_MODERN
-	XwaSnapshot_NoteSpriteGroupsReset();
 #endif
 }
 
 // FUNCTION: XWA 0x4CD6C0
 int16_t SpriteResource_LoadGroup(int16_t groupId) {
-#ifndef XWA_MODERN
+#ifdef XWA_MODERN
+	return XwaSpriteGroups_Load(groupId);
+#else
 	unsigned char listBuffer[SPRITE_RESOURCE_LIST_READ_LIMIT];
 	SpriteResourceDirectoryEntry12 entries12[64];
 	SpriteResourceDirectoryEntry24 entries24[64];
@@ -665,14 +222,14 @@ int16_t SpriteResource_LoadGroup(int16_t groupId) {
 	uint16_t groupIndex;
 	int indexSize;
 	int dataSize;
-	int allocationClass;
+	uint16_t discardable;
+	uint16_t listOffset;
+	uint16_t catalogOffset;
+	uint16_t fileIndex;
+	uint16_t i;
 	int listFile;
-	int listOffset;
-	int catalogOffset;
-	int fileIndex;
 	int dataUsed;
 	int paletteBytes;
-	SpriteResourceLegacyReadProc readFile;
 
 	cdPath[0] = File_GetCdDriveLetter();
 	cdPath[1] = ':';
@@ -695,92 +252,81 @@ int16_t SpriteResource_LoadGroup(int16_t groupId) {
 		g_spriteGroups[groupIndex].spriteCount = 0;
 		g_spriteGroups[groupIndex].lockState = 3;
 		dataSize = 0;
-		{
-			SpriteCatalogEntry* catalogEntry = g_spriteCatalog;
-			int entriesRemaining = SPRITE_RESOURCE_MAX_CATALOG;
-
-			do {
-				if (catalogEntry->groupId == (uint16_t)groupId) {
-					dataSize += catalogEntry->dataBytes;
-					indexSize += SPRITE_RESOURCE_INDEX_ENTRY_SIZE * catalogEntry->spriteCount;
-				}
-				++catalogEntry;
-			} while (--entriesRemaining != 0);
+		for (i = 0; i < SPRITE_RESOURCE_MAX_CATALOG; ++i) {
+			if (g_spriteCatalog[i].groupId == (uint16_t)groupId) {
+				dataSize += g_spriteCatalog[i].dataBytes;
+				indexSize += sizeof(SpriteResourceIndexEntry) * g_spriteCatalog[i].spriteCount;
+			}
 		}
 
 		g_spriteGroups[groupIndex].indexSize = indexSize;
-		g_spriteGroups[groupIndex].dataSize = indexSize + dataSize;
-		if (g_spriteGroups[groupIndex].dataSize == 0) {
+		dataSize += indexSize;
+		g_spriteGroups[groupIndex].dataSize = dataSize;
+		if (dataSize == 0) {
 			g_spriteGroups[groupIndex].groupId = -1;
 			return SPRITE_RESOURCE_GROUP_NOT_FOUND;
 		}
 
-		allocationClass = groupId & 0x8000;
-		g_spriteGroups[groupIndex].hGlobal =
-			GlobalAlloc(allocationClass != 0 ? 0x102 : 2, g_spriteGroups[groupIndex].dataSize);
+		discardable = groupId & 0x8000;
+		g_spriteGroups[groupIndex].hGlobal = GlobalAlloc((uint16_t)(discardable != 0 ? 0x102 : 2), dataSize);
 		g_spriteGroups[groupIndex].indexBase = GlobalLock(g_spriteGroups[groupIndex].hGlobal);
-		g_spriteGroups[groupIndex].dataBase =
-			g_spriteGroups[groupIndex].indexBase + g_spriteGroups[groupIndex].indexSize;
+		g_spriteGroups[groupIndex].dataBase = g_spriteGroups[groupIndex].indexBase + indexSize;
 		dataCursor = g_spriteGroups[groupIndex].dataBase;
 		g_spriteGroups[groupIndex].lockState = 1;
 		discardedBytes = 0;
 
-		listFile = lopen(g_resdataPath, 0);
+		listFile = _lopen(g_resdataPath, 0);
 		if (listFile == -1) {
 			return -1;
 		}
-		readFile = lread;
-		readFile(listFile, listBuffer, sizeof(listBuffer));
-		lclose(listFile);
+		_lread(listFile, listBuffer, sizeof(listBuffer));
+		_lclose(listFile);
 
 		listOffset = 0;
 		catalogOffset = 0;
 		dataUsed = 0;
-		for (fileIndex = 0; (uint16_t)fileIndex < (uint16_t)g_resourceFileCount; ++fileIndex) {
+		for (fileIndex = 0; fileIndex < g_resourceFileCount; ++fileIndex) {
 			uint16_t pathLength = 0;
-			int containsGroup = 0;
-			int nextListOffset;
-			int nextCatalogOffset;
+			uint16_t containsGroup = 0;
 
-			while (listBuffer[(uint16_t)listOffset] != '\n') {
-				path[pathLength++] = listBuffer[(uint16_t)listOffset++];
+			while (listBuffer[listOffset] != '\n') {
+				path[pathLength++] = listBuffer[listOffset++];
 			}
 			++listOffset;
-			nextListOffset = listOffset;
-			path[pathLength] = '\0';
+			path[pathLength - 1] = '\0';
 
-			while (g_spriteCatalog[(uint16_t)catalogOffset].groupId != SPRITE_RESOURCE_INVALID_GROUP) {
-				if (g_spriteCatalog[(uint16_t)catalogOffset].groupId == (uint16_t)groupId) {
+			while (g_spriteCatalog[catalogOffset].groupId != SPRITE_RESOURCE_INVALID_GROUP) {
+				if (g_spriteCatalog[catalogOffset].groupId == (uint16_t)groupId) {
 					containsGroup = 1;
 				}
 				++catalogOffset;
 			}
-			nextCatalogOffset = ++catalogOffset;
+			++catalogOffset;
 
 			if (containsGroup == 1) {
-				int datFile = lopen(path, 0);
+				int datFile = _lopen(path, 0);
 				uint16_t entryCount;
 				uint16_t entryIndex;
 				uint16_t spriteCount;
+				uint16_t spriteIndex;
 
 				if (datFile == -1) {
 					strcpy(cdPath + 3, path);
-					datFile = lopen(cdPath, 0);
+					datFile = _lopen(cdPath, 0);
 					if (datFile == -1) {
 						return -1;
 					}
 				}
 
-				if (readFile(datFile, &datHeader, sizeof(datHeader)) == (unsigned int)-1) {
+				if (_lread(datFile, &datHeader, sizeof(datHeader)) == (unsigned int)-1) {
 					return -1;
 				}
 				if (datHeader.format == 0) {
-					if (readFile(datFile, &directoryHeader12, sizeof(directoryHeader12)) ==
-						(unsigned int)-1) {
+					if (_lread(datFile, &directoryHeader12, sizeof(directoryHeader12)) == (unsigned int)-1) {
 						return -1;
 					}
 					entryCount = directoryHeader12.entryCount;
-					if (readFile(datFile, entries12, sizeof(entries12[0]) * entryCount) == (unsigned int)-1) {
+					if (_lread(datFile, entries12, sizeof(entries12[0]) * entryCount) == (unsigned int)-1) {
 						return -1;
 					}
 					for (entryIndex = 0; entryIndex < entryCount; ++entryIndex) {
@@ -789,12 +335,11 @@ int16_t SpriteResource_LoadGroup(int16_t groupId) {
 						}
 					}
 				} else {
-					if (readFile(datFile, &directoryHeader24, sizeof(directoryHeader24)) ==
-						(unsigned int)-1) {
+					if (_lread(datFile, &directoryHeader24, sizeof(directoryHeader24)) == (unsigned int)-1) {
 						return -1;
 					}
 					entryCount = directoryHeader24.entryCount;
-					if (readFile(datFile, entries24, sizeof(entries24[0]) * entryCount) == (unsigned int)-1) {
+					if (_lread(datFile, entries24, sizeof(entries24[0]) * entryCount) == (unsigned int)-1) {
 						return -1;
 					}
 					for (entryIndex = 0; entryIndex < entryCount; ++entryIndex) {
@@ -805,23 +350,23 @@ int16_t SpriteResource_LoadGroup(int16_t groupId) {
 				}
 
 				if (entryIndex >= entryCount) {
-					lclose(datFile);
+					_lclose(datFile);
 					return SPRITE_RESOURCE_GROUP_NOT_FOUND;
 				}
 
 				if (datHeader.format == 0) {
 					if (entries12[entryIndex].dataOffset != 0) {
-						llseek(datFile, entries12[entryIndex].dataOffset, SEEK_CUR);
+						_llseek(datFile, entries12[entryIndex].dataOffset, SEEK_CUR);
 					}
 					spriteCount = entries12[entryIndex].spriteCount;
 				} else {
 					if (entries24[entryIndex].dataOffset != 0) {
-						llseek(datFile, entries24[entryIndex].dataOffset, SEEK_CUR);
+						_llseek(datFile, entries24[entryIndex].dataOffset, SEEK_CUR);
 					}
 					spriteCount = entries24[entryIndex].spriteCount;
 				}
 
-				while (spriteCount != 0) {
+				for (spriteIndex = 0; spriteIndex < spriteCount; ++spriteIndex) {
 					unsigned char* spriteStart;
 					unsigned char* payloadStart;
 					unsigned char* headerByte;
@@ -829,7 +374,7 @@ int16_t SpriteResource_LoadGroup(int16_t groupId) {
 					uint16_t currentCount;
 					int byteIndex;
 
-					readFile(datFile, &spriteHeader, sizeof(spriteHeader));
+					_lread(datFile, &spriteHeader, sizeof(spriteHeader));
 					spriteStart = dataCursor;
 					if (spriteHeader.groupId == (uint16_t)groupId) {
 
@@ -838,7 +383,7 @@ int16_t SpriteResource_LoadGroup(int16_t groupId) {
 							*dataCursor++ = *headerByte++;
 						}
 						payloadStart = dataCursor;
-						hread(datFile, payloadStart, spriteHeader.pixelDataSize);
+						_hread(datFile, payloadStart, spriteHeader.pixelDataSize);
 						dataCursor = payloadStart + spriteHeader.pixelDataSize;
 						switch (spriteHeader.type) {
 							case 7:
@@ -853,19 +398,29 @@ int16_t SpriteResource_LoadGroup(int16_t groupId) {
 								SpritePayload* payload = (SpritePayload*)payloadStart;
 								unsigned char* rgb = payloadStart + payload->colorTable24Offset;
 								uint16_t* palette = (uint16_t*)dataCursor;
-								int colorCount = payload->colorCount;
-								int colorIndex;
+								unsigned int colorCount = payload->colorCount;
+								unsigned int colorIndex;
+								int red;
+								int green;
+								int blue;
+								int color;
 
 								if (Display_IsPixelFormat555()) {
 									for (colorIndex = 0; colorIndex < colorCount; ++colorIndex) {
-										*palette++ = (uint16_t)(((rgb[0] & 0xf8) << 7) |
-																((rgb[1] & 0xf8) << 2) | (rgb[2] >> 3));
+										red = rgb[0] >> 3;
+										green = rgb[1] >> 3;
+										blue = rgb[2] >> 3;
+										color = (red << 10) | (green << 5) | blue;
+										*palette++ = (uint16_t)color;
 										rgb += 3;
 									}
 								} else {
 									for (colorIndex = 0; colorIndex < colorCount; ++colorIndex) {
-										*palette++ = (uint16_t)(((rgb[0] & 0xf8) << 8) |
-																((rgb[1] & 0xfc) << 3) | (rgb[2] >> 3));
+										red = rgb[0] >> 3;
+										green = rgb[1] >> 2;
+										blue = rgb[2] >> 3;
+										color = (red << 11) | (green << 5) | blue;
+										*palette++ = (uint16_t)color;
 										rgb += 3;
 									}
 								}
@@ -880,24 +435,27 @@ int16_t SpriteResource_LoadGroup(int16_t groupId) {
 								break;
 						}
 
-						currentCount = (uint16_t)g_spriteGroups[groupIndex].spriteCount;
-						for (insertIndex = 0; insertIndex < currentCount; ++insertIndex) {
-							SpriteResourceIndexEntry* indexEntries =
-								(SpriteResourceIndexEntry*)g_spriteGroups[groupIndex].indexBase;
-							if (spriteHeader.spriteId < indexEntries[insertIndex].spriteId) {
-								break;
+						currentCount = g_spriteGroups[groupIndex].spriteCount;
+						insertIndex = 0;
+						if (currentCount != 0) {
+							for (; insertIndex < currentCount; ++insertIndex) {
+								if (spriteHeader.spriteId <
+									((SpriteResourceIndexEntry*)g_spriteGroups[groupIndex]
+										 .indexBase)[insertIndex]
+										.spriteId) {
+									break;
+								}
 							}
-						}
-
-						if (insertIndex != currentCount) {
-							SpriteResourceIndexEntry* indexEntries =
-								(SpriteResourceIndexEntry*)g_spriteGroups[groupIndex].indexBase;
-							if (spriteHeader.spriteId != indexEntries[insertIndex - 1].spriteId &&
-								(uint16_t)(currentCount + 1) > insertIndex) {
-								int moveIndex;
-
-								for (moveIndex = currentCount; moveIndex >= insertIndex; --moveIndex) {
-									indexEntries[moveIndex] = indexEntries[moveIndex - 1];
+							if (insertIndex != currentCount &&
+								spriteHeader.spriteId !=
+									((SpriteResourceIndexEntry*)g_spriteGroups[groupIndex]
+										 .indexBase)[insertIndex - 1]
+										.spriteId) {
+								i = currentCount + 1;
+								while (i-- > insertIndex) {
+									((SpriteResourceIndexEntry*)g_spriteGroups[groupIndex].indexBase)[i] =
+										((SpriteResourceIndexEntry*)g_spriteGroups[groupIndex]
+											 .indexBase)[i - 1];
 								}
 							}
 						}
@@ -908,24 +466,19 @@ int16_t SpriteResource_LoadGroup(int16_t groupId) {
 							discardedBytes += dataCursor - spriteStart;
 							dataCursor = spriteStart;
 						} else {
-							SpriteResourceIndexEntry* indexEntries =
-								(SpriteResourceIndexEntry*)g_spriteGroups[groupIndex].indexBase;
-
-							indexEntries[insertIndex].spriteId = spriteHeader.spriteId;
-							indexEntries[insertIndex].dataOffset = dataUsed;
+							((SpriteResourceIndexEntry*)g_spriteGroups[groupIndex].indexBase)[insertIndex]
+								.spriteId = spriteHeader.spriteId;
+							((SpriteResourceIndexEntry*)g_spriteGroups[groupIndex].indexBase)[insertIndex]
+								.dataOffset = dataUsed;
 							++g_spriteGroups[groupIndex].spriteCount;
 							dataUsed += spriteHeader.pixelDataSize + paletteBytes + sizeof(spriteHeader);
 						}
 					} else {
-						llseek(datFile, spriteHeader.pixelDataSize, SEEK_CUR);
+						_llseek(datFile, spriteHeader.pixelDataSize, SEEK_CUR);
 					}
-					--spriteCount;
 				}
 
-				lclose(datFile);
-				catalogOffset = nextCatalogOffset;
-				listOffset = nextListOffset;
-				allocationClass = groupId & 0x8000;
+				_lclose(datFile);
 			}
 		}
 
@@ -936,7 +489,7 @@ int16_t SpriteResource_LoadGroup(int16_t groupId) {
 
 			g_spriteGroups[groupIndex].dataSize -= discardedBytes;
 			resized = GlobalReAlloc(g_spriteGroups[groupIndex].hGlobal, g_spriteGroups[groupIndex].dataSize,
-									allocationClass != 0 ? 0x102 : 2);
+									(uint16_t)(discardable != 0 ? 0x102 : 2));
 			if (resized == NULL) {
 				return SPRITE_RESOURCE_REALLOC_FAILED;
 			}
@@ -946,222 +499,14 @@ int16_t SpriteResource_LoadGroup(int16_t groupId) {
 		return (int16_t)groupIndex;
 	}
 	return SPRITE_RESOURCE_NO_FREE_GROUP;
-#else
-	int loadedIndex = SpriteResource_FindLoadedGroup(groupId);
-	int freeIndex;
-	SpriteGroup* group;
-	int catalogIndex;
-	int i;
-	int32_t indexSize = 0;
-	int32_t dataSize = 0;
-	uint32_t dataUsed = 0;
-	unsigned char listBuffer[SPRITE_RESOURCE_LIST_READ_LIMIT];
-	int listSize;
-	int listOffset = 0;
-	XwaFile* listStream;
-	size_t allocatedSize;
-
-	if (loadedIndex >= 0) {
-		return loadedIndex;
-	}
-
-	freeIndex = SpriteResource_FindFreeGroup();
-	if (freeIndex < 0) {
-		return SPRITE_RESOURCE_NO_FREE_GROUP;
-	}
-
-	{
-		/* If the mod folder has an atlas with game geometry for this group, the
-		   group is built from the atlas and the DAT files are not read. This
-		   also lets a mod add new groups. */
-		const XwaGeometryAtlas* atlas = XwaFrontendGeometry_FindGroup(groupId);
-
-		if (atlas != NULL) {
-			if (!XwaFrontendGeometry_BuildSpriteGroup(groupId, &g_spriteGroups[freeIndex], atlas)) {
-				return -1;
-			}
-			XwaSnapshot_NoteSpriteGroupLoad(groupId);
-			return (int16_t)freeIndex;
-		}
-	}
-
-	for (i = 0; i < SPRITE_RESOURCE_MAX_CATALOG; ++i) {
-		if (g_spriteCatalog[i].groupId == (uint16_t)groupId) {
-			indexSize += 8 * g_spriteCatalog[i].spriteCount;
-			dataSize += (int32_t)g_spriteCatalog[i].dataBytes;
-		}
-	}
-
-	if (indexSize + dataSize == 0) {
-		Aeron_LogError("xwa.assets", "Sprite group %d not found in catalog '%s'", groupId, g_resdataPath);
-		return SPRITE_RESOURCE_GROUP_NOT_FOUND;
-	}
-
-	group = &g_spriteGroups[freeIndex];
-	group->groupId = groupId;
-	group->spriteCount = 0;
-	group->indexSize = indexSize;
-	group->dataSize = indexSize + dataSize;
-	group->lockState = 3;
-	group->hGlobal = (unsigned char*)malloc((size_t)indexSize + (size_t)dataSize);
-	if (group->hGlobal == NULL) {
-		SpriteResource_ResetGroup(group);
-		Aeron_LogError("xwa.assets", "Failed to allocate sprite group %d (%d bytes)", groupId,
-					   indexSize + dataSize);
-		return -1;
-	}
-
-	group->indexBase = group->hGlobal;
-	group->dataBase = group->hGlobal + indexSize;
-	group->lockState = 1;
-
-	listStream = SpriteResource_OpenRead(g_resdataPath);
-	if (listStream == NULL) {
-		SpriteResource_ResetGroup(group);
-		Aeron_LogError("xwa.assets", "Failed to reopen sprite resource catalog '%s'", g_resdataPath);
-		return -1;
-	}
-
-	listSize = File_GetSize(listStream);
-	if (listSize > (int)sizeof(listBuffer)) {
-		listSize = (int)sizeof(listBuffer);
-	}
-	if (listSize > 0 && !File_ReadCount(listStream, listBuffer, (size_t)listSize)) {
-		File_Close(listStream);
-		SpriteResource_ResetGroup(group);
-		Aeron_LogError("xwa.assets", "Failed to read sprite resource catalog '%s'", g_resdataPath);
-		return -1;
-	}
-	File_Close(listStream);
-
-	for (i = 0; i < g_resourceFileCount && listOffset < listSize; ++i) {
-		char path[256];
-		int fileCatalogIndex = SpriteResource_FindCatalogStartForFile(i);
-
-		if (!SpriteResource_ReadListLine(listBuffer, listSize, &listOffset, path)) {
-			break;
-		}
-
-		if (SpriteResource_FileContainsGroup(fileCatalogIndex, groupId)) {
-			XwaFile* datStream;
-			SpriteResourceFileEntry entries[512];
-			int entryCount;
-			int recordFormat;
-			int entryIndex;
-
-			datStream = SpriteResource_OpenRead(path);
-			if (datStream == NULL) {
-				SpriteResource_ResetGroup(group);
-				Aeron_LogError("xwa.assets", "Failed to open sprite DAT '%s' for group %d", path, groupId);
-				return -1;
-			}
-
-			if (!SpriteResource_ReadDatDirectory(datStream, entries, 512, &entryCount, &recordFormat)) {
-				File_Close(datStream);
-				SpriteResource_ResetGroup(group);
-				Aeron_LogError("xwa.assets", "Failed to read sprite DAT directory '%s' for group %d", path,
-							   groupId);
-				return -1;
-			}
-
-			entryIndex = SpriteResource_FindDirectoryEntry(entries, entryCount, groupId);
-			if (entryIndex < 0) {
-				File_Close(datStream);
-				SpriteResource_ResetGroup(group);
-				Aeron_LogError("xwa.assets", "Sprite group %d missing from DAT '%s'", groupId, path);
-				return SPRITE_RESOURCE_GROUP_NOT_FOUND;
-			}
-
-			if (entries[entryIndex].dataOffset != 0) {
-				File_Seek(datStream, (int)entries[entryIndex].dataOffset, SEEK_CUR);
-			}
-
-			for (catalogIndex = 0; catalogIndex < entries[entryIndex].spriteCount; ++catalogIndex) {
-				unsigned char header[18];
-				uint16_t type;
-				uint16_t spriteGroupId;
-				uint16_t spriteId;
-				uint32_t pixelDataSize;
-				uint32_t spriteOffset;
-				uint32_t memorySize;
-				uint32_t paletteBytes = 0;
-				int duplicate;
-				int insertIndex;
-
-				if (!SpriteResource_ReadExact(datStream, header, sizeof(header))) {
-					File_Close(datStream);
-					SpriteResource_ResetGroup(group);
-					return -1;
-				}
-
-				type = Aeron_ReadU16Le(header);
-				spriteGroupId = Aeron_ReadU16Le(header + 10);
-				spriteId = Aeron_ReadU16Le(header + 12);
-				pixelDataSize = Aeron_ReadU32Le(header + 14);
-
-				if (spriteGroupId != (uint16_t)groupId) {
-					File_Seek(datStream, (int)pixelDataSize, SEEK_CUR);
-					continue;
-				}
-
-				spriteOffset = dataUsed;
-				memorySize = 18 + pixelDataSize;
-
-				memcpy(group->dataBase + dataUsed, header, sizeof(header));
-				if (!SpriteResource_ReadExact(datStream, group->dataBase + dataUsed + 18, pixelDataSize)) {
-					File_Close(datStream);
-					SpriteResource_ResetGroup(group);
-					return -1;
-				}
-
-				if (SpriteResource_IsPaletteSpriteType(type)) {
-					paletteBytes = SpriteResource_AppendPalette16(group->dataBase + dataUsed + memorySize,
-																  group->dataBase + dataUsed + 18);
-					memorySize += paletteBytes;
-				}
-
-				insertIndex = SpriteResource_FindInsertIndex(group, spriteId, &duplicate);
-				if (!duplicate) {
-					SpriteResource_InsertIndexEntry(group, insertIndex, spriteId, spriteOffset);
-					dataUsed += memorySize;
-				}
-			}
-
-			(void)recordFormat;
-			File_Close(datStream);
-		}
-	}
-
-	group->lockState = 2;
-	allocatedSize = (size_t)group->indexSize + (size_t)dataUsed;
-	if (allocatedSize < (size_t)group->dataSize) {
-		unsigned char* resized = (unsigned char*)realloc(group->hGlobal, allocatedSize);
-
-		if (resized == NULL && allocatedSize != 0) {
-			SpriteResource_ResetGroup(group);
-			return SPRITE_RESOURCE_REALLOC_FAILED;
-		}
-
-		group->hGlobal = resized;
-		group->dataSize = (int32_t)allocatedSize;
-	}
-	if (group->hGlobal == NULL && allocatedSize != 0) {
-		SpriteResource_ResetGroup(group);
-		return SPRITE_RESOURCE_REALLOC_FAILED;
-	}
-
-	group->indexBase = group->hGlobal;
-	group->dataBase = group->hGlobal + group->indexSize;
-#ifdef XWA_MODERN
-	XwaSnapshot_NoteSpriteGroupLoad(groupId);
-#endif
-	return freeIndex;
 #endif
 }
 
 // FUNCTION: XWA 0x4CDE40
 int16_t SpriteResource_UnloadGroup(int16_t groupId) {
-#ifndef XWA_MODERN
+#ifdef XWA_MODERN
+	return XwaSpriteGroups_Unload(groupId);
+#else
 	uint16_t index;
 
 	for (index = 0; index < SPRITE_RESOURCE_MAX_GROUPS; ++index) {
@@ -1185,139 +530,111 @@ int16_t SpriteResource_UnloadGroup(int16_t groupId) {
 	}
 
 	return SPRITE_RESOURCE_GROUP_NOT_FOUND;
-#else
-	int index = SpriteResource_FindLoadedGroup(groupId);
-
-	if (index < 0) {
-		return SPRITE_RESOURCE_GROUP_NOT_FOUND;
-	}
-
-	g_spriteGroups[index].lockState = 2;
-	SpriteResource_ResetGroup(&g_spriteGroups[index]);
-#ifdef XWA_MODERN
-	XwaSnapshot_NoteSpriteGroupFree(groupId);
-#endif
-	return 0;
 #endif
 }
 
 // FUNCTION: XWA 0x4CDED0
 Sprite* SpriteResource_ResolveSprite(int16_t groupId, uint16_t spriteId) {
-	uint16_t i;
 	uint16_t groupIndex;
-	uint16_t targetSpriteId;
-	SpriteResourceIndexEntry* indexBase;
 	uint16_t spriteCount;
 	uint16_t index;
-	int attempts;
+	uint16_t step;
+	uint16_t attempts;
 	int found;
+	unsigned char* lockedMemory;
+	SpriteResourceIndexEntry* entries;
 
-	found = 0;
-
-	for (i = 0; i < SPRITE_RESOURCE_MAX_GROUPS; ++i) {
-		if (g_spriteGroups[i].groupId == groupId) {
+	for (index = 0; index < SPRITE_RESOURCE_MAX_GROUPS; ++index) {
+		if (g_spriteGroups[index].groupId == groupId) {
 			break;
 		}
 	}
 
-	if (i < SPRITE_RESOURCE_MAX_GROUPS) {
-		groupIndex = i;
+	if (index < SPRITE_RESOURCE_MAX_GROUPS) {
+		groupIndex = index;
 	} else {
-		groupIndex = (uint16_t)SpriteResource_LoadGroup(groupId);
+		groupIndex = SpriteResource_LoadGroup(groupId);
 	}
 
-	if (groupIndex >= SPRITE_RESOURCE_MAX_GROUPS) {
-		return NULL;
-	}
-
-	if (g_spriteGroups[groupIndex].lockState - 1 != 0) {
-		unsigned char* lockedMemory;
-
-#if defined(_MSC_VER) && _MSC_VER < 1300
-		extern unsigned char*(__stdcall * GlobalLock)(unsigned char*);
-
-		if (g_spriteGroups[groupIndex].hGlobal != NULL) {
-			lockedMemory = GlobalLock(g_spriteGroups[groupIndex].hGlobal);
-		} else {
-			lockedMemory = NULL;
-		}
-#else
-		lockedMemory = g_spriteGroups[groupIndex].hGlobal;
-#endif
-		if (lockedMemory == NULL) {
-			g_spriteGroups[groupIndex].groupId = -1;
-			groupIndex = (uint16_t)SpriteResource_LoadGroup(groupId);
-			if (groupIndex >= 0xfff0u) {
-				return NULL;
+	if (groupIndex < SPRITE_RESOURCE_MAX_GROUPS) {
+		if (g_spriteGroups[groupIndex].lockState != 1) {
+#ifndef XWA_MODERN
+			if (g_spriteGroups[groupIndex].hGlobal != NULL) {
+				lockedMemory = GlobalLock(g_spriteGroups[groupIndex].hGlobal);
+			} else {
+				lockedMemory = NULL;
 			}
-
-#if defined(_MSC_VER) && _MSC_VER < 1300
-			lockedMemory = GlobalLock(g_spriteGroups[groupIndex].hGlobal);
 #else
 			lockedMemory = g_spriteGroups[groupIndex].hGlobal;
 #endif
 			if (lockedMemory == NULL) {
+				g_spriteGroups[groupIndex].groupId = -1;
+				groupIndex = SpriteResource_LoadGroup(groupId);
+				if (groupIndex >= 0xfff0u) {
+					return NULL;
+				}
+
+#ifndef XWA_MODERN
+				lockedMemory = GlobalLock(g_spriteGroups[groupIndex].hGlobal);
+#else
+				lockedMemory = g_spriteGroups[groupIndex].hGlobal;
+#endif
+				if (lockedMemory == NULL) {
+					return NULL;
+				}
+			}
+
+			g_spriteGroups[groupIndex].indexBase = lockedMemory;
+			g_spriteGroups[groupIndex].dataBase = lockedMemory + g_spriteGroups[groupIndex].indexSize;
+			g_spriteGroups[groupIndex].lockState = 1;
+		}
+
+		spriteCount = g_spriteGroups[groupIndex].spriteCount;
+		entries = (SpriteResourceIndexEntry*)g_spriteGroups[groupIndex].indexBase;
+		index = spriteCount >> 1;
+		step = index;
+		attempts = 16;
+		found = 0;
+
+		do {
+			if (entries[index].spriteId != spriteId) {
+				if (entries[index].spriteId > spriteId) {
+					step >>= 1;
+					if (step == 0) {
+						step = 1;
+					}
+					index -= step;
+					if (index >= 0x8000u) {
+						index = 0;
+					}
+				} else {
+					step >>= 1;
+					if (step == 0) {
+						step = 1;
+					}
+					index += step;
+					if (index >= spriteCount) {
+						index = spriteCount - 1;
+					}
+				}
+			} else {
+				found = 1;
+				break;
+			}
+		} while (attempts-- != 0);
+
+		if (found != 1) {
+			for (index = 0; index < spriteCount; ++index) {
+				if (entries[index].spriteId == spriteId) {
+					break;
+				}
+			}
+			if (index >= spriteCount) {
 				return NULL;
 			}
 		}
 
-		g_spriteGroups[groupIndex].indexBase = lockedMemory;
-		g_spriteGroups[groupIndex].dataBase = lockedMemory + g_spriteGroups[groupIndex].indexSize;
-		g_spriteGroups[groupIndex].lockState = 1;
-	}
-
-	spriteCount = g_spriteGroups[groupIndex].spriteCount;
-	targetSpriteId = spriteId;
-	indexBase = (SpriteResourceIndexEntry*)g_spriteGroups[groupIndex].indexBase;
-	index = spriteCount >> 1;
-	groupId = index;
-	attempts = 16;
-
-	for (;;) {
-		uint16_t indexedSpriteId = indexBase[index].spriteId;
-
-		if (indexedSpriteId == targetSpriteId) {
-			found = 1;
-			break;
-		}
-
-		if (indexedSpriteId > targetSpriteId) {
-			groupId = (uint16_t)groupId >> 1;
-			if ((uint16_t)groupId == 0) {
-				groupId = 1;
-			}
-			index -= (uint16_t)groupId;
-			if (index >= 0x8000u) {
-				index = 0;
-			}
-		} else {
-			groupId = (uint16_t)groupId >> 1;
-			if ((uint16_t)groupId == 0) {
-				groupId = 1;
-			}
-			index += (uint16_t)groupId;
-			if (index >= spriteCount) {
-				index = spriteCount - 1;
-			}
-		}
-
-		if (attempts-- == 0) {
-			break;
-		}
-	}
-
-	if (found == 1) {
-		return (Sprite*)(g_spriteGroups[groupIndex].dataBase + indexBase[index].dataOffset);
-	}
-
-	for (index = 0; index < spriteCount; ++index) {
-		if (indexBase[index].spriteId == targetSpriteId) {
-			break;
-		}
-	}
-
-	if (index < spriteCount) {
-		return (Sprite*)(g_spriteGroups[groupIndex].dataBase + indexBase[index].dataOffset);
+		return (Sprite*)(g_spriteGroups[groupIndex].dataBase + entries[index].dataOffset);
 	}
 
 	return NULL;
@@ -1340,20 +657,12 @@ void* SpriteResource_GetRowData(Sprite* sprite) {
 			case 23:
 			case 24:
 			case 25: {
-#ifdef XWA_MODERN
-				SpritePayload* payload = (SpritePayload*)SpriteResource_GetMutableSpritePayload(sprite);
-#else
 				SpritePayload* payload = (SpritePayload*)sprite->pixels;
-#endif
 
 				return (unsigned char*)payload + payload->rowDataOffset;
 			}
 			default:
-#ifdef XWA_MODERN
-				rowData = SpriteResource_GetMutableSpritePayload(sprite);
-#else
 				rowData = sprite->pixels;
-#endif
 				break;
 		}
 	}
@@ -1386,42 +695,4 @@ uint16_t SpriteResource_GetGroupSpriteCount(int16_t groupId) {
 	}
 
 	return spriteCount;
-}
-
-/* Port-side helper (not in the original binary): enumerate the actual
- * sprite ids of a group's index. Ids are NOT dense — frontend atlas
- * resources use structured base offsets (4002, 5002, ...) — so tools
- * must walk the index rather than assume 0..count-1. Loads the group
- * when needed; returns the id count written (capped at max_ids). */
-int SpriteResource_GetGroupSpriteIds(int16_t groupId, uint16_t* out_ids, int max_ids) {
-	int i;
-	SpriteGroup* group = NULL;
-
-	for (i = 0; i < SPRITE_RESOURCE_MAX_GROUPS; ++i) {
-		if (g_spriteGroups[i].groupId == groupId) {
-			group = &g_spriteGroups[i];
-			break;
-		}
-	}
-	if (group == NULL) {
-		int16_t loaded = SpriteResource_LoadGroup(groupId);
-		if (loaded < 0 || loaded >= SPRITE_RESOURCE_MAX_GROUPS) {
-			return 0;
-		}
-		group = &g_spriteGroups[loaded];
-	}
-
-	if (out_ids == NULL || max_ids <= 0) {
-		return 0;
-	}
-	{
-		int count = group->spriteCount;
-		if (count > max_ids) {
-			count = max_ids;
-		}
-		for (i = 0; i < count; ++i) {
-			out_ids[i] = SpriteResource_GetIndexSpriteId(group, i);
-		}
-		return count;
-	}
 }

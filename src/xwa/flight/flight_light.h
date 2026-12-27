@@ -38,7 +38,6 @@ typedef struct DirectionalLight {
 	DirectionalLightFadeFields fade;
 } DirectionalLight;
 
-#pragma pack(push, 1)
 typedef struct CockpitLight {
 	uint16_t enabled;
 	int startTime;
@@ -52,7 +51,6 @@ typedef struct CockpitLight {
 	float intensity;
 	float cullRadius;
 } CockpitLight;
-#pragma pack(pop)
 
 /* The cockpit lights, by slot in g_cockpitLights. Slots 0 to 2 are the HUD
  * warning lights, and slots 3 to 5 the hyperspace lights. */
@@ -84,7 +82,9 @@ enum {
 	XWA_SCENE_POINT_LIGHT_COUNT = 128,
 };
 
+#ifdef _M_IX86
 typedef char xwa_cockpit_light_size[(sizeof(CockpitLight) == 0x2a) ? 1 : -1];
+#endif
 typedef char xwa_point_light_size[(sizeof(PointLight) == 0x30) ? 1 : -1];
 
 extern int g_dirLightCount;
@@ -95,7 +95,7 @@ extern DirectionalLight g_directionalLights[8];
  * come from a backdrop. Kept outside the recovered light layout. */
 extern int16_t g_directionalLightBackdropIndices[8];
 #endif
-extern const float flt_5A9F54;
+extern const float g_lightDirQ15ToFloatScale;
 extern int g_objectPointLightCount;
 extern PointLight g_objectPointLights[XWA_OBJECT_POINT_LIGHT_COUNT];
 extern int g_scenePointLightCount;
@@ -116,9 +116,6 @@ void FlightLight_ResetSoftwareFaceSampleCache(void);
 float FlightLight_ComputeSoftwareFaceSampleIntensity(struct SceneFace* face, int screenX, int screenY,
 													 float viewZ);
 ObjectRecord* Craft_ClearEffectiveAiObjectLink(CraftData* craft);
-unsigned int Craft_ApplyEngineEmitterDamage(uint16_t objIdx, uint16_t engineEmitterIdx, unsigned int damage);
-unsigned int Craft_DamageNearestEngineEmitterForMesh(uint16_t objIdx, int16_t componentId,
-													 unsigned int damage);
 int FlightLight_ClearDirectionalLights(void);
 int FlightLight_AddDirectionalLight(int dx, int dy, int dz, float intensity, float red, float green,
 									float blue);

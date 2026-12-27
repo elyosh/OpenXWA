@@ -24,16 +24,12 @@ typedef struct PlanRecord {
 } PlanRecord;
 #pragma pack(pop)
 
-typedef union PaiOrderCoord {
-	uint32_t raw;
-	struct {
-		uint16_t flightGroupIdx;
-		uint8_t orderSlot;
-		uint8_t regionIdx;
-	} fields;
+typedef struct PaiOrderCoord {
+	uint16_t flightGroupIdx;
+	uint8_t orderSlot;
+	uint8_t regionIdx;
 } PaiOrderCoord;
 
-#pragma pack(push, 1)
 typedef struct PaiContext {
 	uint32_t aiObjIdx;
 	ObjectRecord* aiSelfObjRecord;
@@ -58,11 +54,10 @@ typedef struct PaiContext {
 	int aiTargetSearchOriginZ;
 	uint8_t aiSelfModelFiresFromFloatHardpoints;
 } PaiContext;
-#pragma pack(pop)
 
 typedef char plan_record_size[(sizeof(PlanRecord) == 0x55) ? 1 : -1];
 typedef char plan_record_data_offset[(offsetof(PlanRecord, dataOffset) == 0x51) ? 1 : -1];
-#if UINTPTR_MAX == 0xffffffffu
+#ifdef _M_IX86
 typedef char pai_context_size[(sizeof(PaiContext) == 0x48) ? 1 : -1];
 typedef char pai_context_plan_cursor_offset[(offsetof(PaiContext, planCursor) == 0x30) ? 1 : -1];
 typedef char
@@ -73,6 +68,11 @@ typedef char pai_context_expanded_probe_offset
 
 enum {
 	PAI_BUILTIN_PLAN_COUNT = 119,
+#ifdef XWA_MODERN
+	PAI_PLAN_REPORT_MESSAGE_COUNT = PAI_BUILTIN_PLAN_COUNT,
+#else
+	PAI_PLAN_REPORT_MESSAGE_COUNT = 116,
+#endif
 	PAI_BUILTIN_PLAN_ID_CACHE_COUNT = 256,
 	PAI_ORDER_PLAN_NAME_INDEX_COUNT = 72,
 };
@@ -96,7 +96,7 @@ void pai_CalcAnglesToAimPoint(void);
 uint16_t pai_GetEffectiveSkillValue(CraftData* craft);
 AiController* pai_GetEffectiveAIController(CraftData* craft);
 void pai_setupcraftcontext(int objIdx);
-int16_t pai_FindMothershipObject(int16_t mothershipFlightGroupIdx);
+uint16_t pai_FindMothershipObject(int16_t mothershipFlightGroupIdx);
 int16_t pai_CurrentOrderTargetsMatchObject(uint16_t objIdx);
 int pai_OrderSlotMatchingObjectHasOrderClass(int sourceObjIdx, int orderClass, uint16_t targetObjIdx);
 uint16_t pai_OrderSlotCanBoardTarget(uint8_t orderSlot, uint8_t regionIdx);

@@ -235,11 +235,6 @@ uint16_t trig2_arcsin(int sinQ15) {
 	int16_t remainingSteps;
 	int16_t interp;
 	uint16_t result;
-	int quotient;
-	union {
-		int value;
-		uint8_t bytes[4];
-	} quotientBytes;
 
 	input = (int16_t)sinQ15;
 	magnitude = sinQ15;
@@ -262,9 +257,8 @@ uint16_t trig2_arcsin(int sinQ15) {
 		--remainingSteps;
 		++tableIndex;
 		if (remainingSteps <= 0) {
-			quotient = (int)((uint32_t)result << 16) / g_sinTable[tableIndex - 1];
-			quotientBytes.value = quotient;
-			result = (uint16_t)(0 - quotientBytes.bytes[1]);
+			result = (uint16_t)((int)((uint32_t)result << 16) / g_sinTable[tableIndex - 1]);
+			result = (uint16_t)-(result >> 8);
 			if (result != 0) {
 				result >>= 2;
 			} else {
@@ -280,10 +274,9 @@ uint16_t trig2_arcsin(int sinQ15) {
 
 	result = (uint16_t)(result - g_sinTable[tableIndex - 1]);
 	if (result != 0) {
-		quotient = (int)((uint32_t)result << 16) /
-				   (uint16_t)(g_sinTable[tableIndex - 2] - g_sinTable[tableIndex - 1]);
-		quotientBytes.value = quotient;
-		interp = quotientBytes.bytes[1];
+		result = (uint16_t)((int)((uint32_t)result << 16) /
+							(uint16_t)(g_sinTable[tableIndex - 2] - g_sinTable[tableIndex - 1]));
+		interp = result >> 8;
 	} else {
 		interp = 0;
 	}
@@ -492,7 +485,7 @@ int trig2_cosinewordmult(int value, int angle) {
 }
 
 // FUNCTION: XWA 0x4EA760
-__inline int trig2_sinedwordmult(int value, int angle) {
+extern __inline int trig2_sinedwordmult(int value, int angle) {
 	uint32_t sign;
 	uint16_t tableValue;
 	uint32_t lo;
@@ -515,7 +508,7 @@ __inline int trig2_sinedwordmult(int value, int angle) {
 }
 
 // FUNCTION: XWA 0x4EA840
-__inline int trig2_cosinedwordmult(int value, int angle) {
+extern __inline int trig2_cosinedwordmult(int value, int angle) {
 	uint32_t sign;
 	uint16_t tableValue;
 	uint32_t lo;

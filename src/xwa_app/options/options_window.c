@@ -249,6 +249,11 @@ void XwaOptionsWindow_ShowUpdates(void) {
 	XwaOptionsWindow_Show();
 }
 
+void XwaOptionsWindow_ShowMods(void) {
+	g_window.page = OPTIONS_PAGE_MODS;
+	XwaOptionsWindow_Show();
+}
+
 /* Closes the notice that is shown. The next one shows in its place. */
 static void XwaOptionsWindow_CloseNotice(void) {
 	if (g_window.notice_count <= 0)

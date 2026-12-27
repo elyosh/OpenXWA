@@ -22,7 +22,8 @@ endif()
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     # GCC before 14 only warns about these.
     add_compile_options($<$<COMPILE_LANGUAGE:C>:-Werror=implicit-function-declaration>
-                        $<$<COMPILE_LANGUAGE:C>:-Werror=int-conversion>)
+                        $<$<COMPILE_LANGUAGE:C>:-Werror=int-conversion>
+                        $<$<COMPILE_LANGUAGE:C>:-Werror=incompatible-pointer-types>)
 endif()
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT APPLE AND NOT WIN32)
     # A section per function and variable, so that the linker of the tools
@@ -60,6 +61,9 @@ set(AERON_BUILD_TOOLS ${XWA_BUILD_TOOLS})
 set(AERON_ENABLE_VIDEO ON)
 set(AERON_HOST_TOOLS_ONLY OFF)
 set(AERON_ENABLE_COMPAT ON)
+# DirectPlay for the multiplayer games. The list of games comes from a lobby
+# server.
+set(AERON_ENABLE_DPLAY ON)
 # The updater downloads new builds, and the mod importer downloads the
 # models' baked light and texture corrections (tools/mod_importer/download.c).
 set(AERON_ENABLE_HTTP ON)
@@ -140,13 +144,13 @@ set(XWA_RECOVERED_SOURCES
     src/xwa/frontend/frontend_mission.c
     src/xwa/frontend/frontend_mission_list.c
     src/xwa/frontend/frontend_mission_session.c
-    src/xwa/frontend/frontend_net.c
-    src/xwa/frontend/net_transport.c
     src/xwa/frontend/frontend_resources.c
     src/xwa/frontend/frontend_scratch.c
     src/xwa/frontend/frontend_screen.c
     src/xwa/frontend/frontend_scrollbar.c
     src/xwa/frontend/frontend_sound.c
+    src/xwa/frontend/frontend_state.c
+    src/xwa/frontend/frontend_string.c
     src/xwa/frontend/frontend_text.c
     src/xwa/frontend/frontend_wave_stream.c
     src/xwa/frontend/film_room.c
@@ -166,8 +170,6 @@ set(XWA_RECOVERED_SOURCES
     src/xwa/flight/fediskio.c
     src/xwa/flight/film.c
     src/xwa/flight/flight.c
-    src/xwa/flight/flight_net.c
-    src/xwa/flight/flight_sync.c
     src/xwa/flight/flight_display.c
     src/xwa/flight/flight_light.c
     src/xwa/flight/flight_map.c
@@ -176,15 +178,16 @@ set(XWA_RECOVERED_SOURCES
     src/xwa/flight/hangar.c
     src/xwa/flight/hud/hud.c
     src/xwa/flight/mission/mission.c
-    src/xwa/flight/net_session.c
     src/xwa/flight/object/collision.c
+    src/xwa/flight/object/collision_opt.c
     src/xwa/flight/object/damage.c
     src/xwa/flight/object/debris.c
     src/xwa/flight/object/laser.c
     src/xwa/flight/object/object.c
+    src/xwa/flight/object/static.c
     src/xwa/flight/player/player.c
     src/xwa/flight/starfield.c
-    src/xwa/flight/targeting.c
+    src/xwa/flight/user.c
     src/xwa/flight/yard.c
     src/xwa/input/dinput.c
     src/xwa/input/forcefeedback.c
@@ -193,6 +196,12 @@ set(XWA_RECOVERED_SOURCES
     src/xwa/math/scalar.c
     src/xwa/math/trig2.c
     src/xwa/movie/movie.c
+    src/xwa/net/flight_net.c
+    src/xwa/net/flight_sync.c
+    src/xwa/net/frontend_net.c
+    src/xwa/net/net.c
+    src/xwa/net/net_reliable.c
+    src/xwa/net/net_session.c
     src/xwa/render/effects.c
     src/xwa/render/engine_glow.c
     src/xwa/render/lens_flare.c
@@ -211,14 +220,17 @@ set(XWA_RECOVERED_SOURCES
     src/xwa/xwa_options.c
     src/xwa/util/color.c
     src/xwa/util/debug.c
+    src/xwa/util/folded.c
     src/xwa/util/memory.c
     src/xwa/util/random.c
     src/xwa/util/string.c
     src/xwa/util/time.c
+    src/xwa/util/win32.c
 )
 
 set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/camera/camera_motion.c
+    src/xwa_runtime/camera/camera_shadow.c
     src/xwa_runtime/camera/exterior_hud.c
     src/xwa_runtime/config/modern_camera_options.c
     src/xwa_runtime/config/modern_camera_shake_options.c
@@ -226,17 +238,26 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/config/modern_options_menu.c
     src/xwa_runtime/config/modern_pilot_profiles_screen.c
     src/xwa_runtime/config/modern_video_options.c
+    src/xwa_runtime/config/game_config_load.c
     src/xwa_runtime/config/modern_audio_options.c
     src/xwa_runtime/config/modern_speed_effect_options.c
     src/xwa_runtime/config/modern_sun_options.c
     src/xwa_runtime/config/modern_target_readout_options.c
     src/xwa_runtime/config/option_section.c
     src/xwa_runtime/config/pilot_folder.c
+    src/xwa_runtime/hooks/orientation_fixed.c
     src/xwa_runtime/hooks/orientation_hook.c
+    src/xwa_runtime/frontend/briefing_text_times.c
     src/xwa_runtime/frontend/awards.c
+    src/xwa_runtime/frontend/cbm_file.c
+    src/xwa_runtime/frontend/modal_dialogs.c
+    src/xwa_runtime/frontend/modal_screen.c
+    src/xwa_runtime/frontend/options_datapad.c
+    src/xwa_runtime/frontend/order_of_battle.c
     src/xwa_runtime/frontend/concourse_layout.c
     src/xwa_runtime/frontend/concourse_planet.c
     src/xwa_runtime/frontend/email_body.c
+    src/xwa_runtime/frontend/file_list.c
     src/xwa_runtime/frontend/family_missions.c
     src/xwa_runtime/frontend/frontend_config.c
     src/xwa_runtime/frontend/frontend_fonts.c
@@ -245,6 +266,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/frontend/frontend_video.c
     src/xwa_runtime/frontend/room_anims.c
     src/xwa_runtime/frontend/side_panels.c
+    src/xwa_runtime/frontend/sprite_groups.c
     src/xwa_runtime/input/actions.c
     src/xwa_runtime/input/capture.c
     src/xwa_runtime/input/controller_options.c
@@ -255,6 +277,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/input/rumble_provider.c
     src/xwa_runtime/input/winmm_joystick_provider.c
     src/xwa_runtime/input/mouse_flight.c
+    src/xwa_runtime/input/throttle_steps.c
     src/xwa_runtime/input/vr_stick.c
     src/xwa_runtime/input/vr_keyboard.c
     src/xwa_runtime/models/cockpit_eye.c
@@ -263,6 +286,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/collision_bvh.c
     src/xwa_runtime/collision/sweep_cull.c
     src/xwa_runtime/collision/turret_lof.c
+    src/xwa_runtime/ai/ai_trace.c
     src/xwa_runtime/ai/turret_search.c
     src/xwa_runtime/models/geometry_textures.c
     src/xwa_runtime/models/craft_hud.c
@@ -304,8 +328,12 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/warhead_lock.c
     src/xwa_runtime/models/ai_attack.c
     src/xwa_runtime/compat/bounded_text.c
+    src/xwa_runtime/compat/crt_random.c
+    src/xwa_runtime/compat/crt_string.c
+    src/xwa_runtime/compat/file_vfs.c
     src/xwa_runtime/compat/projectile_tables.c
     src/xwa_runtime/compat/rank_tables.c
+    src/xwa_runtime/compat/win32_api.c
     src/xwa_runtime/models/flight_config.c
     src/xwa_runtime/models/formations.c
     src/xwa_runtime/models/projectiles.c
@@ -324,30 +352,66 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/audio/sound_banks.c
     src/xwa_runtime/audio/mission_sounds.c
     src/xwa_runtime/audio/sound_slots.c
+    src/xwa_runtime/audio/imuse_platform.c
     src/xwa_runtime/models/craft_sounds.c
+    src/xwa_runtime/models/opt_native.c
     src/xwa_runtime/models/opt_synth.c
     src/xwa_runtime/models/mission_art.c
+    src/xwa_runtime/render/hud_target_marker.c
+    src/xwa_runtime/render/render_device.c
+    src/xwa_runtime/render/render_state_presets.c
+    src/xwa_runtime/net/coop_missions.c
+    src/xwa_runtime/net/flight_checkpoint.c
+    src/xwa_runtime/net/flight_checksum.c
+    src/xwa_runtime/net/flight_frame.c
+    src/xwa_runtime/net/flight_data.c
+    src/xwa_runtime/net/flight_inputs.c
+    src/xwa_runtime/net/flight_network.c
+    src/xwa_runtime/net/flight_packets.c
+    src/xwa_runtime/net/flight_resync.c
+    src/xwa_runtime/net/network_browser.c
+    src/xwa_runtime/net/mod_checksum.c
+    src/xwa_runtime/net/network_metadata.c
+    src/xwa_runtime/net/network_packets.c
+    src/xwa_runtime/net/network_session.c
+    src/xwa_runtime/net/network_task.c
     src/xwa_runtime/runtime/flight_pause_task.c
+    src/xwa_runtime/runtime/flight_dialogs.c
+    src/xwa_runtime/runtime/flight_modal.c
     src/xwa_runtime/runtime/flight_task.c
+    src/xwa_runtime/runtime/frontend_launch.c
     src/xwa_runtime/runtime/frontend_task.c
+    src/xwa_runtime/runtime/death_star_state.c
+    src/xwa_runtime/runtime/fatal_error.c
     src/xwa_runtime/runtime/film_benchmark.c
     src/xwa_runtime/runtime/film_state.c
     src/xwa_runtime/runtime/original_film.c
     src/xwa_runtime/runtime/game_files.c
     src/xwa_runtime/runtime/movie_task.c
+    src/xwa_runtime/runtime/craft_slots.c
     src/xwa_runtime/runtime/port.c
+    src/xwa_runtime/runtime/object_list.c
     src/xwa_runtime/runtime/presentation.c
+    src/xwa_runtime/runtime/proximity_targets.c
     src/xwa_runtime/runtime/test_craft.c
     src/xwa_runtime/telemetry/telemetry.c
+    src/xwa_runtime/runtime/world_state.c
     src/xwa_runtime/snapshot/snapshot.c
     src/xwa_runtime/snapshot/snapshot_camera.c
     src/xwa_runtime/snapshot/snapshot_export.c
     src/xwa_runtime/snapshot/snapshot_flight_map.c
     src/xwa_runtime/snapshot/snapshot_hud.c
+    src/xwa_runtime/text/game_strings.c
+    src/xwa_runtime/text/tech_specs.c
     src/xwa_runtime/text/text_overrides.c
     src/xwa_runtime/timing/ai_lead.c
+    src/xwa_runtime/timing/ai_turns.c
+    src/xwa_runtime/timing/hangar_motion.c
+    src/xwa_runtime/timing/high_rate_motion.c
     src/xwa_runtime/timing/host_clock.c
     src/xwa_runtime/timing/modern_flight_timing.c
+    src/xwa_runtime/timing/particle_emission.c
+    src/xwa_runtime/timing/object_movement.c
 )
 
 add_library(xwa_core ${XWA_RECOVERED_SOURCES} ${XWA_RUNTIME_SOURCES})
@@ -869,14 +933,12 @@ if(XWA_BUILD_MOD_IMPORTER)
     target_link_libraries(xwa PRIVATE xwa_mod_import_lib)
 endif()
 
-# Replacement-model simulation data and the single-precision AI arrival test
-# must be bit-identical across compilers.
+# The simulation must give the same results on all computers. The compiler must
+# not merge a multiplication and an addition, which rounds differently.
 if(MSVC)
-    set_source_files_properties(src/xwa_runtime/models/opt_synth.c src/xwa_runtime/models/craft_hyperspace.c
-        PROPERTIES COMPILE_OPTIONS "/fp:precise")
+    target_compile_options(xwa_core PRIVATE /fp:precise)
 else()
-    set_source_files_properties(src/xwa_runtime/models/opt_synth.c src/xwa_runtime/models/craft_hyperspace.c
-        PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+    target_compile_options(xwa_core PRIVATE -ffp-contract=off)
 endif()
 
 if(MSVC)

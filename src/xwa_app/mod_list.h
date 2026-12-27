@@ -53,15 +53,9 @@ typedef struct XwaModEntry {
 	int pilots_were_shared;
 } XwaModEntry;
 
-/* Where the player reads the advice of XwaModList_Advice. */
-typedef enum XwaModAdvicePlace {
-	XWA_MOD_ADVICE_STARTUP, /* the message at startup */
-	XWA_MOD_ADVICE_MODS_TAB /* the Mods tab of the options window */
-} XwaModAdvicePlace;
-
 /* What the player can do about the problem of `mod`, or NULL when there is
  * nothing to say. */
-const char* XwaModList_Advice(const XwaModEntry* mod, XwaModAdvicePlace place);
+const char* XwaModList_Advice(const XwaModEntry* mod);
 
 /* Reads the mod.yaml of folder `path` into `out`. Returns 0 when the folder
  * has none. A mod.yaml with an error gives XWA_MOD_UNREADABLE. */

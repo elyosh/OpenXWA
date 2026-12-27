@@ -425,11 +425,10 @@ static int Hyperspace_AiArrivalEndSpeed(const CraftData* craft) {
 		planId =
 			craft->leader_obj_idx == -1 ? g_builtinPlanIdByNameIndex[47] : g_builtinPlanIdByNameIndex[48];
 	} else {
-		const uint16_t order = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-								   .fg
-								   .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-										   g_paiContext.curOrderCoord.fields.orderSlot]
-								   .order;
+		const uint16_t order =
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+				.order;
 		planId = craft->leader_obj_idx == -1
 					 ? g_builtinPlanIdByNameIndex[g_orderLeaderBuiltinPlanNameIndex[order]]
 					 : g_builtinPlanIdByNameIndex[g_orderFollowerBuiltinPlanNameIndex[order]];

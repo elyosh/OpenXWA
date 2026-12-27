@@ -1,42 +1,120 @@
 #include "xwa/render/renderer_internal.h"
 
+#include "xwa/flight/flight.h"
 #include "xwa/flight/flight_display.h"
-#include "xwa/flight/object/damage.h"
 #include "xwa/flight/yard.h"
+#include "xwa/render/std3d_device.h"
+#include "xwa_runtime/compat/win32_api.h"
 
 #ifdef XWA_MODERN
 #include "xwa/frontend/frontend_display.h" /* g_flightRenderToFrontend */
 #include "xwa_runtime/models/articulation.h"
 #include "xwa_runtime/models/gunner_seats.h"
+#include "xwa_runtime/models/opt_native.h"
 #include "xwa_runtime/models/opt_synth.h"
 #include "xwa_runtime/models/weapon_models.h"
 #endif
 
 #ifndef XWA_MODERN
-__declspec(dllimport) extern int(__stdcall* VirtualProtect)(void* lpAddress, unsigned int dwSize,
-															unsigned int flNewProtect,
-															unsigned int* lpflOldProtect);
-__declspec(dllimport) void __stdcall OutputDebugStringA(const char* outputString);
-#else
-static int VirtualProtect(void* lpAddress, unsigned int dwSize, unsigned int flNewProtect,
-						  unsigned int* lpflOldProtect);
-static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", outputString); }
+/* The function returns char and only sets al, but Renderer_InitD3DDevice tests all
+ * of eax (0x442036), so its file did not have the right prototype. */
+int std3D_CreateDevice(unsigned int deviceIdx, char bUseZBuffer);
+#endif
 
-/* Host shim for the Win32 VirtualProtect the original called before switching renderer
- * mode: it made RenderScene_Initialize's code region writable so the engine could patch
- * its own machine code at runtime. The source port does not self-modify code, so the call
- * only needs to report success (non-zero) and hand back a plausible previous protection. */
-static int VirtualProtect(void* lpAddress, unsigned int dwSize, unsigned int flNewProtect,
-						  unsigned int* lpflOldProtect) {
-	(void)lpAddress;
-	(void)dwSize;
-	(void)flNewProtect;
-	if (lpflOldProtect) {
-		*lpflOldProtect = 0x40u; /* PAGE_EXECUTE_READWRITE */
+// FUNCTION: XWA 0x4531B0
+extern __inline int16_t Renderer_IsTextureClampSupported(void) {
+	if (g_useHardware3D && g_pStd3DCurDevice) {
+		return g_pStd3DCurDevice->caps.bClampSupported;
 	}
 	return 1;
 }
-#endif
+
+// FUNCTION: XWA 0x441EE0
+void Renderer_InitD3DDevice(IDirectDraw* lpDD, IDirectDrawSurface* lpRenderSurface) {
+	Std3DDeviceCaps deviceCaps;
+	unsigned int deviceIdx;
+	int startupResult;
+	int filterFlags;
+	const int16_t enabled = 1;
+
+	std3D_BuildRenderTargetDesc(width, height, g_surfacePitch);
+	std3D_ResetUnusedStartupState(0, 0, 0, 0, 0, 0, 0);
+	startupResult = std3D_Startup(lpDD, lpRenderSurface);
+	g_useHardware3D = startupResult;
+	if (!startupResult) {
+		return;
+	}
+	memset(&deviceCaps, 0, sizeof(deviceCaps));
+	deviceCaps.bHardware = enabled;
+	deviceCaps.bTexturePerspective = enabled;
+	deviceCaps.bHasZBuffer = enabled;
+	deviceCaps.colorModelFlags = 2;
+	deviceIdx = std3D_SelectBestDevice(&deviceCaps);
+	memcpy(&deviceCaps, &g_std3DDevices[deviceIdx].caps, sizeof(deviceCaps));
+
+	if (deviceCaps.bHasZBuffer && deviceCaps.bTexturePerspective && deviceCaps.bHardware) {
+		filterFlags = g_bilinearEnabled ? 0x180 : 0;
+		g_d3dRenderStatePreset0_unused = g_d3dRenderStateDefaultFlags[0] + filterFlags;
+		g_d3dRenderStateUntexturedFace = g_d3dRenderStateDefaultFlags[1] + filterFlags;
+		g_d3dRenderStateDeferredAlphaMesh = g_d3dRenderStateDefaultFlags[2] + filterFlags;
+		g_d3dRenderStateTexturedMesh = g_d3dRenderStateDefaultFlags[3] + filterFlags;
+		g_d3dRenderStateMeshPass2 = g_d3dRenderStateDefaultFlags[4] + filterFlags;
+		g_d3dRenderStateMultiTextureMesh = g_d3dRenderStateDefaultFlags[5] + filterFlags;
+		g_d3dRenderStateGlowQuad = g_d3dRenderStateDefaultFlags[6] + filterFlags;
+		g_d3dRenderStatePreset7_unused = g_d3dRenderStateDefaultFlags[7];
+
+		if (std3D_CreateDevice(deviceIdx, enabled)) {
+			if (!std3D_GetZBufferSurface()) {
+				DebugPrintf("ERROR! Failed to get HW Zbuffer");
+				if (g_d3dInfoActiveCount) {
+					while (g_d3dInfoListHead) {
+						g_d3dInfoListHead->refCount = enabled;
+						D3DInfo_Release(g_d3dInfoListHead);
+					}
+				}
+				std3D_Close(0);
+			} else {
+				g_hwMipmapFilter = std3D_SetMipmapFilter(g_hwMipmapFilter);
+				if (!Renderer_IsTextureClampSupported() ||
+					(g_hitEffectsEnabled = enabled,
+					 !g_gameConfig.hitEffects[g_flightPlayerCount > enabled])) {
+					g_hitEffectsEnabled = 0;
+				}
+
+				if (!g_usePalettizedTextures || !std3D_GetPal8Available()) {
+					g_usePalettizedTextures = 0;
+				} else {
+					g_usePalettizedTextures = enabled;
+				}
+
+				g_unusedD3DMaxVertsClamped384 = g_d3dMaxVerts;
+				if ((unsigned int)g_d3dMaxVerts >= 384) {
+					g_unusedD3DMaxVertsClamped384 = 384;
+				}
+				g_clipIdxA = g_clipIdxAStorage;
+				g_clipIdxB = g_clipIdxBStorage;
+
+				if (g_hwMipmapFilter) {
+					DebugPrintf("You are using hardware mipmapping.");
+				} else {
+					DebugPrintf("You are not using hardware mipmapping.");
+				}
+				if (g_usePalettizedTextures) {
+					DebugPrintf("You are using 8-bit palettized textures for textures with no alpha.");
+				} else {
+					DebugPrintf("You are using only 16-bit hicolor textures.");
+				}
+				return;
+			}
+		}
+	} else {
+		DebugPrintf("Essential Hardware Feature NOT Supported: Z:%d Tex:%d HW:%d\n", deviceCaps.bHasZBuffer,
+					deviceCaps.bTexturePerspective, deviceCaps.bHardware);
+	}
+
+	std3D_Shutdown();
+	g_useHardware3D = 0;
+}
 
 // FUNCTION: XWA 0x4421C0
 void RenderScene_SetDepthProjectionScale(float depthProjScale) { g_depthProjScale = depthProjScale; }
@@ -58,73 +136,6 @@ void RenderScene_EnableProjectionYClamp(float clampY0, float clampY1, float clam
 
 // FUNCTION: XWA 0x44FD00
 void RenderScene_DisableProjectionYClamp(void) { g_renderProjectionYClampEnabled = 0; }
-
-// FUNCTION: XWA 0x4E40B0
-void RenderNonCraftSceneObject(uint16_t objectIndex) {
-	uint16_t objectType;
-	uint16_t frame;
-	int objectTypeIdx;
-
-	objectType = g_objectTable[objectIndex].objectType;
-	objectTypeIdx = (uint16_t)objectType;
-
-	if (g_objectTypes[objectTypeIdx].texLevels == NULL) {
-		if (g_objectTable[objectIndex].typeSpecificByte[0] == 0) {
-			Damage_QueueCraftBillboards(objectIndex);
-			RenderScene_DrawObjectModel(&g_objectTable[objectIndex]);
-		}
-	} else {
-		frame = g_objectTable[objectIndex].typeSpecificByte[0];
-		if (viewZ >= 0) {
-			int matrixX;
-			int matrixY;
-			uint16_t billboardAngle;
-			int screenX;
-			int absR0Z;
-			int absR1Z;
-
-			absR0Z = g_objViewMat_R0_Z;
-			absR1Z = g_objViewMat_R1_Z;
-			if (absR0Z < 0) {
-				absR0Z = -absR0Z;
-			}
-			if (absR1Z < 0) {
-				absR1Z = -absR1Z;
-			}
-
-			if (absR0Z < absR1Z) {
-				matrixX = g_objViewMat_R0_X;
-				matrixY = g_objViewMat_R0_Y;
-			} else {
-				matrixX = g_objViewMat_R1_X;
-				matrixY = g_objViewMat_R1_Y;
-			}
-
-			if (matrixX < 0) {
-				billboardAngle = trig2_arctan(matrixY, -matrixX);
-			} else {
-				billboardAngle = trig2_arctan(matrixY, matrixX);
-				billboardAngle = -billboardAngle;
-			}
-
-			screenX = TRANSFM2_ProjectScreenX(viewX, viewZ);
-			if (Xwa_IsProjectedCoordSigned16(screenX)) {
-				int screenY;
-
-				screenY = TRANSFM2_ProjectScreenY(viewY, viewZ);
-				if (Xwa_IsProjectedCoordSigned16(screenY)) {
-					int16_t queuedScreenX;
-					int16_t queuedScreenY;
-
-					queuedScreenX = (int16_t)screenX;
-					queuedScreenY = (int16_t)(2 * ((uint16_t)g_flightVpHeight >> 1) - screenY);
-					SceneBillboard_QueueProjectedTextured((uint16_t)objectType, frame, 256, queuedScreenX,
-														  queuedScreenY, viewZ, (uint16_t)billboardAngle);
-				}
-			}
-		}
-	}
-}
 
 // FUNCTION: XWA 0x448200
 void RenderScene_InitHardwareFrame(void) {
@@ -231,11 +242,13 @@ void RenderScene_Initialize(int resetFlag) {
 	fpuControl = g_sw3dFpuControlWordScratch;
 	fpuControl &= 0xfffffcffu;
 	g_sw3dFpuControlWordScratch = (uint16_t)fpuControl;
-	g_sw3dCockpitMaskSentinelMaxX = 1.0e32f;
-	g_sw3dCockpitMaskSentinelMaxY = 1.0e32f;
-	g_sw3dCockpitMaskSentinelStartX = 0.0f;
-	g_sw3dCockpitMaskSentinelEndX = 0.0f;
-	g_sw3dCockpitMaskSentinelDepthZ = 1.0e32f;
+	/* The spans of the cockpit mask point to this face. Its 1/z is the same
+	   everywhere and larger than that of any real face. */
+	g_sw3dCockpitMaskSentinelFace.maxVertW = 1.0e32f;
+	g_sw3dCockpitMaskSentinelFace.minVertW = 1.0e32f;
+	g_sw3dCockpitMaskSentinelFace.gradients[6] = 0.0f;
+	g_sw3dCockpitMaskSentinelFace.gradients[7] = 0.0f;
+	g_sw3dCockpitMaskSentinelFace.gradients[8] = 1.0e32f;
 
 	currentMode = g_useHardware3D;
 
@@ -388,6 +401,12 @@ int16_t RenderScene_DrawObjectModel(ObjectRecord* obj) {
 	int rootIndex;
 	int meshOrdinal;
 	int result;
+#ifdef XWA_MODERN
+	/* Looked up on first use, once per draw (see the bridge alignment below).
+	   -1 and -2 mean not looked up yet. */
+	int alignsBridge = -1;
+	int modelBridgeIndex = -2;
+#endif
 
 	mobj = obj->mobj;
 	if (mobj) {
@@ -396,7 +415,7 @@ int16_t RenderScene_DrawObjectModel(ObjectRecord* obj) {
 		g_nodeSwitchIndex = 0;
 	}
 
-	modelHandle = g_loadedModels.byObjectType[(uint16_t)obj->objectType];
+	modelHandle = g_loadedModels[(uint16_t)obj->objectType];
 #ifdef XWA_MODERN
 	/* A shot can use another model, set in the settings of the craft that
 	   fired it (XwaWeaponModels). sourceObjectType is the object type of
@@ -552,12 +571,6 @@ int16_t RenderScene_DrawObjectModel(ObjectRecord* obj) {
 			mesh.viewPos.z = mesh.viewPos.z - Math3D_RotateVec3Z(&pivot, (Matrix3x3*)mesh.viewOrient);
 		}
 
-#ifdef XWA_MODERN
-		/* Looked up on first use, once per draw (see the bridge alignment
-		   below). -1 and -2 mean not looked up yet. */
-		int alignsBridge = -1;
-		int modelBridgeIndex = -2;
-#endif
 		for (rootIndex = 0; rootIndex < model->rootNodeCount; ++rootIndex) {
 			OptNode* node;
 			OptNodeType nodeType;
@@ -806,6 +819,12 @@ int RenderScene_DrawObjectModelHardware(ObjectRecord* obj) {
 	int rootIndex;
 	int meshOrdinal;
 	int result;
+#ifdef XWA_MODERN
+	/* Looked up on first use, once per draw (see the bridge alignment below).
+	   -1 and -2 mean not looked up yet. */
+	int alignsBridge = -1;
+	int modelBridgeIndex = -2;
+#endif
 
 	mobj = obj->mobj;
 	if (mobj) {
@@ -814,7 +833,7 @@ int RenderScene_DrawObjectModelHardware(ObjectRecord* obj) {
 		g_nodeSwitchIndex = 0;
 	}
 
-	modelHandle = g_loadedModels.byObjectType[(uint16_t)obj->objectType];
+	modelHandle = g_loadedModels[(uint16_t)obj->objectType];
 	model = (OptimizedPolyObject*)Memory_LockHandle(modelHandle);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 	memset(&mesh, 0, sizeof(mesh));
@@ -912,12 +931,6 @@ int RenderScene_DrawObjectModelHardware(ObjectRecord* obj) {
 		mesh.viewPos.z = mesh.viewPos.z - Math3D_RotateVec3Z(&pivot, (Matrix3x3*)mesh.viewOrient);
 	}
 
-#ifdef XWA_MODERN
-	/* Looked up on first use, once per draw (see the bridge alignment below).
-	   -1 and -2 mean not looked up yet. */
-	int alignsBridge = -1;
-	int modelBridgeIndex = -2;
-#endif
 	for (rootIndex = 0; rootIndex < model->rootNodeCount; ++rootIndex) {
 		OptNode* node;
 		OptNodeType nodeType;
@@ -1061,7 +1074,7 @@ void RenderScene_DrawNoAssetSourceModel(ObjectRecord* obj, int nodeSwitchIndex) 
 		g_nodeSwitchIndex = 0;
 	}
 
-	modelHandle = g_loadedModels.byObjectType[(uint16_t)objectType];
+	modelHandle = g_loadedModels[(uint16_t)objectType];
 	model = (OptimizedPolyObject*)Memory_LockHandle(modelHandle);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 

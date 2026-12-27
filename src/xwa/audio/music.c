@@ -1,6 +1,7 @@
 #include "xwa/audio/music.h"
 
 #include "aeron/log.h"
+#include "xwa/assets/file_io.h"
 #include "xwa/assets/model_mesh.h"
 #include "xwa/audio/imuse/imhost.h"
 #include "xwa/audio/imuse/imuse.h"
@@ -9,8 +10,6 @@
 #include "xwa/flight/player/player.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/time.h"
-
-static int Music_NoOp(void) { return 0; }
 
 // GLOBAL: XWA 0xAE2A44
 int musicState;
@@ -23,11 +22,7 @@ int g_currentMusicState;
 // GLOBAL: XWA 0x69406C
 char g_musicCombatSeen;
 // GLOBAL: XWA 0x693840
-ImApiTable g_imApiTable = {
-	0,          0, 0, 0, 0, 0, /* init, reserved, startup, shutdown, saveGame, restoreGame */
-	Music_NoOp,                /* pause */
-	Music_NoOp,                /* resume */
-};
+ImApiTable g_imApiTable;
 // GLOBAL: XWA 0x694060
 int g_lastMusicSeq;
 // GLOBAL: XWA 0x694064
@@ -69,7 +64,7 @@ int Music_Init(void* directSound) {
 	g_imHostServices.readFile = (unsigned int (*)(void*, void*, unsigned int))ImHost_ReadFile;
 	g_imHostServices.readLine = (char* (*)(void*, char*, int))ImHost_ReadLine;
 	g_imHostServices.writeFile = (int (*)(void*, void*, unsigned int))ImHost_WriteFile;
-	g_imHostServices.atEof = (int (*)(void*))ImHost_AtEof;
+	g_imHostServices.atEof = (int (*)(void*))File_Eof;
 	g_imHostServices.tellFile = (int (*)(void*))ImHost_TellFile;
 	g_imHostServices.seekFile = (int (*)(void*, int, int))ImHost_SeekFile;
 	g_imHostServices.getFileSize = ImHost_GetFileSize;
@@ -78,7 +73,7 @@ int Music_Init(void* directSound) {
 	g_imHostServices.freeHandle = ImHost_FreeHandle;
 	g_imHostServices.reallocHandle = ImHost_ReallocHandle;
 	g_imHostServices.lockHandle = ImHost_LockHandle;
-	g_imHostServices.unlockHandle = ImHost_UnlockHandle;
+	g_imHostServices.unlockHandle = (void (*)(void*))Xwa_NoOp;
 
 	result = ImInit(&g_imHostServices, &g_imApiTable);
 	if (result != 0) {
@@ -164,18 +159,6 @@ int Music_SetState(int state) {
 		default:
 			DebugPrintfChannel(256, "Invalid music state: %d.\n", state);
 			return 0;
-	}
-}
-
-void Music_SetDatapadState(int state) {
-	musicState = state;
-	Aeron_LogDebug("xwa.music", "SetDatapadState(%d) enabled=%d vol=%d", state,
-				   g_gameConfig.datapadMusicEnabled, g_gameConfig.datapadMusicVolume);
-	if (g_gameConfig.datapadMusicEnabled) {
-		Music_SetState(state);
-		Music_SetVolume(127 * g_gameConfig.datapadMusicVolume / 10);
-	} else {
-		Music_Stop();
 	}
 }
 

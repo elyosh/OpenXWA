@@ -4,11 +4,13 @@
 
 #include "xwa/assets/model_mesh.h"
 #include "xwa/assets/object_type_info.h"
+#include "xwa/flight/flight.h"
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
-#include "xwa/math/fixed.h"
 #include "xwa/render/renderer.h"
+#include "xwa_runtime/net/flight_frame.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -150,6 +152,27 @@ void XwaEffectRecords_ClearAll(void) {
 	}
 }
 
+void XwaEffectRecords_ClearRegions(void) {
+	uint32_t kept = 0;
+	uint32_t slot;
+	uint32_t i;
+
+	for (i = 0; i < s_pickCount; ++i) {
+		if (s_pickSlots[i] < g_regionObjectSlotEnd) {
+			s_pickPending[s_pickSlots[i]] = PICK_NONE;
+		} else {
+			s_pickSlots[kept++] = s_pickSlots[i];
+		}
+	}
+	s_pickCount = kept;
+	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
+		if (s_dying[slot].ticks != 0) {
+			memset(&s_dying[slot], 0, sizeof s_dying[slot]);
+		}
+		EffectRecords_Clear(&s_explosions[slot]);
+	}
+}
+
 void XwaEffectRecords_LoadMission(void) {
 	s_tick = 0;
 	s_damageWeapon = 0;
@@ -161,6 +184,10 @@ void XwaEffectRecords_AdvanceTicks(uint16_t elapsedTicks) {
 	uint32_t kept = 0;
 	uint32_t i;
 
+	if (XwaFlightFrame_InPredictedStep()) {
+		s_tick += elapsedTicks;
+		return;
+	}
 	/* the chaff states that this step didn't continue have ended */
 	for (i = 0; i < s_chaffCount; ++i) {
 		XwaChaffRecord* chaff = &s_chaff[s_chaffSlots[i]];
@@ -334,6 +361,26 @@ int XwaEffectRecords_LifetimeCounting(uint32_t slot) {
 		   s_explosions[slot].lifetime_ticks != 0;
 }
 
+void XwaEffectRecords_CountTransientLifetimes(void) {
+	uint32_t slot;
+
+	for (slot = g_localTransientSlotStart; slot < g_localTransientSlotEnd; ++slot) {
+		ObjectRecord* object = &g_objectTable[slot];
+
+		if (object->mobj == NULL || object->objectType == OBJ_None || object->genusId != GENUS_Explosion ||
+			object->mobj->lifetimeTimer == 0 || !XwaEffectRecords_LifetimeCounting(slot)) {
+			continue;
+		}
+		if (object->mobj->lifetimeTimer > (uint16_t)g_elapsedTicks) {
+			object->mobj->lifetimeTimer -= (uint16_t)g_elapsedTicks;
+		} else {
+			object->mobj->lifetimeTimer = 0;
+			object->typeSpecificByte[0] = 0;
+			object->objectType = OBJ_None;
+		}
+	}
+}
+
 /* Fills the record of the explosion in `slot` when it has none, as when a film from before the records starts
    with explosions playing. The explosion is its own source: its type, its extent as the length, and its
    orientation. Its start comes from its image counter, which the game advances every 16 ticks. The
@@ -396,6 +443,19 @@ void XwaEffectRecords_PickAllEffects(void) {
 		chaff->record.effect = pick.effect;
 		chaff->record.variant = pick.variant;
 		chaff->record.scale = pick.scale;
+	}
+}
+
+void XwaEffectRecords_PickRegionEffects(const uint16_t* slots, uint32_t count) {
+	uint32_t i;
+
+	for (i = 0; i < count; ++i) {
+		const uint32_t slot = slots[i];
+
+		XwaEffectRecords_Pick(&s_explosions[slot], slot);
+		if (s_dying[slot].ticks != 0) {
+			EffectRecords_PickDying(slot);
+		}
 	}
 }
 
@@ -536,11 +596,10 @@ void XwaEffectRecords_SetPointFromHit(XwaExplosionRecord* record) {
 			const int relY = worldY - source->world_y;
 			const int relZ = worldZ - source->world_z;
 			const int side =
-				Xwa_Dot3Q15Inline(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ, relX, relY, relZ);
+				Math_Dot3Q15(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ, relX, relY, relZ);
 			const int fwd =
-				Xwa_Dot3Q15Inline(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, relX, relY, relZ);
-			const int up =
-				Xwa_Dot3Q15Inline(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, relX, relY, relZ);
+				Math_Dot3Q15(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, relX, relY, relZ);
+			const int up = Math_Dot3Q15(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, relX, relY, relZ);
 
 			EffectRecords_SetComponent(
 				record, (uint16_t)ModelMesh_FindNearestByBounds((uint16_t)source->objectType, side, -fwd, up),
@@ -549,12 +608,13 @@ void XwaEffectRecords_SetPointFromHit(XwaExplosionRecord* record) {
 	}
 }
 
-/* Adds `record` to the events, at the world point, and picks its effect. Returns the event's record. */
+/* Adds `record` to the events, at the world point, and picks its effect. Returns the event's record, or NULL
+   in a predicted step: the confirmed step adds the event. */
 static XwaExplosionRecord* EffectRecords_AddEventAt(const XwaExplosionRecord* record, int32_t worldX,
 													int32_t worldY, int32_t worldZ) {
 	XwaExplosionEvent* event;
 
-	if (record == NULL) {
+	if (record == NULL || XwaFlightFrame_InPredictedStep()) {
 		return NULL;
 	}
 	if (s_eventCount == XWA_EFFECT_RECORDS_MAX_EVENTS) {
@@ -662,7 +722,8 @@ void XwaEffectRecords_AddEvent(const XwaExplosionRecord* record) {
 void XwaEffectRecords_DropChaff(uint32_t slot) {
 	XwaChaffRecord* chaff = XwaEffectRecords_Chaff(slot);
 
-	if (chaff == NULL || slot >= g_objectTableSlotCount) {
+	/* The chaff states aren't part of the saved world, so only the confirmed steps change them. */
+	if (chaff == NULL || slot >= g_objectTableSlotCount || XwaFlightFrame_InPredictedStep()) {
 		return;
 	}
 	if (!chaff->active) {
@@ -711,4 +772,27 @@ uint32_t XwaEffectRecords_TakePending(void) {
 
 	EffectRecords_ClearPending();
 	return dropped;
+}
+
+void XwaEffectRecords_SetStaticHit(XwaExplosionRecord* record, unsigned int staticObjIdx, uint16_t staticType,
+								   uint16_t weaponType) {
+	if (record == NULL) {
+		return;
+	}
+	XwaEffectRecords_SetSource(record, staticObjIdx);
+	record->source_type = staticType;
+	record->source_length = g_objectTypes[staticType].maxBoundsExtent;
+	record->weapon_type = weaponType;
+	XwaEffectRecords_SetPointFromWorld(record, g_collisionSegmentStartWorldX + g_collisionHitOffsetX,
+									   g_collisionSegmentStartWorldY + g_collisionHitOffsetY,
+									   g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ);
+}
+
+int XwaEffectRecords_StaticHitCause(unsigned int staticObjIdx, uint16_t staticType, uint16_t genusId) {
+	const int destroyed = staticType != OBJ_None && g_objectTable[staticObjIdx].objectType == OBJ_None;
+
+	if (genusId == GENUS_DeathStarTunnelSegment) {
+		return destroyed ? XWA_EFFECT_CAUSE_DEATH_STAR_NODE : XWA_EFFECT_CAUSE_STATIC_HIT;
+	}
+	return destroyed ? XWA_EFFECT_CAUSE_STATIC_DESTROYED : XWA_EFFECT_CAUSE_STATIC_HIT;
 }

@@ -52,11 +52,7 @@ void BriefingMap_ProjectPointToViewport(FrontendRect* viewport, int16_t mapX, in
 										int16_t* outY);
 int16_t BriefingMap_StepS16TowardTarget(int16_t current, int16_t target, int step);
 void BriefingMap_AnimateViewState(void);
-#if !defined(_MSC_VER) || _MSC_VER > 1100
-void BriefingMap_UpdatePlaybackAnimation(void);
-#else
-void BriefingMap_UpdatePlaybackAnimation();
-#endif
+void BriefingMap_UpdatePlaybackAnimation(int frameCounter);
 void BriefingMap_DrawGrid(FrontendRect* viewportRect);
 void BriefingMap_DrawRevealedLabel(const char* text, int colorRampGroup, int16_t x, int16_t y,
 								   int16_t revealCount, int shadeGroup);

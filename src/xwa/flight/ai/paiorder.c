@@ -1,4 +1,7 @@
+#include "xwa/flight/ai/paiorder.h"
+
 #include "xwa/flight/ai/ai_internal.h"
+#include "xwa/flight/user.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/ai_attack.h"
 #include "xwa_runtime/models/articulation.h"
@@ -108,11 +111,11 @@ char paiorder_updatecourseorder(void) {
 void paiorder_selectorderslot(uint8_t orderSlot) {
 	unsigned int order;
 
-	g_paiContext.curOrderCoord.fields.orderSlot = orderSlot;
+	g_paiContext.curOrderCoord.orderSlot = orderSlot;
 	g_paiContext.aiController->currentOrderSlot = (char)orderSlot;
 
-	order = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-				.fg.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx + orderSlot]
+	order = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + orderSlot]
 				.order;
 
 	g_paiContext.aiController->currentPlanId =
@@ -125,7 +128,7 @@ void paiorder_selectorderslot(uint8_t orderSlot) {
 	}
 
 	if (g_paiContext.aiController->orderScratch
-			.completionState[g_paiContext.curOrderCoord.fields.regionIdx][orderSlot] == 1) {
+			.completionState[g_paiContext.curOrderCoord.regionIdx][orderSlot] == 1) {
 		g_paiContext.aiController->orderStateFlag = 1;
 	} else {
 		g_paiContext.aiController->orderStateFlag = 0;
@@ -149,36 +152,36 @@ char paiorder_startoverorder(void) {
 		uint8_t* goalProgressRow;
 
 		aiController = g_paiContext.aiController;
-		completionState = aiController->orderScratch
-							  .completionState[g_paiContext.curOrderCoord.fields.regionIdx][orderSlotIndex];
+		completionState =
+			aiController->orderScratch.completionState[g_paiContext.curOrderCoord.regionIdx][orderSlotIndex];
 		if (completionState == 3) {
-			aiController->orderScratch
-				.completionState[g_paiContext.curOrderCoord.fields.regionIdx][orderSlotIndex] = 0;
-			goalProgressRow = g_paiContext.aiController->orderScratch
-								  .goalProgress[g_paiContext.curOrderCoord.fields.regionIdx];
+			aiController->orderScratch.completionState[g_paiContext.curOrderCoord.regionIdx][orderSlotIndex] =
+				0;
+			goalProgressRow =
+				g_paiContext.aiController->orderScratch.goalProgress[g_paiContext.curOrderCoord.regionIdx];
 			goalProgressRow[orderSlotIndex] = 0;
 		}
 		if (completionState == 4) {
 			aiController = g_paiContext.aiController;
-			aiController->orderScratch
-				.completionState[g_paiContext.curOrderCoord.fields.regionIdx][orderSlotIndex] = 1;
-			goalProgressRow = g_paiContext.aiController->orderScratch
-								  .goalProgress[g_paiContext.curOrderCoord.fields.regionIdx];
+			aiController->orderScratch.completionState[g_paiContext.curOrderCoord.regionIdx][orderSlotIndex] =
+				1;
+			goalProgressRow =
+				g_paiContext.aiController->orderScratch.goalProgress[g_paiContext.curOrderCoord.regionIdx];
 			goalProgressRow[orderSlotIndex] = 0;
 		}
 		++orderSlotIndex;
 		--remainingSlots;
 	} while (remainingSlots != 0);
 
-	++g_paiContext.aiController->orderScratch.goalProgress[g_paiContext.curOrderCoord.fields.regionIdx]
-														  [g_paiContext.curOrderCoord.fields.orderSlot];
+	++g_paiContext.aiController->orderScratch
+		  .goalProgress[g_paiContext.curOrderCoord.regionIdx][g_paiContext.curOrderCoord.orderSlot];
 
 	{
 		uint8_t nextOrderSlot;
 
 		for (nextOrderSlot = 0; nextOrderSlot < 4u; ++nextOrderSlot) {
 			if (g_paiContext.aiController->orderScratch
-					.completionState[g_paiContext.curOrderCoord.fields.regionIdx][nextOrderSlot] == 0) {
+					.completionState[g_paiContext.curOrderCoord.regionIdx][nextOrderSlot] == 0) {
 				paiorder_selectorderslot(nextOrderSlot);
 				return 1;
 			}
@@ -199,7 +202,7 @@ char paiorder_pickedupobjectorder(void) {
 
 // FUNCTION: XWA 0x4BB910
 char paiorder_checkhyperorder(void) {
-	if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.departMethod == 1) {
+	if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departMethod == 1) {
 		return 1;
 	} else {
 		return 0;
@@ -230,57 +233,33 @@ char paiorder_componentgoneorder(void) {
 	return 0;
 }
 
-static __inline uint16_t paiorder_FindMothershipObjectAnyRegion(const uint8_t* mothershipFlightGroupIdx) {
-	uint32_t regionSlotBase;
-	uint32_t scannedRegionCount;
-	uint32_t craftSlotsPerRegion;
-	uint32_t regionSlotsPerRegion;
-	int regionObjByteStride;
-	ObjectRecord* regionObj;
+/* An inline function of the original, which has its code three times. */
+static __inline uint16_t paiorder_FindMothershipObject(uint8_t flightGroupIdx) {
+	uint32_t regionIdx;
+	uint32_t objIdx;
 
-	regionSlotBase = 0;
-	scannedRegionCount = 0;
-	if ((uint32_t)g_activeMissionRegionCount > 0u) {
-		craftSlotsPerRegion = g_craftObjectSlotsTotal / g_missionRegionCount;
-		regionSlotsPerRegion = g_regionObjectSlotEnd / g_missionRegionCount;
-		regionObjByteStride = (int)sizeof(ObjectRecord) * ((int)g_regionObjectSlotEnd / g_missionRegionCount);
-		regionObj = g_objectTable;
-
-		do {
-			uint32_t objIdx;
-			uint32_t regionCraftEnd;
-			ObjectRecord* obj;
-
-			objIdx = regionSlotBase;
-			regionCraftEnd = regionSlotBase + craftSlotsPerRegion;
-			obj = regionObj;
-			while (objIdx < regionCraftEnd) {
-				if (obj->objectType != 0) {
-					CraftData* craft;
-					uint8_t craftState;
-
-					craft = obj->mobj->pCraft;
-					craftState = craft->craftState;
-					if (craftState != CRAFT_STATE_DESTROYED && craftState != CRAFT_STATE_DYING &&
-						obj->flightGroupIdx == *mothershipFlightGroupIdx && craft->leader_obj_idx == -1) {
-						return (uint16_t)objIdx;
-					}
-				}
-				++objIdx;
-				++obj;
+	for (regionIdx = 0; regionIdx < (uint32_t)g_activeMissionRegionCount; regionIdx++) {
+		for (objIdx = regionIdx * (g_regionObjectSlotEnd / g_missionRegionCount);
+			 objIdx < regionIdx * (g_regionObjectSlotEnd / g_missionRegionCount) +
+						  g_craftObjectSlotsTotal / g_missionRegionCount;
+			 objIdx++) {
+			if (g_objectTable[objIdx].objectType != 0 &&
+				g_objectTable[objIdx].mobj->pCraft->craftState != CRAFT_STATE_DESTROYED &&
+				g_objectTable[objIdx].mobj->pCraft->craftState != CRAFT_STATE_DYING &&
+				g_objectTable[objIdx].flightGroupIdx == flightGroupIdx &&
+				g_objectTable[objIdx].mobj->pCraft->leader_obj_idx == -1) {
+				return (uint16_t)objIdx;
 			}
-			++scannedRegionCount;
-			regionSlotBase += regionSlotsPerRegion;
-			regionObj = (ObjectRecord*)((char*)regionObj + regionObjByteStride);
-		} while (scannedRegionCount < (uint32_t)g_activeMissionRegionCount);
+		}
 	}
-
-	return 0xffffu;
+	return 0xffff;
 }
 
-static __inline char paiorder_FlyHomeViaMothership(uint16_t mothershipObjIdx) {
-	uint8_t currentRegion;
-	uint8_t mothershipRegion;
+// FUNCTION: XWA 0x4BDDF0
+char paiorder_flyhomeotherregionorder(void) {
+	uint16_t mothershipObjIdx;
+	uint32_t currentRegion;
+	uint32_t mothershipRegion;
 	uint32_t routeRegion;
 	uint32_t firstOtherRegion;
 	uint32_t secondOtherRegion;
@@ -288,15 +267,45 @@ static __inline char paiorder_FlyHomeViaMothership(uint16_t mothershipObjIdx) {
 	uint8_t canRouteViaFirst;
 	uint8_t canRouteViaSecond;
 
-	if (mothershipObjIdx == 0xffffu) {
+#ifdef XWA_MODERN
+	if (!XwaStatsProfiles_Value(g_paiContext.aiObjIdx, XWA_STATS_HAS_HYPERDRIVE,
+								g_modelDefs[g_curCraft->modelDefIndex].hasHyperdrive)) {
+#else
+	if (!g_modelDefs[g_curCraft->modelDefIndex].hasHyperdrive) {
+#endif
+		return 0;
+	}
+
+	mothershipObjIdx = 0xffffu;
+
+	if (g_curCraft->wasCaptured) {
+		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.capturedDepartViaMothership !=
+			0) {
+			mothershipObjIdx =
+				paiorder_FindMothershipObject(g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+												  .fg.capturedDepartureMothership);
+		}
+	} else {
+		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departMethod == 1) {
+			mothershipObjIdx = paiorder_FindMothershipObject(
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureMothership);
+		}
+
+		if (mothershipObjIdx == 0xffffu &&
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.alternateMothershipUsed ==
+				1) {
+			mothershipObjIdx = paiorder_FindMothershipObject(
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.alternateMothership);
+		}
+	}
+
+	if (mothershipObjIdx == 0xffffu ||
+		g_objectTable[mothershipObjIdx].regionIdx == g_paiContext.curOrderCoord.regionIdx) {
 		return 0;
 	}
 
 	mothershipRegion = g_objectTable[mothershipObjIdx].regionIdx;
-	currentRegion = g_paiContext.curOrderCoord.fields.regionIdx;
-	if (mothershipRegion == currentRegion) {
-		return 0;
-	}
+	currentRegion = g_paiContext.curOrderCoord.regionIdx;
 
 	if (g_missionRegionHyperPoints.departureRoutePointValid[currentRegion][mothershipRegion]) {
 		routeRegion = mothershipRegion;
@@ -345,103 +354,13 @@ static __inline char paiorder_FlyHomeViaMothership(uint16_t mothershipObjIdx) {
 	g_paiContext.aiController->aimPointX =
 		g_missionRegionHyperPoints.departureRoutePoint[currentRegion][routeRegion].x;
 	g_paiContext.aiController->aimPointY =
-		g_missionRegionHyperPoints
-			.departureRoutePoint[g_paiContext.curOrderCoord.fields.regionIdx][routeRegion]
-			.y;
+		g_missionRegionHyperPoints.departureRoutePoint[g_paiContext.curOrderCoord.regionIdx][routeRegion].y;
 	g_paiContext.aiController->aimPointZ =
-		g_missionRegionHyperPoints
-			.departureRoutePoint[g_paiContext.curOrderCoord.fields.regionIdx][routeRegion]
-			.z;
+		g_missionRegionHyperPoints.departureRoutePoint[g_paiContext.curOrderCoord.regionIdx][routeRegion].z;
 	g_paiContext.aiController->targetObjIdx = routeRegion;
 	g_paiContext.aiController->currentPlanId = (uint8_t)pai_findplanbyname("homeviahyperspacepln");
 
 	return 1;
-}
-
-// FUNCTION: XWA 0x4BDDF0
-char paiorder_flyhomeotherregionorder(void) {
-	uint16_t mothershipObjIdx;
-	uint16_t flightGroupIdx;
-
-#ifdef XWA_MODERN
-	if (!XwaStatsProfiles_Value(g_paiContext.aiObjIdx, XWA_STATS_HAS_HYPERDRIVE,
-								g_modelDefs[g_curCraft->modelDefIndex].hasHyperdrive)) {
-#else
-	if (!g_modelDefs[g_curCraft->modelDefIndex].hasHyperdrive) {
-#endif
-		return 0;
-	}
-
-	mothershipObjIdx = 0xffffu;
-
-	if (g_curCraft->wasCaptured) {
-		flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
-		if (g_missionFlightGroups[flightGroupIdx].fg.capturedDepartViaMothership != 0) {
-			mothershipObjIdx = paiorder_FindMothershipObjectAnyRegion(
-				&g_missionFlightGroups[flightGroupIdx].fg.capturedDepartureMothership);
-		}
-		return paiorder_FlyHomeViaMothership(mothershipObjIdx);
-	}
-
-	flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
-	if (g_missionFlightGroups[flightGroupIdx].fg.departMethod == 1) {
-		mothershipObjIdx = paiorder_FindMothershipObjectAnyRegion(
-			&g_missionFlightGroups[flightGroupIdx].fg.departureMothership);
-	}
-
-	if (mothershipObjIdx == 0xffffu &&
-		g_missionFlightGroups[flightGroupIdx].fg.alternateMothershipUsed == 1) {
-		uint32_t regionSlotBase;
-		uint32_t scannedRegionCount;
-		uint32_t craftSlotsPerRegion;
-		uint32_t regionSlotsPerRegion;
-		int regionObjByteStride;
-		ObjectRecord* regionObj;
-
-		regionSlotBase = 0;
-		scannedRegionCount = 0;
-		if ((uint32_t)g_activeMissionRegionCount > 0u) {
-			craftSlotsPerRegion = g_craftObjectSlotsTotal / g_missionRegionCount;
-			regionSlotsPerRegion = g_regionObjectSlotEnd / g_missionRegionCount;
-			regionObjByteStride =
-				(int)sizeof(ObjectRecord) * ((int)g_regionObjectSlotEnd / g_missionRegionCount);
-			regionObj = g_objectTable;
-
-			do {
-				uint32_t objIdx;
-				uint32_t regionCraftEnd;
-				ObjectRecord* obj;
-
-				objIdx = regionSlotBase;
-				regionCraftEnd = regionSlotBase + craftSlotsPerRegion;
-				obj = regionObj;
-				while (objIdx < regionCraftEnd) {
-					if (obj->objectType != 0) {
-						CraftData* craft;
-						uint8_t craftState;
-
-						craft = obj->mobj->pCraft;
-						craftState = craft->craftState;
-						if (craftState != CRAFT_STATE_DESTROYED && craftState != CRAFT_STATE_DYING &&
-							obj->flightGroupIdx ==
-								g_missionFlightGroups[flightGroupIdx].fg.alternateMothership &&
-							craft->leader_obj_idx == -1) {
-							return paiorder_FlyHomeViaMothership((uint16_t)objIdx);
-						}
-					}
-					++objIdx;
-					++obj;
-				}
-				++scannedRegionCount;
-				regionSlotBase += regionSlotsPerRegion;
-				regionObj = (ObjectRecord*)((char*)regionObj + regionObjByteStride);
-			} while (scannedRegionCount < (uint32_t)g_activeMissionRegionCount);
-		}
-
-		return paiorder_FlyHomeViaMothership(0xffffu);
-	}
-
-	return paiorder_FlyHomeViaMothership(mothershipObjIdx);
 }
 
 // FUNCTION: XWA 0x4BA910
@@ -476,27 +395,26 @@ char paiorder_flyhomeorder(void) {
 	mothershipObjIdx = 0xffffu;
 
 	if (g_curCraft->wasCaptured) {
-		flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
-		if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-				.fg.capturedDepartViaMothership != 0) {
-			mothershipObjIdx = (uint16_t)pai_FindMothershipObject(
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					.fg.capturedDepartureMothership);
-			flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
+		flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
+		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.capturedDepartViaMothership !=
+			0) {
+			mothershipObjIdx =
+				pai_FindMothershipObject(g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+											 .fg.capturedDepartureMothership);
+			flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 		}
 	} else {
-		flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
-		if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.departMethod == 1) {
-			mothershipObjIdx = (uint16_t)pai_FindMothershipObject(
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					.fg.departureMothership);
-			flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
+		flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
+		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departMethod == 1) {
+			mothershipObjIdx = pai_FindMothershipObject(
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureMothership);
+			flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 		}
 		if (mothershipObjIdx == 0xffffu &&
 			g_missionFlightGroups[flightGroupIdx].fg.alternateMothershipUsed == 1) {
-			mothershipObjIdx = (uint16_t)pai_FindMothershipObject(
-				g_missionFlightGroups[flightGroupIdx].fg.alternateMothership);
-			flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
+			mothershipObjIdx =
+				pai_FindMothershipObject(g_missionFlightGroups[flightGroupIdx].fg.alternateMothership);
+			flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 		}
 	}
 
@@ -572,20 +490,18 @@ char paiorder_enterhangarorder(void) {
 	g_paiContext.aiController->thinkInterval = 29;
 
 	if (g_curCraft->wasCaptured) {
-		mothershipObjIdx = (uint16_t)pai_FindMothershipObject(
-			g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-				.fg.capturedDepartureMothership);
+		mothershipObjIdx = pai_FindMothershipObject(
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.capturedDepartureMothership);
 		outcomeId = 20;
 	} else {
-		mothershipObjIdx = (uint16_t)pai_FindMothershipObject(
-			g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.departureMothership);
+		mothershipObjIdx = pai_FindMothershipObject(
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureMothership);
 		outcomeId = 18;
 		if (mothershipObjIdx == 0xffffu &&
-			g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					.fg.alternateMothershipUsed == 1) {
-			mothershipObjIdx = (uint16_t)pai_FindMothershipObject(
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					.fg.alternateMothership);
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.alternateMothershipUsed ==
+				1) {
+			mothershipObjIdx = pai_FindMothershipObject(
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.alternateMothership);
 			outcomeId = 19;
 		}
 	}
@@ -651,8 +567,7 @@ char paiorder_enterhangarorder(void) {
 
 				scanSlot = (uint16_t)scanObjIdx;
 				if (g_objectTable[scanSlot].objectType != OBJ_None &&
-					g_objectTable[scanSlot].flightGroupIdx ==
-						g_paiContext.curOrderCoord.fields.flightGroupIdx) {
+					g_objectTable[scanSlot].flightGroupIdx == g_paiContext.curOrderCoord.flightGroupIdx) {
 					AiController* aiController;
 
 					craft = g_objectTable[scanSlot].mobj->pCraft;
@@ -666,13 +581,13 @@ char paiorder_enterhangarorder(void) {
 								uint16_t completeFgIdx;
 								int specialCargoFlag;
 
-								completeFgIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
+								completeFgIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 								specialCargoFlag = 0;
-								++g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+								++g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx]
 									  .outcomeCount[16];
-								if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+								if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 										.fg.specialCargoCraft == craft->waveNumber) {
-									g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+									g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx]
 										.specialCargoOutcome[16] = 1;
 									specialCargoFlag = 1;
 								}
@@ -681,19 +596,18 @@ char paiorder_enterhangarorder(void) {
 							}
 							if (!craft->wasCaptured && aiController->orderStateFlag == 1 &&
 								!craft->aiFlight.missionAbortedFlag && !craft->aiFlight.departTimerFlag) {
-								++g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+								++g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx]
 									  .outcomeCount[27];
-								if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+								if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 										.fg.specialCargoCraft == craft->waveNumber) {
-									g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+									g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx]
 										.specialCargoOutcome[27] = 1;
 								}
 							}
 						}
 						msg_emitCraftMessage((uint16_t)savedScanObjIdx, craft, 149);
 						Mission_RecordCraftOutcome((uint16_t)savedScanObjIdx,
-												   g_paiContext.curOrderCoord.fields.flightGroupIdx,
-												   outcomeId);
+												   g_paiContext.curOrderCoord.flightGroupIdx, outcomeId);
 						g_objectTable[scanSlot].objectType = OBJ_None;
 						Craft_ClearEffectiveAiObjectLink(craft);
 					}
@@ -710,13 +624,13 @@ char paiorder_enterhangarorder(void) {
 					uint16_t completeFgIdx;
 					int specialCargoFlag;
 
-					completeFgIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
+					completeFgIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 					specialCargoFlag = 0;
-					++g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx].outcomeCount[16];
-					if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+					++g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].outcomeCount[16];
+					if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg.specialCargoCraft == craft->waveNumber) {
-						g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-							.specialCargoOutcome[16] = 1;
+						g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].specialCargoOutcome[16] =
+							1;
 						specialCargoFlag = 1;
 					}
 					Mission_ApplyTeamGoalScoreAllEnabledTeams(12, completeFgIdx, specialCargoFlag);
@@ -724,16 +638,16 @@ char paiorder_enterhangarorder(void) {
 				}
 				if (!craft->wasCaptured && g_paiContext.aiController->orderStateFlag == 1 &&
 					!craft->aiFlight.missionAbortedFlag && !craft->aiFlight.departTimerFlag) {
-					++g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx].outcomeCount[27];
-					if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+					++g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].outcomeCount[27];
+					if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg.specialCargoCraft == craft->waveNumber) {
-						g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-							.specialCargoOutcome[27] = 1;
+						g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].specialCargoOutcome[27] =
+							1;
 					}
 				}
 			}
 
-			flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
+			flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 			if (craft->wasCaptured) {
 				int team;
 				unsigned int otherTeam;
@@ -748,7 +662,7 @@ char paiorder_enterhangarorder(void) {
 				}
 				Mission_ApplyTeamGoalScoreForTeam(44, flightGroupIdx, specialCargoFlag, team);
 				craft = g_curCraft;
-				flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
+				flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 				for (otherTeam = 0; otherTeam < 10u; ++otherTeam) {
 					if (otherTeam != (unsigned int)team &&
 						otherTeam != g_missionFlightGroups[flightGroupIdx].fg.team) {
@@ -762,8 +676,8 @@ char paiorder_enterhangarorder(void) {
 			}
 
 			msg_emitCraftMessage(g_paiContext.aiObjIdx, craft, 149);
-			Mission_RecordCraftOutcome(g_paiContext.aiObjIdx,
-									   g_paiContext.curOrderCoord.fields.flightGroupIdx, outcomeId);
+			Mission_RecordCraftOutcome(g_paiContext.aiObjIdx, g_paiContext.curOrderCoord.flightGroupIdx,
+									   outcomeId);
 			g_objectTable[g_paiContext.aiObjIdx].objectType = OBJ_None;
 			Craft_ClearEffectiveAiObjectLink(g_curCraft);
 
@@ -998,10 +912,10 @@ char paiorder_underattackorder(void) {
 						}
 						if (g_curCraft->cmTypeId == 1 && (g_curCraft->workingSubsystems & 2u) != 0) {
 							g_curCraft->chaffActiveTimer = (uint16_t)(g_curCraft->chaffActiveTimer + 10u);
-							if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-										.fg.status1 != 21 &&
-								g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-										.fg.status2 != 21) {
+							if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.status1 !=
+									21 &&
+								g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.status2 !=
+									21) {
 								--g_curCraft->cmAmmoCount;
 							}
 							return 0;
@@ -1261,8 +1175,8 @@ handleIncomingWarhead: {
 	if (cmTypeId == 1 && (g_curCraft->workingSubsystems & 2u) != 0) {
 		if (g_curCraft->chaffActiveTimer == 0) {
 			g_curCraft->chaffActiveTimer = 10;
-			if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.status1 != 21 &&
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.status2 != 21) {
+			if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.status1 != 21 &&
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.status2 != 21) {
 				--g_curCraft->cmAmmoCount;
 			}
 		}
@@ -1304,9 +1218,9 @@ char paiorder_rocketsonboardorder(void) {
 	if (strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name, "capfreeldr1pln") == 0) {
 		const XwaOrder* order;
 
-		order = &g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					 .fg.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-								g_paiContext.curOrderCoord.fields.orderSlot];
+		order =
+			&g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				 .fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot];
 		if (order->variable3 == 1) {
 			acceptAnyWarhead = 1;
 		} else if (order->variable3 == 2) {
@@ -1363,8 +1277,8 @@ char paiorder_lookforcrafttoboardorder(void) {
 		g_paiContext.aiController->candidateTargetIdx = 0xffffu;
 	}
 
-	targetObjIdx = (uint16_t)pai_FindBoardingTargetFromOrder(g_paiContext.curOrderCoord.fields.orderSlot,
-															 g_paiContext.curOrderCoord.fields.regionIdx);
+	targetObjIdx = (uint16_t)pai_FindBoardingTargetFromOrder(g_paiContext.curOrderCoord.orderSlot,
+															 g_paiContext.curOrderCoord.regionIdx);
 	if (targetObjIdx != 0xffffu) {
 		g_paiContext.aiController->targetObjIdx = targetObjIdx;
 		g_paiContext.aiController->targetSignature = g_objectTable[targetObjIdx].objectSignature;
@@ -1384,23 +1298,20 @@ char paiorder_awaitboardorder(void) {
 		return 0;
 	}
 
-	++g_paiContext.aiController->orderScratch.goalProgress[g_paiContext.curOrderCoord.fields.regionIdx]
-														  [g_paiContext.curOrderCoord.fields.orderSlot];
+	++g_paiContext.aiController->orderScratch
+		  .goalProgress[g_paiContext.curOrderCoord.regionIdx][g_paiContext.curOrderCoord.orderSlot];
 
 	if (g_curCraft->aiFlight.orderActionCounter >=
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg
-			.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-					g_paiContext.curOrderCoord.fields.orderSlot]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			.variable1) {
 		g_curCraft->workingSubsystems = g_curCraft->systemFlags;
 		g_curCraft->subsystemDamage = 0;
 
 		if (g_curCraft->aiFlight.orderActionCounter ==
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					.fg
-					.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-							g_paiContext.curOrderCoord.fields.orderSlot]
+					.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 					.variable1 &&
 			strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name, "disabledpln") == 0) {
 			msg_emitCraftMessage((uint16_t)g_paiContext.aiObjIdx, g_curCraft, 146);
@@ -1521,7 +1432,7 @@ char paiorder_abortmissionorder(void) {
 		return 0;
 	}
 
-	abortTrigger = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.abortTrigger;
+	abortTrigger = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.abortTrigger;
 	shouldAbort = 0;
 
 	switch (abortTrigger) {
@@ -1658,19 +1569,18 @@ char paiorder_abortmissionorder(void) {
 	}
 
 	if (!g_curCraft->aiFlight.missionAbortedFlag) {
-		++g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx].outcomeCount[OUTCOME_ABORTED];
-		if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.specialCargoCraft ==
+		++g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].outcomeCount[OUTCOME_ABORTED];
+		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.specialCargoCraft ==
 			g_curCraft->waveNumber) {
-			g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-				.specialCargoOutcome[OUTCOME_ABORTED] = 1;
+			g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].specialCargoOutcome[OUTCOME_ABORTED] =
+				1;
 		}
 
 		if (g_curCraft->aiFlight.departTimerFlag) {
-			--g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-				  .outcomeCount[OUTCOME_DEPARTED];
-			if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					.fg.specialCargoCraft == g_curCraft->waveNumber) {
-				g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+			--g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].outcomeCount[OUTCOME_DEPARTED];
+			if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.specialCargoCraft ==
+				g_curCraft->waveNumber) {
+				g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx]
 					.specialCargoOutcome[OUTCOME_DEPARTED] = 0;
 			}
 			g_curCraft->aiFlight.departTimerFlag = 0;
@@ -1678,16 +1588,16 @@ char paiorder_abortmissionorder(void) {
 
 		fsfx_SpeakTacticalOfficerEvent(4, 77, g_paiContext.aiObjIdx, 0xffffu);
 
-		if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].playerOwnerIdx != -1) {
+		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].playerOwnerIdx != -1) {
 			g_msgSenderIff = (uint8_t)g_objectTable[g_paiContext.aiObjIdx].mobj->iff;
 			msg_addMessagePtr(
-				0, (const char*)&g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg);
+				0, (const char*)&g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg);
 			g_msgArgTable[1] = (uint16_t)Hud_MissionFG_GetCraftNumberIfShown(
-				g_paiContext.curOrderCoord.fields.flightGroupIdx, g_curCraft);
+				g_paiContext.curOrderCoord.flightGroupIdx, g_curCraft);
 			g_msgArgTable[2] = abortReasonMsg;
 			msg_emitInFlightMessage(
 				MSG_WINGMAN_ABORT,
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].playerOwnerIdx);
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].playerOwnerIdx);
 		}
 
 		{
@@ -1696,10 +1606,8 @@ char paiorder_abortmissionorder(void) {
 			uint8_t planNameIndex;
 			uint8_t planId;
 
-			orderIndex =
-				g_paiContext.curOrderCoord.fields.orderSlot + 4 * g_paiContext.curOrderCoord.fields.regionIdx;
-			order = &g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						 .fg.orders[orderIndex];
+			orderIndex = g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx;
+			order = &g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex];
 			planNameIndex = g_orderLeaderBuiltinPlanNameIndex[order->order];
 			planId = g_builtinPlanIdByNameIndex[planNameIndex];
 			if (strcmp(g_planTable[planId].name, "waitforboardpln") == 0 &&
@@ -1720,16 +1628,14 @@ char paiorder_makedisabledorder(void) {
 	if (g_curCraft->workingSubsystems != 0) {
 		g_curCraft->workingSubsystems = 0;
 
-		flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
+		flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 		++g_missionFgStats[flightGroupIdx].outcomeCount[14];
 		if (g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft == g_curCraft->waveNumber) {
 			g_missionFgStats[flightGroupIdx].specialCargoOutcome[14] = 1;
 		}
 
 		if (g_missionFlightGroups[flightGroupIdx]
-				.fg
-				.orders[g_paiContext.curOrderCoord.fields.orderSlot +
-						4 * g_paiContext.curOrderCoord.fields.regionIdx]
+				.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
 				.order == 44) {
 			g_curCraft->shieldFront = 0;
 			return 0;
@@ -1746,11 +1652,9 @@ char paiorder_selfcaptureorder(void) {
 	uint16_t flightGroupIdx;
 	uint8_t newIff;
 
-	flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
+	flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 	newIff = g_missionFlightGroups[flightGroupIdx]
-				 .fg
-				 .orders[g_paiContext.curOrderCoord.fields.orderSlot +
-						 4 * g_paiContext.curOrderCoord.fields.regionIdx]
+				 .fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
 				 .variable1;
 
 	if ((uint8_t)g_objectTable[g_paiContext.aiObjIdx].mobj->iff != newIff) {
@@ -1780,7 +1684,7 @@ char paiorder_transfercargoorder(void) {
 		uint16_t targetObjIdx;
 
 		targetObjIdx = (uint16_t)paifight_FindAttackOrderTargetFromOrder(
-			g_paiContext.curOrderCoord.fields.orderSlot, g_paiContext.curOrderCoord.fields.regionIdx);
+			g_paiContext.curOrderCoord.orderSlot, g_paiContext.curOrderCoord.regionIdx);
 		if (targetObjIdx != 0xffffu) {
 			MobileObject* mobj;
 
@@ -1807,30 +1711,20 @@ char paiorder_lookforparkorder(void) {
 	g_paiContext.aiTargetSearchFlags = 7;
 
 	targetObjIdx = (uint16_t)paifight_FindNearestAttackOrderTarget(
-		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg
-			.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-					g_paiContext.curOrderCoord.fields.orderSlot]
+		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			.target1Type,
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg
-			.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-					g_paiContext.curOrderCoord.fields.orderSlot]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			.target1,
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg
-			.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-					g_paiContext.curOrderCoord.fields.orderSlot]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			.target1OrTarget2,
-		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg
-			.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-					g_paiContext.curOrderCoord.fields.orderSlot]
+		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			.target2Type,
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg
-			.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-					g_paiContext.curOrderCoord.fields.orderSlot]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			.target2);
 	if (targetObjIdx != 0xffffu) {
 		Mission_ResolveObjectOrMissionPointWorldLoc(targetObjIdx, 0, 0, 0);
@@ -1924,8 +1818,8 @@ char paiorder_targetfromplayerorder(void) {
 
 // FUNCTION: XWA 0x4BD340
 char paiorder_disappearorder(void) {
-	Mission_RecordCraftOutcome((uint16_t)g_paiContext.aiObjIdx,
-							   g_paiContext.curOrderCoord.fields.flightGroupIdx, 17u);
+	Mission_RecordCraftOutcome((uint16_t)g_paiContext.aiObjIdx, g_paiContext.curOrderCoord.flightGroupIdx,
+							   17u);
 	g_objectTable[g_paiContext.aiObjIdx].objectType = OBJ_None;
 	return 0;
 }
@@ -2160,11 +2054,11 @@ char paiorder_abortmotherwaitorder(void) {
 
 	result = 0;
 	if (g_curCraft->wasCaptured) {
-		if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-				.fg.capturedDepartViaMothership != 0) {
+		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.capturedDepartViaMothership !=
+			0) {
 			uint16_t mothershipFgIdx;
 
-			mothershipFgIdx = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+			mothershipFgIdx = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 								  .fg.capturedDepartureMothership;
 			if (g_missionFgStats[mothershipFgIdx].outcomeCount[0] ==
 				g_missionFgStats[mothershipFgIdx].outcomeCount[1]) {
@@ -2177,22 +2071,22 @@ char paiorder_abortmotherwaitorder(void) {
 
 		departureMothershipReady = 1;
 		alternateMothershipReady = 1;
-		if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.departMethod == 1) {
+		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departMethod == 1) {
 			uint16_t mothershipFgIdx;
 
-			mothershipFgIdx = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-								  .fg.departureMothership;
+			mothershipFgIdx =
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureMothership;
 			if (g_missionFgStats[mothershipFgIdx].outcomeCount[0] !=
 				g_missionFgStats[mothershipFgIdx].outcomeCount[1]) {
 				departureMothershipReady = 0;
 			}
 		}
-		if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-				.fg.alternateMothershipUsed == 1) {
+		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.alternateMothershipUsed ==
+			1) {
 			uint16_t mothershipFgIdx;
 
-			mothershipFgIdx = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-								  .fg.alternateMothership;
+			mothershipFgIdx =
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.alternateMothership;
 			if (g_missionFgStats[mothershipFgIdx].outcomeCount[0] !=
 				g_missionFgStats[mothershipFgIdx].outcomeCount[1]) {
 				alternateMothershipReady = 0;
@@ -2215,49 +2109,43 @@ char paiorder_stopgohomeorder(void) {
 		 g_curCraft->workingSubsystems != 0) ||
 		strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name, "hyperbuoypln") == 0) {
 		departNow = 0;
-		if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.departureClockMin +
-					g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						.fg.departureClockSec !=
+		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureClockMin +
+					g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureClockSec !=
 				0 &&
-			(g_missionElapsedClock.minutes >
-				 g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					 .fg.departureClockMin ||
-			 (g_missionElapsedClock.minutes ==
-				  g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					  .fg.departureClockMin &&
-			  g_missionElapsedClock.seconds >=
-				  g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					  .fg.departureClockSec))) {
+			(g_missionElapsedClock.time[1] >
+				 g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureClockMin ||
+			 (g_missionElapsedClock.time[1] ==
+				  g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureClockMin &&
+			  g_missionElapsedClock.time[2] >=
+				  g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureClockSec))) {
 			departNow = 1;
 		}
 
 		if (!g_curCraft->aiFlight.departTimerFlag) {
-			if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+			if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 						.fg.departure.triggers[0]
 						.condition != 0 ||
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 						.fg.departure.triggers[1]
 						.condition != 0) {
 				if ((Mission_EvaluateTriggerPair(
-						 &g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-							  .fg.departure,
-						 0) &
+						 &g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departure, 0) &
 					 1) != 0) {
 					departNow = 1;
 				}
 			}
 
 			if (departNow == 1) {
-				g_curCraft->aiFlight.departClockHours = g_missionElapsedClock.hours;
-				g_curCraft->aiFlight.departClockMin = g_missionElapsedClock.minutes;
-				g_curCraft->aiFlight.departClockSec = g_missionElapsedClock.seconds;
+				g_curCraft->aiFlight.departClockHours = g_missionElapsedClock.time[0];
+				g_curCraft->aiFlight.departClockMin = g_missionElapsedClock.time[1];
+				g_curCraft->aiFlight.departClockSec = g_missionElapsedClock.time[2];
 
 				if (!g_curCraft->aiFlight.departTimerFlag) {
-					++g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx].outcomeCount[22];
-					if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+					++g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].outcomeCount[22];
+					if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg.specialCargoCraft == g_curCraft->waveNumber) {
-						g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-							.specialCargoOutcome[22] = 1;
+						g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].specialCargoOutcome[22] =
+							1;
 					}
 				}
 				g_curCraft->aiFlight.departTimerFlag = 1;
@@ -2272,26 +2160,23 @@ char paiorder_stopgohomeorder(void) {
 
 			departureCraft = g_curCraft;
 			departureDelaySeconds =
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					.fg.departureDelaySeconds +
-				60u * g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						  .fg.departureDelayMinutes;
-			elapsedSeconds = 60u * (g_missionElapsedClock.minutes + 60u * g_missionElapsedClock.hours);
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureDelaySeconds +
+				60u *
+					g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureDelayMinutes;
+			elapsedSeconds = 60u * (g_missionElapsedClock.time[1] + 60u * g_missionElapsedClock.time[0]);
 			elapsedSeconds -= 3600u * departureCraft->aiFlight.departClockHours;
 			elapsedSeconds -= departureCraft->aiFlight.departClockSec;
 			departureCraft = g_curCraft;
 			elapsedFinalSeconds = (int)elapsedSeconds - 60 * departureCraft->aiFlight.departClockMin;
-			elapsedFinalSeconds += g_missionElapsedClock.seconds;
+			elapsedFinalSeconds += g_missionElapsedClock.time[2];
 			if (departureDelaySeconds == 0 || (uint32_t)elapsedFinalSeconds >= departureDelaySeconds) {
 				if (g_objectTable[g_paiContext.aiObjIdx].genusId != GENUS_SatelliteBuoy) {
 					fsfx_SpeakTacticalOfficerEvent(4, 77, g_paiContext.aiObjIdx, 0xffffu);
 					g_msgSenderIff = (uint8_t)g_objectTable[g_paiContext.aiObjIdx].mobj->iff;
 					msg_addMessagePtr(0, g_modelDefs[g_curCraft->modelDefIndex].shortName);
 					msg_addMessagePtr(
-						1,
-						(const char*)&g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-							.fg);
-					if (!Hud_MissionFG_GetCraftNumberIfShown(g_paiContext.curOrderCoord.fields.flightGroupIdx,
+						1, (const char*)&g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg);
+					if (!Hud_MissionFG_GetCraftNumberIfShown(g_paiContext.curOrderCoord.flightGroupIdx,
 															 g_curCraft)) {
 						msg_emitInFlightMessage(MSG_SINGLE_WITHDRAW, g_localPlayer);
 					} else {
@@ -2300,15 +2185,14 @@ char paiorder_stopgohomeorder(void) {
 				}
 
 				if (strcmp(
-						g_planTable
-							[g_builtinPlanIdByNameIndex
-								 [g_orderLeaderBuiltinPlanNameIndex
-									  [g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-										   .fg
-										   .orders[g_paiContext.curOrderCoord.fields.orderSlot +
-												   4 * g_paiContext.curOrderCoord.fields.regionIdx]
-										   .order]]]
-								.name,
+						g_planTable[g_builtinPlanIdByNameIndex
+										[g_orderLeaderBuiltinPlanNameIndex
+											 [g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+												  .fg
+												  .orders[g_paiContext.curOrderCoord.orderSlot +
+														  4 * g_paiContext.curOrderCoord.regionIdx]
+												  .order]]]
+							.name,
 						"waitforboardpln") == 0 &&
 					!g_curCraft->subsystemDamage) {
 					g_curCraft->workingSubsystems = g_curCraft->systemFlags;
@@ -2329,14 +2213,14 @@ char paiorder_checkconditionalorder(void) {
 	uint8_t completionState;
 
 	completionState =
-		g_paiContext.aiController->orderScratch.completionState[g_paiContext.curOrderCoord.fields.regionIdx]
-															   [g_paiContext.curOrderCoord.fields.orderSlot];
+		g_paiContext.aiController->orderScratch
+			.completionState[g_paiContext.curOrderCoord.regionIdx][g_paiContext.curOrderCoord.orderSlot];
 	if (completionState == 0 || completionState == 3) {
 		stopOrderSlot = 4;
-	} else if (g_paiContext.curOrderCoord.fields.orderSlot == 1) {
+	} else if (g_paiContext.curOrderCoord.orderSlot == 1) {
 		return 0;
 	} else {
-		stopOrderSlot = g_paiContext.curOrderCoord.fields.orderSlot;
+		stopOrderSlot = g_paiContext.curOrderCoord.orderSlot;
 	}
 
 	orderSlot = 1;
@@ -2346,25 +2230,23 @@ char paiorder_checkconditionalorder(void) {
 
 	while (orderSlot < stopOrderSlot) {
 		if (g_paiContext.aiController->orderScratch
-				.completionState[g_paiContext.curOrderCoord.fields.regionIdx][orderSlot] == 1) {
+				.completionState[g_paiContext.curOrderCoord.regionIdx][orderSlot] == 1) {
 			int triggerCondition;
 
-			triggerCondition =
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					.fg.skipTriggers[orderSlot + 4 * g_paiContext.curOrderCoord.fields.regionIdx]
-					.triggers[0]
-					.condition;
+			triggerCondition = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+								   .fg.skipTriggers[orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
+								   .triggers[0]
+								   .condition;
 			if (triggerCondition == 0) {
-				triggerCondition =
-					g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						.fg.skipTriggers[orderSlot + 4 * g_paiContext.curOrderCoord.fields.regionIdx]
-						.triggers[1]
-						.condition;
+				triggerCondition = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+									   .fg.skipTriggers[orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
+									   .triggers[1]
+									   .condition;
 			}
 			if (triggerCondition != 0) {
 				if ((Mission_EvaluateTriggerPair(
-						 &g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-							  .fg.skipTriggers[orderSlot + 4 * g_paiContext.curOrderCoord.fields.regionIdx],
+						 &g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+							  .fg.skipTriggers[orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx],
 						 0) &
 					 1) != 0) {
 					paiorder_selectorderslot(orderSlot);
@@ -2384,39 +2266,39 @@ char paiorder_completegohomeorder(void) {
 	uint8_t completionState;
 
 	completionState =
-		g_paiContext.aiController->orderScratch.completionState[g_paiContext.curOrderCoord.fields.regionIdx]
-															   [g_paiContext.curOrderCoord.fields.orderSlot];
+		g_paiContext.aiController->orderScratch
+			.completionState[g_paiContext.curOrderCoord.regionIdx][g_paiContext.curOrderCoord.orderSlot];
 	if (completionState == 0 || completionState == 1) {
 		if (pai_IsPlanCompleteForOrderSlot(g_paiContext.aiController->currentPlanId,
-										   g_paiContext.curOrderCoord.fields.orderSlot,
-										   g_paiContext.curOrderCoord.fields.regionIdx)) {
+										   g_paiContext.curOrderCoord.orderSlot,
+										   g_paiContext.curOrderCoord.regionIdx)) {
 			if (completionState == 0) {
 				g_paiContext.aiController->orderScratch
-					.completionState[g_paiContext.curOrderCoord.fields.regionIdx]
-									[g_paiContext.curOrderCoord.fields.orderSlot] = 3;
+					.completionState[g_paiContext.curOrderCoord.regionIdx]
+									[g_paiContext.curOrderCoord.orderSlot] = 3;
 			} else {
 				g_paiContext.aiController->orderScratch
-					.completionState[g_paiContext.curOrderCoord.fields.regionIdx]
-									[g_paiContext.curOrderCoord.fields.orderSlot] = 4;
+					.completionState[g_paiContext.curOrderCoord.regionIdx]
+									[g_paiContext.curOrderCoord.orderSlot] = 4;
 			}
 		} else if (pai_IsBoardingPlanCompleteForOrderSlot(g_paiContext.aiController->currentPlanId,
-														  g_paiContext.curOrderCoord.fields.orderSlot,
-														  g_paiContext.curOrderCoord.fields.regionIdx)) {
+														  g_paiContext.curOrderCoord.orderSlot,
+														  g_paiContext.curOrderCoord.regionIdx)) {
 			if (completionState == 0) {
 				g_paiContext.aiController->orderScratch
-					.completionState[g_paiContext.curOrderCoord.fields.regionIdx]
-									[g_paiContext.curOrderCoord.fields.orderSlot] = 5;
+					.completionState[g_paiContext.curOrderCoord.regionIdx]
+									[g_paiContext.curOrderCoord.orderSlot] = 5;
 			} else {
 				g_paiContext.aiController->orderScratch
-					.completionState[g_paiContext.curOrderCoord.fields.regionIdx]
-									[g_paiContext.curOrderCoord.fields.orderSlot] = 6;
+					.completionState[g_paiContext.curOrderCoord.regionIdx]
+									[g_paiContext.curOrderCoord.orderSlot] = 6;
 			}
 		}
 	}
 
 	completionState =
-		g_paiContext.aiController->orderScratch.completionState[g_paiContext.curOrderCoord.fields.regionIdx]
-															   [g_paiContext.curOrderCoord.fields.orderSlot];
+		g_paiContext.aiController->orderScratch
+			.completionState[g_paiContext.curOrderCoord.regionIdx][g_paiContext.curOrderCoord.orderSlot];
 	if (completionState == 0 || completionState == 1 || completionState == 2) {
 		return 0;
 	}
@@ -2429,26 +2311,25 @@ char paiorder_completegohomeorder(void) {
 		completedGoHomeCount = 0;
 		completedBoardingCount = 0;
 		for (orderSlot = 0; orderSlot < 4u; ++orderSlot) {
-			completionState =
-				g_paiContext.aiController->orderScratch
-					.completionState[0][orderSlot + 4 * g_paiContext.curOrderCoord.fields.regionIdx];
+			completionState = g_paiContext.aiController->orderScratch
+								  .completionState[0][orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx];
 			if (completionState == 0) {
 				return 0;
 			}
 			if (completionState == 1) {
-				if ((g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-							 .fg.skipTriggers[orderSlot + 4 * g_paiContext.curOrderCoord.fields.regionIdx]
+				if ((g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+							 .fg.skipTriggers[orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
 							 .triggers[0]
 							 .condition != 0 ||
-					 g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-							 .fg.skipTriggers[orderSlot + 4 * g_paiContext.curOrderCoord.fields.regionIdx]
+					 g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+							 .fg.skipTriggers[orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
 							 .triggers[1]
 							 .condition != 0)) {
 					const XwaTriggerPair* skipTriggers;
 
 					skipTriggers =
-						&g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-							 .fg.skipTriggers[orderSlot + 4 * g_paiContext.curOrderCoord.fields.regionIdx];
+						&g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+							 .fg.skipTriggers[orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx];
 					if ((Mission_EvaluateTriggerPair(skipTriggers, 0) & 1) != 0) {
 						return 0;
 					}
@@ -2482,12 +2363,12 @@ char paiorder_completegohomeorder(void) {
 // FUNCTION: XWA 0x4BC120
 char paiorder_waitgootherorder(void) {
 	PaiOrderCoord orderCoord;
-	volatile int regionOrderBase;
+	unsigned int regionIdx;
 	uint8_t orderSlot;
 
-	orderSlot = g_paiContext.curOrderCoord.fields.orderSlot;
-	regionOrderBase = 4 * g_paiContext.curOrderCoord.fields.regionIdx;
-	if (g_paiContext.aiController->orderScratch.completionState[0][regionOrderBase + orderSlot] == 1) {
+	orderSlot = g_paiContext.curOrderCoord.orderSlot;
+	regionIdx = g_paiContext.curOrderCoord.regionIdx;
+	if (g_paiContext.aiController->orderScratch.completionState[regionIdx][orderSlot] == 1) {
 		return 0;
 	}
 
@@ -2498,17 +2379,14 @@ char paiorder_waitgootherorder(void) {
 
 	orderCoord = g_paiContext.curOrderCoord;
 	while (orderSlot < 4u) {
-		int orderIndex;
-
-		orderIndex = regionOrderBase + orderSlot;
-		if (g_paiContext.aiController->orderScratch.completionState[0][orderIndex] == 0) {
+		if (g_paiContext.aiController->orderScratch.completionState[regionIdx][orderSlot] == 0) {
 			const XwaOrder* order;
 			uint8_t orderId;
 			uint8_t planNameIndex;
 			uint8_t planId;
 			const char* planName;
 
-			order = &g_missionFlightGroups[orderCoord.fields.flightGroupIdx].fg.orders[orderIndex];
+			order = &g_missionFlightGroups[orderCoord.flightGroupIdx].fg.orders[4 * regionIdx + orderSlot];
 			orderId = order->order;
 			planNameIndex = g_orderLeaderBuiltinPlanNameIndex[orderId];
 			planId = g_builtinPlanIdByNameIndex[planNameIndex];
@@ -2536,11 +2414,11 @@ char paiorder_completegootherorder(void) {
 	uint8_t orderSlot;
 	uint8_t completionState;
 
-	regionIdx = g_paiContext.curOrderCoord.fields.regionIdx;
-	orderSlot = g_paiContext.curOrderCoord.fields.orderSlot;
+	regionIdx = g_paiContext.curOrderCoord.regionIdx;
+	orderSlot = g_paiContext.curOrderCoord.orderSlot;
 	completionState =
-		g_paiContext.aiController->orderScratch.completionState[g_paiContext.curOrderCoord.fields.regionIdx]
-															   [g_paiContext.curOrderCoord.fields.orderSlot];
+		g_paiContext.aiController->orderScratch
+			.completionState[g_paiContext.curOrderCoord.regionIdx][g_paiContext.curOrderCoord.orderSlot];
 	if (completionState == 3) {
 		++orderSlot;
 	} else if (completionState == 4) {
@@ -2580,28 +2458,27 @@ char paiorder_orderswitchorder(void) {
 	/* The searches that this order runs aren't turret target searches. */
 	XwaTurretIgnore_Clear();
 #endif
-	if (g_paiContext.curOrderCoord.fields.orderSlot == 0 ||
-		g_paiContext.aiController->orderScratch
-				.completionState[g_paiContext.curOrderCoord.fields.regionIdx]
-								[g_paiContext.curOrderCoord.fields.orderSlot] == 1) {
+	if (g_paiContext.curOrderCoord.orderSlot == 0 ||
+		g_paiContext.aiController->orderScratch.completionState[g_paiContext.curOrderCoord.regionIdx]
+															   [g_paiContext.curOrderCoord.orderSlot] == 1) {
 		return 0;
 	}
 
 	orderSlot = 0;
 	found = 0;
-	while (orderSlot < g_paiContext.curOrderCoord.fields.orderSlot) {
+	while (orderSlot < g_paiContext.curOrderCoord.orderSlot) {
 		if (found) {
 			break;
 		}
 		if (g_paiContext.aiController->orderScratch
-				.completionState[g_paiContext.curOrderCoord.fields.regionIdx][orderSlot] == 0) {
+				.completionState[g_paiContext.curOrderCoord.regionIdx][orderSlot] == 0) {
 			const XwaOrder* order;
 			const char* planName;
 			uint8_t planNameIndex;
 			uint16_t planId;
 
-			order = &g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						 .fg.orders[orderSlot + 4 * g_paiContext.curOrderCoord.fields.regionIdx];
+			order = &g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+						 .fg.orders[orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx];
 			planNameIndex = g_orderLeaderBuiltinPlanNameIndex[order->order];
 			planId = g_builtinPlanIdByNameIndex[planNameIndex];
 			planName = g_planTable[planId].name;
@@ -2609,7 +2486,7 @@ char paiorder_orderswitchorder(void) {
 			if (strcmp(planName, "capfreeldr1pln") == 0 || strcmp(planName, "caprespondldr1pln") == 0 ||
 				strcmp(planName, "capescortersldr1pln") == 0 || strcmp(planName, "followtarget1pln") == 0 ||
 				strcmp(planName, "disableldr1pln") == 0) {
-				if (paifight_OrderSlotCanTarget(orderSlot, g_paiContext.curOrderCoord.fields.regionIdx)) {
+				if (paifight_OrderSlotCanTarget(orderSlot, g_paiContext.curOrderCoord.regionIdx)) {
 					found = 1;
 				}
 			} else if ((strcmp(planName, "boardtogivepln") == 0 || strcmp(planName, "boardtotakepln") == 0 ||
@@ -2618,7 +2495,7 @@ char paiorder_orderswitchorder(void) {
 						strcmp(planName, "boardtodestroypln") == 0 ||
 						strcmp(planName, "boardtocontactpln") == 0 ||
 						strcmp(planName, "boardtorepairpln") == 0) &&
-					   pai_OrderSlotCanBoardTarget(orderSlot, g_paiContext.curOrderCoord.fields.regionIdx)) {
+					   pai_OrderSlotCanBoardTarget(orderSlot, g_paiContext.curOrderCoord.regionIdx)) {
 				found = 1;
 			}
 		}
@@ -2650,7 +2527,7 @@ char paiorder_completefolloworder(void) {
 		if (g_paiContext.aiTargetCraft->aiFlight.departTimerFlag == 1 &&
 			g_curCraft->aiFlight.departTimerFlag == 0) {
 			g_curCraft->aiFlight.departTimerFlag = 1;
-			flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
+			flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 			++g_missionFgStats[flightGroupIdx].outcomeCount[22];
 			if (g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft == g_curCraft->waveNumber) {
 				g_missionFgStats[flightGroupIdx].specialCargoOutcome[22] = 1;
@@ -2658,7 +2535,7 @@ char paiorder_completefolloworder(void) {
 		}
 	}
 
-	if ((char)g_paiContext.curOrderCoord.fields.orderSlot != effectiveTargetAiController->currentOrderSlot) {
+	if ((char)g_paiContext.curOrderCoord.orderSlot != effectiveTargetAiController->currentOrderSlot) {
 		paiorder_selectorderslot(effectiveTargetAiController->currentOrderSlot);
 		return 1;
 	}
@@ -2728,7 +2605,7 @@ char paiorder_leaderdeadorder(void) {
 				aiController = pai_GetEffectiveAIController(craft);
 				if (g_objectTable[objIdx].objectType != OBJ_None &&
 					(uint16_t)g_objectTable[objIdx].flightGroupIdx ==
-						g_paiContext.curOrderCoord.fields.flightGroupIdx) {
+						g_paiContext.curOrderCoord.flightGroupIdx) {
 					if (objIdx == g_paiContext.aiObjIdx) {
 						craft->leader_obj_idx = -1;
 						craft->aiFlight.separation = leaderCraft->aiFlight.separation;
@@ -2923,11 +2800,11 @@ char paiorder_hyperspaceorder(void) {
 				uint8_t departMethod;
 
 				departMethod =
-					g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.departMethod;
+					g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departMethod;
 				if (departMethod == 0 || departMethod == 2) {
 					return 1;
 				}
-			} else if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+			} else if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 						   .fg.capturedDepartViaMothership == 0) {
 				return 1;
 			}
@@ -2977,12 +2854,10 @@ char paiorder_killselforder(void) {
 	int lifetimeSeconds;
 
 	if (g_objectTable[g_paiContext.aiObjIdx].mobj->lifetimeTimer == 0) {
-		lifetimeSeconds =
-			Mission_DecodeOrderTime(g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-										.fg
-										.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-												g_paiContext.curOrderCoord.fields.orderSlot]
-										.variable1);
+		lifetimeSeconds = Mission_DecodeOrderTime(
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+				.variable1);
 		if (lifetimeSeconds == 0) {
 			lifetimeSeconds = (GameRand() & 3) + 2;
 		}
@@ -2999,11 +2874,17 @@ char paiorder_waitforallcreateorder(void) {
 
 	for (fgIdx = 0; fgIdx < (int16_t)g_missionHeader.numFlightGroups; ++fgIdx) {
 		if ((g_missionFgStats[fgIdx].arrivalEnabled || g_missionFlightGroups[fgIdx].playerOwnerIdx != -1) &&
-			fgIdx != g_paiContext.curOrderCoord.fields.flightGroupIdx &&
+			fgIdx != g_paiContext.curOrderCoord.flightGroupIdx &&
 			g_missionFlightGroups[fgIdx].fg.arrivalMethod != 0 &&
-			g_missionFlightGroups[fgIdx].fg.arrivalMothership ==
-				g_paiContext.curOrderCoord.fields.flightGroupIdx &&
+			g_missionFlightGroups[fgIdx].fg.arrivalMothership == g_paiContext.curOrderCoord.flightGroupIdx &&
+#ifdef XWA_MODERN
+			/* The mothership doesn't launch the players' extra craft, so it doesn't
+			 * wait for them. */
+			(!g_missionFgStats[fgIdx].hasArrived ||
+			 (g_missionFgStats[fgIdx].wavesRemaining && !XwaCoop_CountsCraft(fgIdx)))) {
+#else
 			(!g_missionFgStats[fgIdx].hasArrived || g_missionFgStats[fgIdx].wavesRemaining)) {
+#endif
 			return 0;
 		}
 	}
@@ -3017,11 +2898,11 @@ char paiorder_waitforallreturnorder(void) {
 
 	for (fgIdx = 0; fgIdx < (int16_t)g_missionHeader.numFlightGroups; ++fgIdx) {
 		if ((g_missionFgStats[fgIdx].arrivalEnabled || g_missionFlightGroups[fgIdx].playerOwnerIdx != -1) &&
-			fgIdx != g_paiContext.curOrderCoord.fields.flightGroupIdx &&
+			fgIdx != g_paiContext.curOrderCoord.flightGroupIdx &&
 			g_missionFlightGroups[fgIdx].fg.departMethod != 0 &&
 			g_missionFlightGroups[fgIdx].fg.departMethod != 2 &&
 			g_missionFlightGroups[fgIdx].fg.departureMothership ==
-				g_paiContext.curOrderCoord.fields.flightGroupIdx) {
+				g_paiContext.curOrderCoord.flightGroupIdx) {
 			uint16_t objIdx;
 
 			if (!g_missionFgStats[fgIdx].hasArrived || g_missionFgStats[fgIdx].wavesRemaining) {
@@ -3050,15 +2931,13 @@ char paiorder_checkdeliverorder(void) {
 	unsigned int nearestObjScore;
 	unsigned int nearestObjIdx;
 
-	if (g_paiContext.aiController->orderScratch
-			.goalProgress[0][g_paiContext.curOrderCoord.fields.orderSlot +
-							 4 * g_paiContext.curOrderCoord.fields.regionIdx] != 0) {
+	if (g_paiContext.aiController->orderScratch.goalProgress[0][g_paiContext.curOrderCoord.orderSlot +
+																4 * g_paiContext.curOrderCoord.regionIdx] !=
+		0) {
 
-		orderIndex =
-			g_paiContext.curOrderCoord.fields.orderSlot + 4 * g_paiContext.curOrderCoord.fields.regionIdx;
-		targetFgIdx = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						  .fg.orders[orderIndex]
-						  .variable1;
+		orderIndex = g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx;
+		targetFgIdx =
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].variable1;
 		nearestObjScore = 0xffffffffu;
 		nearestObjIdx = 0xffffu;
 
@@ -3157,11 +3036,10 @@ char paiorder_checkdeliverorder(void) {
 char paiorder_dropoffdestorder(void) {
 	int targetFgIdx;
 
-	targetFgIdx = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					  .fg
-					  .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-							  g_paiContext.curOrderCoord.fields.orderSlot]
-					  .variable2;
+	targetFgIdx =
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+			.variable2;
 
 	if (g_missionFgStats[targetFgIdx].outcomeCount[1] == 0) {
 		Mission_ResolveFormationSlotWorldLoc(targetFgIdx, 0, 0xffffu);
@@ -3189,9 +3067,8 @@ char paiorder_dropoffdestorder(void) {
 char paiorder_checkreleaseorder(void) {
 	int orderIndex;
 
-	orderIndex =
-		4 * g_paiContext.curOrderCoord.fields.regionIdx + g_paiContext.curOrderCoord.fields.orderSlot;
-	if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	orderIndex = 4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot;
+	if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.waypoints[0]
 			.enabled == 0) {
@@ -3201,9 +3078,8 @@ char paiorder_checkreleaseorder(void) {
 		return 1;
 	}
 
-	if (g_paiContext.aiController->orderScratch.goalProgress[g_paiContext.curOrderCoord.fields.regionIdx]
-															[g_paiContext.curOrderCoord.fields.orderSlot] !=
-		0) {
+	if (g_paiContext.aiController->orderScratch
+			.goalProgress[g_paiContext.curOrderCoord.regionIdx][g_paiContext.curOrderCoord.orderSlot] != 0) {
 		return 1;
 	} else {
 		return 0;
@@ -3213,22 +3089,16 @@ char paiorder_checkreleaseorder(void) {
 // FUNCTION: XWA 0x4BD130
 char paiorder_changesidesorder(void) {
 	uint16_t fgIndex;
-	uint32_t orderCoord;
 	uint8_t newIff;
 	uint8_t newTeam;
 	uint32_t objectIdx;
 
-	orderCoord = g_paiContext.curOrderCoord.raw;
-	fgIndex = (uint16_t)orderCoord;
+	fgIndex = g_paiContext.curOrderCoord.flightGroupIdx;
 	newIff = g_missionFlightGroups[fgIndex]
-				 .fg
-				 .orders[g_paiContext.curOrderCoord.fields.orderSlot +
-						 4 * g_paiContext.curOrderCoord.fields.regionIdx]
+				 .fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
 				 .variable1;
 	newTeam = g_missionFlightGroups[fgIndex]
-				  .fg
-				  .orders[g_paiContext.curOrderCoord.fields.orderSlot +
-						  4 * g_paiContext.curOrderCoord.fields.regionIdx]
+				  .fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
 				  .variable2;
 	for (objectIdx = g_activeRegionObjectSlotStart; objectIdx < g_activeRegionCraftObjectSlotEnd;
 		 ++objectIdx) {
@@ -3236,8 +3106,7 @@ char paiorder_changesidesorder(void) {
 			g_objectTable[objectIdx].flightGroupIdx == fgIndex) {
 			g_objectTable[objectIdx].mobj->iff = (int8_t)newIff;
 			g_objectTable[objectIdx].mobj->team = newTeam;
-			orderCoord = g_paiContext.curOrderCoord.raw;
-			fgIndex = (uint16_t)orderCoord;
+			fgIndex = g_paiContext.curOrderCoord.flightGroupIdx;
 			++g_missionFgStats[fgIndex].outcomeCount[32];
 			if (g_missionFlightGroups[fgIndex].fg.specialCargoCraft ==
 				g_objectTable[objectIdx].mobj->pCraft->waveNumber) {
@@ -3251,22 +3120,21 @@ char paiorder_changesidesorder(void) {
 
 // FUNCTION: XWA 0x4BDA30
 char paiorder_inspectedorder(void) {
-	AiController* aiController;
-	ObjectRecord* objectTable;
-	uint16_t targetObjIdx;
-	int8_t* iffVisibility;
-	int inspectorTeam;
+	unsigned int targetObjIdx;
+	CraftData* targetCraft;
+	int8_t inspectorTeam;
 
-	aiController = g_paiContext.aiController;
-	if (!((aiController->maneuverMode == 12 && aiController->maneuverPhase == 1 &&
-		   aiController->maneuverTimer > 472) ||
-		  aiController->targetObjIdx == 0xffffu)) {
-		targetObjIdx = aiController->targetObjIdx;
-		objectTable = g_objectTable;
-		inspectorTeam = (int8_t)objectTable[g_paiContext.aiObjIdx].mobj->team;
-		iffVisibility = (int8_t*)&objectTable[targetObjIdx].mobj->pCraft->iffVisibility[inspectorTeam];
-		if (*iffVisibility > 0) {
-			aiController->targetObjIdx = 0xffffu;
+	if (g_paiContext.aiController->maneuverMode == 12 && g_paiContext.aiController->maneuverPhase == 1 &&
+		g_paiContext.aiController->maneuverTimer > 472) {
+		return 0;
+	}
+
+	if (g_paiContext.aiController->targetObjIdx != 0xffffu) {
+		targetObjIdx = g_paiContext.aiController->targetObjIdx;
+		targetCraft = g_objectTable[targetObjIdx].mobj->pCraft;
+		inspectorTeam = (int8_t)g_objectTable[g_paiContext.aiObjIdx].mobj->team;
+		if ((int8_t)targetCraft->iffVisibility[inspectorTeam] > 0) {
+			g_paiContext.aiController->targetObjIdx = 0xffffu;
 			g_paiContext.aiController->targetSignature = 0;
 			g_paiContext.aiController->hasLiveTarget = 0;
 			return 1;
@@ -3277,11 +3145,10 @@ char paiorder_inspectedorder(void) {
 			pai_ObjectRefDirectionToObjectRef(g_paiContext.aiObjIdx, targetObjIdx);
 			paiorder_UpdateInspectionVisibility(g_paiContext.aiObjIdx, targetObjIdx,
 												(unsigned int)trig2_polardistance);
-			aiController = g_paiContext.aiController;
 		}
 
-		if (*iffVisibility > 0) {
-			aiController->targetObjIdx = 0xffffu;
+		if ((int8_t)targetCraft->iffVisibility[inspectorTeam] > 0) {
+			g_paiContext.aiController->targetObjIdx = 0xffffu;
 			g_paiContext.aiController->targetSignature = 0;
 			g_paiContext.aiController->hasLiveTarget = 0;
 			return 1;

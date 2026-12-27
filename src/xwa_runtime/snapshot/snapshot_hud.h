@@ -1,6 +1,7 @@
 #ifndef XWA_RUNTIME_SNAPSHOT_HUD_H
 #define XWA_RUNTIME_SNAPSHOT_HUD_H
 
+#ifdef XWA_MODERN
 #include "xwa_runtime/snapshot/snapshot.h"
 
 #ifdef __cplusplus
@@ -44,6 +45,12 @@ void XwaSnapshotHud_Capture(XwaHudState* out);
 
 #ifdef __cplusplus
 }
+#endif
+#else
+/* The original has no HUD snapshot. */
+#define XwaSnapshotHud_PushPane(pane, originX, originY, width, height) ((void)0)
+#define XwaSnapshotHud_PushRelativePane(pane, originX, originY, width, height) ((void)0)
+#define XwaSnapshotHud_PopPane() ((void)0)
 #endif
 
 #endif

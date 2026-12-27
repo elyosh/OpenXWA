@@ -1,7 +1,9 @@
 #include "xwa_runtime/hooks/orientation_hook.h"
 
+#include "xwa/flight/flight.h"
+#include "xwa/flight/object/object.h"
+
 #include <math.h>
-#include <stdint.h>
 #include <string.h>
 
 #define XWA_ORIENTATION_PI 3.14159265358979323846f
@@ -161,8 +163,8 @@ static void XwaOrientation_QuaternionToEuler(const float quaternion[4], float* p
 	*roll = XwaOrientation_ClampRadians(*roll);
 }
 
-XwaOrientationAngles XwaOrientation_ApplyPitchYaw(XwaOrientationAngles current, int pitchDeltaQ16,
-												  int negYawDeltaQ16) {
+static XwaOrientationAngles XwaOrientation_ApplyPitchYaw(XwaOrientationAngles current, int pitchDeltaQ16,
+														 int negYawDeltaQ16) {
 	float matrix[3][3] = {
 		{ 1.0f, 0.0f, 0.0f },
 		{ 0.0f, 1.0f, 0.0f },
@@ -184,4 +186,23 @@ XwaOrientationAngles XwaOrientation_ApplyPitchYaw(XwaOrientationAngles current, 
 	XwaOrientation_MatrixToQuaternion(matrix, quaternion);
 	XwaOrientation_QuaternionToEuler(quaternion, &pitch, &yaw, &roll);
 	return XwaOrientation_FromRadians(pitch, yaw, roll);
+}
+
+void XwaOrientation_TurnObject(uint16_t objectIdx, int pitchDeltaQ16, int negYawDeltaQ16) {
+	ObjectRecord* object = &g_objectTable[objectIdx];
+	XwaOrientationAngles angles;
+
+	angles.yaw = object->yaw;
+	angles.pitch = object->pitch;
+	angles.roll = object->roll;
+	if (g_flightPlayerCount > 1) {
+		angles = XwaOrientation_ApplyPitchYawFixed(angles, pitchDeltaQ16, negYawDeltaQ16);
+	} else {
+		angles = XwaOrientation_ApplyPitchYaw(angles, pitchDeltaQ16, negYawDeltaQ16);
+	}
+
+	object->yaw = angles.yaw;
+	object->pitch = angles.pitch;
+	object->roll = angles.roll;
+	object->angleD = 0;
 }

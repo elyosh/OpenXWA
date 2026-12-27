@@ -1,10 +1,10 @@
 #ifndef XWA_RENDER_EFFECTS_H
 #define XWA_RENDER_EFFECTS_H
 
-#include <stdint.h>
-
 #include "xwa/assets/sprite_texture.h" /* TexLevel */
 #include "xwa/render/renderer.h"       /* RenderBatch, ObjectTrailEmitter/Point, EngineGlowKnockoutMark */
+
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -22,6 +22,17 @@ extern "C" {
 
 /* Particle subsystem: effect/record types, pools, and the effect API. */
 
+enum {
+	PARTICLE_POOL100_BLOCK_COUNT = 50,
+	PARTICLE_POOL100_RECORDS_PER_BLOCK = 100,
+	PARTICLE_POOL50_BLOCK_COUNT = 15,
+	PARTICLE_POOL50_RECORDS_PER_BLOCK = 50,
+	PARTICLE_POOL25_BLOCK_COUNT = 30,
+	PARTICLE_POOL25_RECORDS_PER_BLOCK = 25,
+	PARTICLE_EFFECT_POOL_COUNT = 36,
+	PARTICLE_EFFECT_TEMPLATE_COUNT = 13,
+};
+
 typedef struct ParticleRecord ParticleRecord;
 /* ParticleEffect is forward-declared in renderer.h (included above); its full
  * definition lives below. Re-typedef'ing it here would trip
@@ -34,14 +45,7 @@ typedef void (*ParticleRecordCallback)(ParticleRecord* particle);
 
 typedef int ParticleAuxPoolKind;
 
-#pragma pack(push, 1)
-#define XWA_PARTICLE_PACKED_STRUCT
-#if defined(__GNUC__) || defined(__clang__)
-#undef XWA_PARTICLE_PACKED_STRUCT
-#define XWA_PARTICLE_PACKED_STRUCT __attribute__((packed))
-#endif
-
-struct XWA_PARTICLE_PACKED_STRUCT ParticleRecord {
+struct ParticleRecord {
 	Vec3f world;
 	uint32_t argbColor;
 	float size;
@@ -51,12 +55,12 @@ struct XWA_PARTICLE_PACKED_STRUCT ParticleRecord {
 	ParticleRecord* next;
 };
 
-struct XWA_PARTICLE_PACKED_STRUCT ParticleAuxBlockRef {
+struct ParticleAuxBlockRef {
 	ParticleRecord* records;
 	ParticleAuxBlockRef* next;
 };
 
-struct XWA_PARTICLE_PACKED_STRUCT ParticleEffectTemplate {
+struct ParticleEffectTemplate {
 	float field00;
 	float velocityAttractionScale;
 	float velocityDamping;
@@ -87,10 +91,14 @@ struct XWA_PARTICLE_PACKED_STRUCT ParticleEffectTemplate {
 	TexLevel* field64TexLevel;
 	uint32_t renderFlags;
 	int randomizeColorEndpoints;
-	uint8_t gap70[32];
+	float field70;
+	float field74;
+	float field78;
+	float field7C;
+	uint8_t gap80[16];
 };
 
-struct XWA_PARTICLE_PACKED_STRUCT ParticleEffect {
+struct ParticleEffect {
 	ParticleRecord* freeParticles;
 	ParticleRecord* particleBuffer;
 	ParticleRecord* particles;
@@ -145,9 +153,6 @@ struct XWA_PARTICLE_PACKED_STRUCT ParticleEffect {
 	float fieldD8;
 	float fieldDC;
 };
-
-#pragma pack(pop)
-#undef XWA_PARTICLE_PACKED_STRUCT
 
 /* Particle globals (owned by effects.c). */
 extern ParticleEffectTemplate g_particleEffectTemplates[13];
@@ -213,24 +218,8 @@ ParticleEffect* Particle_AttachEffectToObject(int effectType, uint16_t objectIdx
 											  const Vec3f* direction);
 ParticleEffect* Particle_CreateWorldEffect(int effectType, const Vec3f* worldPos, const Vec3f* worldVelocity);
 ParticleRecord* Particle_AllocRecord(ParticleEffect* effect);
-double Particle_RandUnitFloat(void);
-double Particle_RandSignedUnitFloat(void);
-
-#ifdef XWA_MODERN
-/* IDs for the snapshot, made from allocation generations. An ID stays the same
- * while its effect or record is allocated. The simulation and the renderer
- * never branch on them, and they don't expose pointers. */
-uint32_t Particle_SnapshotEffectId(const ParticleEffect* effect);
-uint32_t Particle_SnapshotRecordId(const ParticleRecord* particle);
-/* Precise positions, for rendering only. They are kept outside the recovered
- * particle structs and never feed back into the simulation. */
-int Particle_SnapshotEffectPoint(const ParticleEffect* effect, int32_t base[3], float offset[3]);
-int Particle_SnapshotRecordPoint(const ParticleRecord* particle, int32_t base[3], float offset[3]);
-void Particle_SetWorldEffectPreciseOrigin(ParticleEffect* effect, const int32_t world[3]);
-/* Sets each template's billboard scale again from g_projScaleDiv512, as
-   Particle_InitEffectTemplates does, without resetting the particles. */
-void Particle_UpdateTemplateBillboardScales(void);
-#endif
+float Particle_RandUnitFloat(void);
+float Particle_RandSignedUnitFloat(void);
 
 /* Object-trail API. */
 ObjectTrailPoint* ObjectTrail_AllocPoint(void);

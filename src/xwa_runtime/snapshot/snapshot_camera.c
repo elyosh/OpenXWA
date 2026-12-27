@@ -2,6 +2,7 @@
 
 #include "xwa/flight/player/player.h"
 #include "xwa/render/renderer.h"
+#include "xwa_runtime/camera/camera_shadow.h"
 
 /* The fraction keeps a copy of the integer position it belongs to, and is used
    only while that copy still matches the camera position. Code that moves the
@@ -28,7 +29,7 @@ void XwaSnapshotCamera_NoteHyperspaceOverride(int playerIdx) {
 		return;
 	}
 	const PlayerViewState* view = &g_players[playerIdx].viewState;
-	FVIEW_CopyRenderCameraRows(s_ordinary_rows);
+	XwaCameraShadow_CopyRows(s_ordinary_rows);
 	s_ordinary_position[0] = view->savedTargetX;
 	s_ordinary_position[1] = view->savedTargetY;
 	s_ordinary_position[2] = view->savedTargetZ;
@@ -59,7 +60,7 @@ void XwaSnapshotCamera_NoteExternalCamera(int playerIdx, int focusX, int focusY,
 
 	/* The forward row, from the smooth camera matrix when there is one. */
 	float rows[9];
-	FVIEW_CopyRenderCameraRows(rows);
+	XwaCameraShadow_CopyRows(rows);
 
 	const PlayerViewState* view = &g_players[playerIdx].viewState;
 	const int focus[3] = { focusX, focusY, focusZ };

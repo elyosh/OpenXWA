@@ -7,6 +7,7 @@
 #include "xwa/frontend/frontend_image.h"
 #include "xwa/frontend/frontend_scratch.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/frontend_text.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/runtime/movie_task.h"
@@ -19,22 +20,14 @@
 
 #ifndef XWA_MODERN
 typedef int(__cdecl* MovieSmushFrameCallback)(void);
-typedef int(__cdecl* MovieSmushSetVolumeProc)(int volume);
-typedef int(__cdecl* MovieSmushStartupProc)(int flags, void* directSound);
-typedef int(__cdecl* MovieSmushPlayProc)(const char* path, int frameRate, int x, int y, int flags, int width,
-										 int height, int frameLimit, int userData,
-										 MovieSmushFrameCallback callback, int enableSound,
-										 int audioBufferSize, int videoBufferSize);
-typedef void(__cdecl* MovieSmushShutdownProc)(void);
 
-// GLOBAL: XWA 0x5A92F0
-MovieSmushSetVolumeProc SmushSetVolume;
-// GLOBAL: XWA 0x5A92E8
-MovieSmushStartupProc SmushStartup;
-// GLOBAL: XWA 0x5A92EC
-MovieSmushPlayProc SmushPlay;
-// GLOBAL: XWA 0x5A92E4
-MovieSmushShutdownProc SmushShutdown;
+__declspec(dllimport) void __cdecl SmushShutdown(void);
+__declspec(dllimport) int __cdecl SmushStartup(int flags, void* directSound);
+__declspec(dllimport) int __cdecl SmushPlay(const char* path, int frameRate, int x, int y, int flags,
+											int width, int height, int frameLimit, int userData,
+											MovieSmushFrameCallback callback, int enableSound,
+											int audioBufferSize, int videoBufferSize);
+__declspec(dllimport) int __cdecl SmushSetVolume(int volume);
 
 int Movie_SmushFrameCallback(void);
 int FrontendDisplay_ClearFrontSurface(void);
@@ -120,8 +113,8 @@ int Movie_Play(const char* name, int noFade) {
 		g_movieRgb555Lookup = NULL;
 	}
 
-	g_movieSavedDrawSurfacePitch = g_drawSurfacePitch;
-	g_drawSurfacePitch = FrontendDisplay_GetMovieDrawSurfacePitch();
+	g_movieSavedDrawSurfacePitch = g_frontState.drawSurfacePitch;
+	g_frontState.drawSurfacePitch = FrontendDisplay_GetMovieDrawSurfacePitch();
 
 	SmushSetVolume(127 * g_gameConfig.sfxDatapadVolume / 10);
 	result = SmushStartup(0, FrontendSound_GetDirectSound());
@@ -132,7 +125,7 @@ int Movie_Play(const char* name, int noFade) {
 		SmushShutdown();
 	}
 
-	g_drawSurfacePitch = g_movieSavedDrawSurfacePitch;
+	g_frontState.drawSurfacePitch = g_movieSavedDrawSurfacePitch;
 	if (g_movieRgb555Lookup != NULL) {
 		Mem_Free(g_movieRgb555Lookup);
 		g_movieRgb555Lookup = NULL;
@@ -158,20 +151,10 @@ int Movie_Play(const char* name, int noFade) {
 }
 
 #ifdef XWA_MODERN
-void Movie_FreeSubtitles(void) {
-	if (g_movieSubtitles != NULL) {
-		Mem_Free(g_movieSubtitles);
-		g_movieSubtitles = NULL;
-	}
-	g_movieSubtitleCount = 0;
-	g_movieSubtitleCurrentIndex = 0;
-}
-#endif
-
 // FUNCTION: XWA 0x55C120
-#ifdef XWA_MODERN
 int Movie_LoadSubtitles(AeronVfsRoot root, const char* moviePath) {
 #else
+// FUNCTION: XWA 0x55C120
 int Movie_LoadSubtitles(const char* moviePath) {
 #endif
 	enum {

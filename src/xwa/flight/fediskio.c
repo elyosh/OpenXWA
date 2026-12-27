@@ -15,16 +15,16 @@
 #include "xwa/flight/film.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/flight_display.h"
-#include "xwa/flight/flight_net.h"
 #include "xwa/flight/flight_text.h"
 #include "xwa/flight/hud/hud.h"
 #include "xwa/flight/mission/mission.h"
-#include "xwa/flight/net_session.h"
 #include "xwa/flight/yard.h"
 #include "xwa/frontend/flight_loading.h"
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_mission.h"
 #include "xwa/frontend/mission_setup.h"
+#include "xwa/net/flight_net.h"
+#include "xwa/net/net_session.h"
 #include "xwa/render/renderer.h"
 #include "xwa/render/renderer_internal.h"
 #include "xwa/render/std3d_device.h"
@@ -46,23 +46,16 @@
 #include "xwa_runtime/models/weapon_models.h"
 #include "xwa_runtime/text/text_overrides.h"
 #endif
+#include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/turret_hardpoints.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/net/coop_missions.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 
 #include <stdio.h>
 #include <string.h>
-
-#ifndef XWA_MODERN
-#define XWA_FEDISKIO_STDCALL __stdcall
-extern void(XWA_FEDISKIO_STDCALL* g_OutputDebugStringA)(const char* lpOutputString);
-#else
-#define XWA_FEDISKIO_STDCALL
-static void FeDiskIo_OutputDebugString(const char* outputString) { DebugPrintf("%s", outputString); }
-#define g_OutputDebugStringA FeDiskIo_OutputDebugString
-#endif
 
 /* Map-room icon buffer: a pointer table (one slot per icon) followed by the icon
  * byte payload. */
@@ -174,18 +167,9 @@ ModelFloatHardpoint* FeDiskIo_GetMeshFloatHardpoint(int objectType, uint8_t hard
 	return &hardpoints[hardpointIndex];
 }
 
-static const uint8_t g_modelDefSpecialHardpointAction[21] = {
-	0, 12, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 12, 12, 12, 12, 12, 12, 11,
-};
-
-typedef union ModelDefLocalOutputBuffer {
-	char debugText[2048];
-	int floatXStorage[512];
-} ModelDefLocalOutputBuffer;
-
 // GLOBAL: XWA 0x5B30E0
 const uint8_t g_optHardpointWeaponGroupKindByType[40] = {
-#include "hardpoint_weapon_kinds.inc"
+#include "xwa/flight/hardpoint_weapon_kinds.inc"
 };
 
 // GLOBAL: XWA 0x5B2F78
@@ -203,18 +187,9 @@ const uint8_t g_kalidorCrescentAwardByPerformanceTable[21] = {
 	0xf8, 0x2a, 0, 0, 0, 0, 0, 5, 0, 0, 5, 0, 0, 4, 5, 0, 3, 4, 0, 2, 3,
 };
 // GLOBAL: XWA 0x5B306C
-// TODO: currently unused — FeDiskIo_CommitFlightResults' Kalidor-Crescent
-// score-loss path (XWA 0x42FA93) is not yet ported; table retained as data.
-#if defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-const-variable"
-#endif
 const int g_kalidorCrescentScoreLossThresholds[5] = {
 	50000, 40000, 30000, 20000, 10000,
 };
-#if defined(__clang__)
-#pragma clang diagnostic pop
-#endif
 // GLOBAL: XWA 0x5B308C
 const int g_missionAwardScoreMarginThresholds[3] = { 50000, 20000, 0 };
 // GLOBAL: XWA 0x5B30A8
@@ -228,13 +203,16 @@ const unsigned int g_pilotRankPromotionScoreThresholds[8] = {
 
 // FUNCTION: XWA 0x4328B0
 int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
+	uint16_t group;
 	int modelSlot;
 	int result;
 	int meshCount;
 	int meshIndex;
 	int floatCount;
-	ModelDefLocalOutputBuffer outputBuffer;
-	int floatZAndNegY[512];
+	char debugText[1024];
+	int floatX[256];
+	int floatZ[256];
+	int floatNegY[256];
 	int outY;
 	int outZ;
 	int outX;
@@ -375,125 +353,123 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 			int* floatNegYWrite;
 			int* floatXWrite;
 
-			floatZWrite = &floatZAndNegY[floatCount];
-			floatNegYWrite = &floatZAndNegY[floatCount + 256];
-			floatXWrite = &outputBuffer.floatXStorage[floatCount + 256];
+			floatZWrite = &floatZ[floatCount];
+			floatNegYWrite = &floatNegY[floatCount];
+			floatXWrite = &floatX[floatCount];
 			for (hardpointIndex = 0; hardpointIndex < hardpointCount; ++hardpointIndex) {
 				uint16_t handled;
 
 				handled = 0;
 				ModelMesh_GetHardpoint(modelSlot, meshIndex, hardpointIndex, &outType, &outX, &outY, &outZ);
-				if ((unsigned int)(outType - OPT_HARDPOINT_Gunner) <=
-					(unsigned int)(OPT_HARDPOINT_JammingPoint - OPT_HARDPOINT_Gunner)) {
-					switch (g_modelDefSpecialHardpointAction[outType - OPT_HARDPOINT_Gunner]) {
-						case 7:
-							g_modelDefs[modelEntryIdx].meshAttachData[1] = outZ;
-							g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
-							handled = 1;
-							break;
-						case 9:
-							g_modelDefs[modelEntryIdx].meshAttachData[3] = outZ;
+				switch (outType) {
+					case OPT_HARDPOINT_DockFromSmall:
+						g_modelDefs[modelEntryIdx].meshAttachData[1] = outZ;
+						g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_DockToSmall:
+						g_modelDefs[modelEntryIdx].meshAttachData[3] = outZ;
 #ifdef XWA_MODERN
-							if (XwaDocking_DockToSmallSetsBig()) {
-								g_modelDefs[modelEntryIdx].meshAttachData[4] = outZ;
-							}
-#endif
-							g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
-							handled = 1;
-							break;
-						case 6:
-							g_modelDefs[modelEntryIdx].meshAttachData[2] = outZ;
-							g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
-							handled = 1;
-							break;
-						case 8:
+						if (XwaDocking_DockToSmallSetsBig()) {
 							g_modelDefs[modelEntryIdx].meshAttachData[4] = outZ;
-							g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
-							handled = 1;
-							break;
-						case 4:
-							g_modelDefs[modelEntryIdx].meshAttachData[5] = outX;
-							g_modelDefs[modelEntryIdx].meshAttachData[6] = outZ;
-							g_modelDefs[modelEntryIdx].meshAttachData[7] = outY;
-							handled = 1;
-							break;
-						case 5:
-							g_modelDefs[modelEntryIdx].meshAttachData[8] = outX;
-							g_modelDefs[modelEntryIdx].meshAttachData[9] = outZ;
-							g_modelDefs[modelEntryIdx].meshAttachData[10] = outY;
-							handled = 1;
-							break;
-						case 10:
-							g_modelDefs[modelEntryIdx].cockpitEyeZ = (int16_t)outZ;
-							g_modelDefs[modelEntryIdx].cockpitEyeY = (int16_t)outY;
-#ifdef XWA_MODERN
-							/* The original ignores the X of the Cockpit
-							   hardpoint. A GLB replacement uses it. */
-							XwaCockpitEye_ApplyHardpointX(modelEntryIdx, (unsigned short)modelSlot, outX);
+						}
 #endif
-							handled = 1;
-							break;
-						case 1:
-							if (g_modelDefs[modelEntryIdx].dockPointCount < 9u) {
-								g_modelDefs[modelEntryIdx]
-									.dockPoints[g_modelDefs[modelEntryIdx].dockPointCount]
-									.x = outX;
-								g_modelDefs[modelEntryIdx]
-									.dockPoints[g_modelDefs[modelEntryIdx].dockPointCount]
-									.y = outY;
-								g_modelDefs[modelEntryIdx]
-									.dockPoints[g_modelDefs[modelEntryIdx].dockPointCount]
-									.z = outZ;
-								++g_modelDefs[modelEntryIdx].dockPointCount;
-							}
-							handled = 1;
-							break;
-						case 2:
-							g_modelDefs[modelEntryIdx].childMountPoints[0] = outX;
-							g_modelDefs[modelEntryIdx].childMountPoints[2] = outY;
-							g_modelDefs[modelEntryIdx].childMountPoints[1] = outZ;
-							handled = 1;
-							break;
-						case 3:
-							g_modelDefs[modelEntryIdx].childMountPoints[3] = outX;
-							g_modelDefs[modelEntryIdx].childMountPoints[5] = outY;
-							g_modelDefs[modelEntryIdx].childMountPoints[4] = outZ;
-							/* fall through */
-						case 0:
+						g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_DockFromBig:
+						g_modelDefs[modelEntryIdx].meshAttachData[2] = outZ;
+						g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_DockToBig:
+						g_modelDefs[modelEntryIdx].meshAttachData[4] = outZ;
+						g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_InsideHangar:
+						g_modelDefs[modelEntryIdx].meshAttachData[5] = outX;
+						g_modelDefs[modelEntryIdx].meshAttachData[6] = outZ;
+						g_modelDefs[modelEntryIdx].meshAttachData[7] = outY;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_OutsideHangar:
+						g_modelDefs[modelEntryIdx].meshAttachData[8] = outX;
+						g_modelDefs[modelEntryIdx].meshAttachData[9] = outZ;
+						g_modelDefs[modelEntryIdx].meshAttachData[10] = outY;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_Cockpit:
+						g_modelDefs[modelEntryIdx].cockpitEyeZ = (int16_t)outZ;
+						g_modelDefs[modelEntryIdx].cockpitEyeY = (int16_t)outY;
+#ifdef XWA_MODERN
+						/* The original ignores the X of the Cockpit
+						   hardpoint. A GLB replacement uses it. */
+						XwaCockpitEye_ApplyHardpointX(modelEntryIdx, (unsigned short)modelSlot, outX);
+#endif
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_DockingPoint:
+						if (g_modelDefs[modelEntryIdx].dockPointCount < 9u) {
 							g_modelDefs[modelEntryIdx]
-								.auxHardpoints[g_modelDefs[modelEntryIdx].auxHardpointCount]
+								.dockPoints[g_modelDefs[modelEntryIdx].dockPointCount]
 								.x = outX;
 							g_modelDefs[modelEntryIdx]
-								.auxHardpoints[g_modelDefs[modelEntryIdx].auxHardpointCount]
+								.dockPoints[g_modelDefs[modelEntryIdx].dockPointCount]
 								.y = outY;
 							g_modelDefs[modelEntryIdx]
-								.auxHardpoints[g_modelDefs[modelEntryIdx].auxHardpointCount]
+								.dockPoints[g_modelDefs[modelEntryIdx].dockPointCount]
 								.z = outZ;
-							++g_modelDefs[modelEntryIdx].auxHardpointCount;
-							handled = 1;
-							break;
-						case 11:
-							if (g_modelDefs[modelEntryIdx].jammingPointCount < 8u) {
-								g_modelDefs[modelEntryIdx]
-									.jammingPoints[g_modelDefs[modelEntryIdx].jammingPointCount]
-									.x = outX;
-								g_modelDefs[modelEntryIdx]
-									.jammingPoints[g_modelDefs[modelEntryIdx].jammingPointCount]
-									.y = outY;
-								g_modelDefs[modelEntryIdx]
-									.jammingPoints[g_modelDefs[modelEntryIdx].jammingPointCount]
-									.z = outZ;
-								++g_modelDefs[modelEntryIdx].jammingPointCount;
-							} else {
-								sprintf(outputBuffer.debugText,
-										"ERROR:  Species %i has over %i jamming points.\r\n", modelSlot, 8);
-								g_OutputDebugStringA(outputBuffer.debugText);
-							}
-							handled = 1;
-							break;
-						case 12:
-							break;
-					}
+							++g_modelDefs[modelEntryIdx].dockPointCount;
+						}
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_Towing:
+					case OPT_HARDPOINT_AccStart:
+						g_modelDefs[modelEntryIdx].childMountPoints[0] = outX;
+						g_modelDefs[modelEntryIdx].childMountPoints[2] = outY;
+						g_modelDefs[modelEntryIdx].childMountPoints[1] = outZ;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_AccEnd:
+						g_modelDefs[modelEntryIdx].childMountPoints[3] = outX;
+						g_modelDefs[modelEntryIdx].childMountPoints[5] = outY;
+						g_modelDefs[modelEntryIdx].childMountPoints[4] = outZ;
+						/* fall through */
+					case OPT_HARDPOINT_Gunner:
+						g_modelDefs[modelEntryIdx]
+							.auxHardpoints[g_modelDefs[modelEntryIdx].auxHardpointCount]
+							.x = outX;
+						g_modelDefs[modelEntryIdx]
+							.auxHardpoints[g_modelDefs[modelEntryIdx].auxHardpointCount]
+							.y = outY;
+						g_modelDefs[modelEntryIdx]
+							.auxHardpoints[g_modelDefs[modelEntryIdx].auxHardpointCount]
+							.z = outZ;
+						++g_modelDefs[modelEntryIdx].auxHardpointCount;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_JammingPoint:
+						if (g_modelDefs[modelEntryIdx].jammingPointCount < 8u) {
+							g_modelDefs[modelEntryIdx]
+								.jammingPoints[g_modelDefs[modelEntryIdx].jammingPointCount]
+								.x = outX;
+							g_modelDefs[modelEntryIdx]
+								.jammingPoints[g_modelDefs[modelEntryIdx].jammingPointCount]
+								.y = outY;
+							g_modelDefs[modelEntryIdx]
+								.jammingPoints[g_modelDefs[modelEntryIdx].jammingPointCount]
+								.z = outZ;
+							++g_modelDefs[modelEntryIdx].jammingPointCount;
+						} else {
+							sprintf(debugText, "ERROR:  Species %i has over %i jamming points.\r\n",
+									modelSlot, 8);
+							OutputDebugStringA(debugText);
+						}
+						handled = 1;
+						break;
+					default:
+						break;
 				}
 
 				if (!handled) {
@@ -512,7 +488,6 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 						uint16_t weaponType = (uint16_t)(outType + 279);
 #endif
 						int foundGroup;
-						int group;
 
 						foundGroup = 0;
 						for (group = 0; group < 3; ++group) {
@@ -621,203 +596,177 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 
 	if ((g_objectTypes[loadedModelSlot].flags & OBJECT_TYPE_FLAG_FLOAT_HARDPOINT_WEAPONS) == 0) {
 		uint8_t weaponSlot;
-		int remainingGroups;
-#ifdef XWA_MODERN
-		/* A GLB replacement keeps up to 120 weapon slots. Other models keep
-		   the original 16. */
-		const int weaponSlotLimit = XWA_MODEL_WEAPON_SLOT_LIMIT(modelSlot);
-		/* A GLB replacement also keeps the whole position of each weapon
-		   hardpoint. Other models keep the original 16 bits. */
-		const int wideHardpoints = XWA_MODEL_WIDE_HARDPOINTS(modelSlot);
-#define FEDISKIO_WEAPON_SLOT_LIMIT weaponSlotLimit
-#define FEDISKIO_HARDPOINT_COORD(value) (wideHardpoints ? (ModelHardpointCoord)(value) : (int16_t)(value))
-#else
-#define FEDISKIO_WEAPON_SLOT_LIMIT 16
-#define FEDISKIO_HARDPOINT_COORD(value) ((int16_t)(value))
-#endif
 
+		/* A GLB replacement keeps up to 120 weapon slots and the whole position of each weapon
+		   hardpoint. Other models keep the original 16 slots and 16 bits. */
 		weaponSlot = 0;
-		{
-			uint16_t* laserGroupWeaponType;
-			uint8_t* laserGroupFirstSlot;
+		for (group = 0; group < 3; ++group) {
+			uint16_t targetType;
+			uint8_t startSlot;
+			uint16_t scanMesh;
 
-			laserGroupWeaponType = g_modelDefs[modelEntryIdx].laserGroupWeaponType;
-			laserGroupFirstSlot = g_modelDefs[modelEntryIdx].laserGroupFirstSlot;
-			remainingGroups = 3;
-			do {
-				uint16_t targetType;
-				uint8_t startSlot;
-				uint16_t scanMesh;
-
-				if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
-					*laserGroupWeaponType = 0;
-					laserGroupFirstSlot[9] = 0;
-				} else {
+			if (weaponSlot == XWA_MODEL_WEAPON_SLOT_LIMIT(modelSlot)) {
+				g_modelDefs[modelEntryIdx].laserGroupWeaponType[group] = 0;
+				g_modelDefs[modelEntryIdx].laserGroupWeaponKind[group] = 0;
+			} else {
 #ifdef XWA_MODERN
-					targetType = (uint16_t)(XwaMissionSettings_TurbolaserHardpointTypes()
-												? XwaWeaponStats_WeaponHardpointType(*laserGroupWeaponType)
-												: *laserGroupWeaponType - 279);
+				targetType = (uint16_t)(XwaMissionSettings_TurbolaserHardpointTypes()
+											? XwaWeaponStats_WeaponHardpointType(
+												  g_modelDefs[modelEntryIdx].laserGroupWeaponType[group])
+											: g_modelDefs[modelEntryIdx].laserGroupWeaponType[group] - 279);
 #else
-					targetType = (uint16_t)(*laserGroupWeaponType - 279);
+				targetType = (uint16_t)(g_modelDefs[modelEntryIdx].laserGroupWeaponType[group] - 279);
 #endif
-					startSlot = weaponSlot;
-					if (meshCount > 0) {
-						scanMesh = 0;
-						do {
-							int hardpointCount;
-							uint16_t scanHardpoint;
-							MeshType meshType;
-							uint16_t pairedSlot;
+				startSlot = weaponSlot;
+				if (meshCount > 0) {
+					scanMesh = 0;
+					do {
+						int hardpointCount;
+						uint16_t scanHardpoint;
+						MeshType meshType;
+						uint16_t pairedSlot;
 
-							hardpointCount = ModelMesh_CountHardpoints(modelSlot, scanMesh);
-							if (hardpointCount) {
-								meshType = ModelMesh_GetType(modelSlot, scanMesh);
-								pairedSlot = 255;
-								for (scanHardpoint = 0; scanHardpoint < hardpointCount; ++scanHardpoint) {
-									ModelMesh_GetHardpoint(modelSlot, scanMesh, scanHardpoint, &outType,
-														   &outX, &outY, &outZ);
-									if (outType != (OptHardpointType)targetType) {
-										continue;
-									}
-
-									if (pairedSlot == 255) {
-										if (loadedModelSlot == 139) {
-											outX >>= 1;
-											outY >>= 1;
-											outZ >>= 1;
-										}
-										g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].x =
-											FEDISKIO_HARDPOINT_COORD(outX);
-										g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].y =
-											FEDISKIO_HARDPOINT_COORD(outY);
-										g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].z =
-											FEDISKIO_HARDPOINT_COORD(outZ);
-										g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].meshIdx =
-											(uint8_t)scanMesh;
-										g_modelDefs[modelEntryIdx]
-											.weaponHardpoints[weaponSlot]
-											.alternateMeshHardpointIdx = 0xff;
-#ifdef XWA_MODERN
-										/* The gunner cockpits that a mod adds
-										   are like type 317, and their turret
-										   hardpoints aren't paired either. */
-										if (loadedModelSlot != 317 &&
-											!XwaCraftDefinitions_GunnerCockpit(loadedModelSlot) &&
-											(meshType == MESH_GunTurret ||
-											 meshType == MESH_RotaryGunTurret)) {
-											pairedSlot = weaponSlot;
-										}
-#else
-										if (loadedModelSlot != 317 && (meshType == MESH_GunTurret ||
-																	   meshType == MESH_RotaryGunTurret)) {
-											pairedSlot = weaponSlot;
-										}
-#endif
-										++weaponSlot;
-										if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
-											break;
-										}
-									} else {
-										g_modelDefs[modelEntryIdx]
-											.weaponHardpoints[pairedSlot]
-											.alternateMeshHardpointIdx =
-											(uint8_t)ModelMesh_GetAlternateHardpointIndex(modelSlot, scanMesh,
-																						  scanHardpoint);
-										pairedSlot = 255;
-									}
+						hardpointCount = ModelMesh_CountHardpoints(modelSlot, scanMesh);
+						if (hardpointCount) {
+							meshType = ModelMesh_GetType(modelSlot, scanMesh);
+							pairedSlot = 255;
+							for (scanHardpoint = 0; scanHardpoint < hardpointCount; ++scanHardpoint) {
+								ModelMesh_GetHardpoint(modelSlot, scanMesh, scanHardpoint, &outType, &outX,
+													   &outY, &outZ);
+								if (outType != (OptHardpointType)targetType) {
+									continue;
 								}
-								if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
-									break;
-								}
-							}
-							++scanMesh;
-						} while (scanMesh < meshCount);
-					}
-					if (weaponSlot != startSlot) {
-						*laserGroupFirstSlot = startSlot;
-						laserGroupFirstSlot[3] = (uint8_t)(weaponSlot - 1);
-						laserGroupFirstSlot[6] = (uint8_t)(weaponSlot - startSlot);
-					}
-				}
-				++laserGroupWeaponType;
-				++laserGroupFirstSlot;
-				--remainingGroups;
-			} while (remainingGroups != 0);
-		}
 
-		{
-			uint16_t* warheadLauncherType;
-			uint8_t* warheadLauncherLastSlot;
-
-			warheadLauncherType = g_modelDefs[modelEntryIdx].warheadLauncherType;
-			warheadLauncherLastSlot = g_modelDefs[modelEntryIdx].warheadLauncherLastSlot;
-			remainingGroups = 2;
-			do {
-				uint16_t targetType;
-				uint8_t startSlot;
-				uint16_t scanMesh;
-
-				if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
-					*warheadLauncherType = 0;
-				} else {
-#ifdef XWA_MODERN
-					targetType = (uint16_t)(XwaMissionSettings_TurbolaserHardpointTypes()
-												? XwaWeaponStats_WeaponHardpointType(*warheadLauncherType)
-												: *warheadLauncherType - 279);
-#else
-					targetType = (uint16_t)(*warheadLauncherType - 279);
-#endif
-					startSlot = weaponSlot;
-					if (meshCount > 0) {
-						scanMesh = 0;
-						do {
-							int hardpointCount;
-							uint16_t scanHardpoint;
-
-							hardpointCount = ModelMesh_CountHardpoints(modelSlot, scanMesh);
-							if (hardpointCount) {
-								ModelMesh_GetType(modelSlot, scanMesh);
-								for (scanHardpoint = 0; scanHardpoint < hardpointCount; ++scanHardpoint) {
-									ModelMesh_GetHardpoint(modelSlot, scanMesh, scanHardpoint, &outType,
-														   &outX, &outY, &outZ);
-									if (outType != (OptHardpointType)targetType) {
-										continue;
-									}
+								if (pairedSlot == 255) {
 									if (loadedModelSlot == 139) {
 										outX >>= 1;
 										outY >>= 1;
 										outZ >>= 1;
 									}
 									g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].x =
-										FEDISKIO_HARDPOINT_COORD(outX);
+										XWA_MODEL_WIDE_HARDPOINTS(modelSlot) ? (ModelHardpointCoord)outX
+																			 : (int16_t)outX;
 									g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].y =
-										FEDISKIO_HARDPOINT_COORD(outY);
+										XWA_MODEL_WIDE_HARDPOINTS(modelSlot) ? (ModelHardpointCoord)outY
+																			 : (int16_t)outY;
 									g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].z =
-										FEDISKIO_HARDPOINT_COORD(outZ);
+										XWA_MODEL_WIDE_HARDPOINTS(modelSlot) ? (ModelHardpointCoord)outZ
+																			 : (int16_t)outZ;
 									g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].meshIdx =
 										(uint8_t)scanMesh;
+									g_modelDefs[modelEntryIdx]
+										.weaponHardpoints[weaponSlot]
+										.alternateMeshHardpointIdx = 0xff;
+#ifdef XWA_MODERN
+									/* The gunner cockpits that a mod adds
+									   are like type 317, and their turret
+									   hardpoints aren't paired either. */
+									if (loadedModelSlot != 317 &&
+										!XwaCraftDefinitions_GunnerCockpit(loadedModelSlot) &&
+										(meshType == MESH_GunTurret || meshType == MESH_RotaryGunTurret)) {
+										pairedSlot = weaponSlot;
+									}
+#else
+									if (loadedModelSlot != 317 &&
+										(meshType == MESH_GunTurret || meshType == MESH_RotaryGunTurret)) {
+										pairedSlot = weaponSlot;
+									}
+#endif
 									++weaponSlot;
-									if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
+									if (weaponSlot == XWA_MODEL_WEAPON_SLOT_LIMIT(modelSlot)) {
 										break;
 									}
+								} else {
+									g_modelDefs[modelEntryIdx]
+										.weaponHardpoints[pairedSlot]
+										.alternateMeshHardpointIdx =
+										(uint8_t)ModelMesh_GetAlternateHardpointIndex(modelSlot, scanMesh,
+																					  scanHardpoint);
+									pairedSlot = 255;
 								}
-								if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
+							}
+							if (weaponSlot == XWA_MODEL_WEAPON_SLOT_LIMIT(modelSlot)) {
+								break;
+							}
+						}
+						++scanMesh;
+					} while (scanMesh < meshCount);
+				}
+				if (weaponSlot != startSlot) {
+					g_modelDefs[modelEntryIdx].laserGroupFirstSlot[group] = startSlot;
+					g_modelDefs[modelEntryIdx].laserGroupLastSlot[group] = (uint8_t)(weaponSlot - 1);
+					g_modelDefs[modelEntryIdx].laserGroupSlotCount[group] = (uint8_t)(weaponSlot - startSlot);
+				}
+			}
+		}
+
+		for (group = 0; group < 2; ++group) {
+			uint16_t targetType;
+			uint8_t startSlot;
+			uint16_t scanMesh;
+
+			if (weaponSlot == XWA_MODEL_WEAPON_SLOT_LIMIT(modelSlot)) {
+				g_modelDefs[modelEntryIdx].warheadLauncherType[group] = 0;
+			} else {
+#ifdef XWA_MODERN
+				targetType = (uint16_t)(XwaMissionSettings_TurbolaserHardpointTypes()
+											? XwaWeaponStats_WeaponHardpointType(
+												  g_modelDefs[modelEntryIdx].warheadLauncherType[group])
+											: g_modelDefs[modelEntryIdx].warheadLauncherType[group] - 279);
+#else
+				targetType = (uint16_t)(g_modelDefs[modelEntryIdx].warheadLauncherType[group] - 279);
+#endif
+				startSlot = weaponSlot;
+				if (meshCount > 0) {
+					scanMesh = 0;
+					do {
+						int hardpointCount;
+						uint16_t scanHardpoint;
+
+						hardpointCount = ModelMesh_CountHardpoints(modelSlot, scanMesh);
+						if (hardpointCount) {
+							ModelMesh_GetType(modelSlot, scanMesh);
+							for (scanHardpoint = 0; scanHardpoint < hardpointCount; ++scanHardpoint) {
+								ModelMesh_GetHardpoint(modelSlot, scanMesh, scanHardpoint, &outType, &outX,
+													   &outY, &outZ);
+								if (outType != (OptHardpointType)targetType) {
+									continue;
+								}
+								if (loadedModelSlot == 139) {
+									outX >>= 1;
+									outY >>= 1;
+									outZ >>= 1;
+								}
+								g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].x =
+									XWA_MODEL_WIDE_HARDPOINTS(modelSlot) ? (ModelHardpointCoord)outX
+																		 : (int16_t)outX;
+								g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].y =
+									XWA_MODEL_WIDE_HARDPOINTS(modelSlot) ? (ModelHardpointCoord)outY
+																		 : (int16_t)outY;
+								g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].z =
+									XWA_MODEL_WIDE_HARDPOINTS(modelSlot) ? (ModelHardpointCoord)outZ
+																		 : (int16_t)outZ;
+								g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].meshIdx =
+									(uint8_t)scanMesh;
+								++weaponSlot;
+								if (weaponSlot == XWA_MODEL_WEAPON_SLOT_LIMIT(modelSlot)) {
 									break;
 								}
 							}
-							++scanMesh;
-						} while (scanMesh < meshCount);
-					}
-					if (weaponSlot != startSlot) {
-						warheadLauncherLastSlot[-2] = startSlot;
-						*warheadLauncherLastSlot = (uint8_t)(weaponSlot - 1);
-						warheadLauncherLastSlot[2] = (uint8_t)(weaponSlot - startSlot);
-					}
+							if (weaponSlot == XWA_MODEL_WEAPON_SLOT_LIMIT(modelSlot)) {
+								break;
+							}
+						}
+						++scanMesh;
+					} while (scanMesh < meshCount);
 				}
-				++warheadLauncherType;
-				++warheadLauncherLastSlot;
-				--remainingGroups;
-			} while (remainingGroups != 0);
+				if (weaponSlot != startSlot) {
+					g_modelDefs[modelEntryIdx].warheadLauncherFirstSlot[group] = startSlot;
+					g_modelDefs[modelEntryIdx].warheadLauncherLastSlot[group] = (uint8_t)(weaponSlot - 1);
+					g_modelDefs[modelEntryIdx].warheadLauncherSlotCount[group] =
+						(uint8_t)(weaponSlot - startSlot);
+				}
+			}
 		}
 	} else {
 		if (g_flightRenderToFrontend == 0) {
@@ -853,10 +802,10 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 				}
 				g_modelFloatHardpointDataHandles[modelSlot] = handle;
 				floatHardpoints = (ModelFloatHardpoint*)Memory_LockHandle(handle);
-				floatZRead = floatZAndNegY;
+				floatZRead = floatZ;
 				for (i = 0; i < floatCount; ++i) {
-					floatHardpoints->x = outputBuffer.floatXStorage[i + 256];
-					floatHardpoints->negY = floatZAndNegY[i + 256];
+					floatHardpoints->x = floatX[i];
+					floatHardpoints->negY = floatNegY[i];
 					floatHardpoints->z = *floatZRead++;
 					++floatHardpoints;
 				}
@@ -871,8 +820,6 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 	g_modelDefs[modelEntryIdx].craftPointValue = (uint16_t)result;
 	return result;
 }
-#undef FEDISKIO_WEAPON_SLOT_LIMIT
-#undef FEDISKIO_HARDPOINT_COORD
 
 // FUNCTION: XWA 0x433760
 void FeDiskIo_LoadExteriorGlowEmitters(unsigned int modelSlot) {
@@ -882,11 +829,11 @@ void FeDiskIo_LoadExteriorGlowEmitters(unsigned int modelSlot) {
 	int meshIndex;
 	int meshIndexCounter;
 
-	loadedModelHandle = g_loadedModels.byObjectType[modelSlot];
+	loadedModelHandle = g_loadedModels[modelSlot];
 	exteriorModel = g_exteriorModel;
 	if (exteriorModel != 0) {
 		g_drawingOwnCraft = 1;
-		g_loadedModels.byObjectType[modelSlot] = exteriorModel;
+		g_loadedModels[modelSlot] = exteriorModel;
 	}
 
 	g_exteriorEngineGlowCount = 0;
@@ -925,7 +872,7 @@ void FeDiskIo_LoadExteriorGlowEmitters(unsigned int modelSlot) {
 		uint16_t restoreModelHandle;
 
 		restoreModelHandle = loadedModelHandle;
-		g_loadedModels.byObjectType[modelSlot] = restoreModelHandle;
+		g_loadedModels[modelSlot] = restoreModelHandle;
 	}
 	g_drawingOwnCraft = 0;
 }
@@ -937,8 +884,8 @@ void FeDiskIo_LoadCockpitGlowEmitters(unsigned int modelSlot) {
 	uint16_t meshIndex;
 
 	g_cockpitViewActive = 1;
-	loadedModelHandle = g_loadedModels.byObjectType[modelSlot];
-	g_loadedModels.byObjectType[modelSlot] = g_cockpitModel;
+	loadedModelHandle = g_loadedModels[modelSlot];
+	g_loadedModels[modelSlot] = g_cockpitModel;
 
 	g_cockpitEngineGlowCount = 0;
 	g_cockpitSparkHardpointCount = 0;
@@ -996,7 +943,7 @@ void FeDiskIo_LoadCockpitGlowEmitters(unsigned int modelSlot) {
 		}
 	}
 
-	g_loadedModels.byObjectType[modelSlot] = loadedModelHandle;
+	g_loadedModels[modelSlot] = loadedModelHandle;
 	g_cockpitViewActive = 0;
 }
 
@@ -1372,31 +1319,8 @@ void FeDiskIo_UploadTexLevelToStd3D(TexLevel* level) {
 	}
 }
 
-static void FlightResources_LoadFileIntoBuffer(const char* fileName, uint8_t* dst) {
-	XwaFile* stream;
-	uint8_t buffer[512];
-	size_t bytesRead;
-
-	stream = File_Open(AERON_VFS_ROOT_ASSET, fileName, "rb");
-	g_stream = stream;
-	if (stream == NULL) {
-		FeDiskIo_FatalError(1);
-		return;
-	}
-
-	do {
-		bytesRead = File_ReadPartial(stream, buffer, sizeof(buffer));
-		if (bytesRead != 0) {
-			memcpy(dst, buffer, bytesRead);
-			dst += bytesRead;
-		}
-	} while (bytesRead == sizeof(buffer));
-
-	File_Close(stream);
-	g_stream = NULL;
-}
-
 #ifndef XWA_MODERN
+// FUNCTION: XWA 0x433B40
 int File_OpenGlobalStream(const char* fileName, const char* mode, int promptOnFail, int locationMode) {
 	int retryCount;
 	int16_t key;
@@ -1439,13 +1363,58 @@ int File_OpenGlobalStream(const char* fileName, const char* mode, int promptOnFa
 }
 #endif
 
+// FUNCTION: XWA 0x430910
+extern __inline uint16_t FeDiskIo_ReadAllBytesOrFatal(const char* fileName, void* dst) {
+#ifdef XWA_MODERN
+	XwaFile* stream;
+#else
+	FILE* stream;
+#endif
+	uint8_t* cursor;
+	uint8_t buffer[512];
+	uint32_t totalRead;
+	size_t bytesRead;
+
+#ifdef XWA_MODERN
+	stream = File_Open(AERON_VFS_ROOT_ASSET, fileName, "rb");
+	g_stream = stream;
+#else
+	File_OpenGlobalStream(fileName, "rb", 1, 0);
+	stream = (FILE*)g_stream;
+#endif
+	if (stream == NULL) {
+		FeDiskIo_FatalError(1);
+#ifdef XWA_MODERN
+		return 0;
+#endif
+	}
+
+	cursor = (uint8_t*)dst;
+	totalRead = 0;
+	bytesRead = sizeof(buffer);
+	do {
+		bytesRead = File_ReadPartial(stream, buffer, (uint16_t)bytesRead);
+		if ((uint16_t)bytesRead > 0) {
+			memcpy(cursor, buffer, (uint16_t)bytesRead);
+			cursor += (uint16_t)bytesRead;
+		}
+		totalRead += (uint32_t)bytesRead;
+	} while ((uint16_t)bytesRead == sizeof(buffer));
+
+#ifdef XWA_MODERN
+	File_Close(stream);
+	g_stream = NULL;
+#else
+	if (!ferror((FILE*)g_stream)) {
+		fclose((FILE*)g_stream);
+	}
+#endif
+	return (uint16_t)totalRead;
+}
+
 // FUNCTION: XWA 0x4309E0
 void FeDiskIo_InitGlobalBuffers(void) {
 	int16_t allocFailed;
-#ifndef XWA_MODERN
-	FILE* savedStream;
-	uint8_t buffer[512];
-#endif
 
 	allocFailed = 0;
 	g_unusedFlightResourceInitZero = 0;
@@ -1494,59 +1463,8 @@ void FeDiskIo_InitGlobalBuffers(void) {
 	}
 
 	if (!g_useHardware3D) {
-#ifdef XWA_MODERN
-		FlightResources_LoadFileIntoBuffer("MICRO48.FNT", g_flightFontSmallSw);
-		FlightResources_LoadFileIntoBuffer("MICRO64.FNT", g_flightFontMediumSw);
-#else
-		uint8_t* dst;
-		FILE* stream;
-		size_t bytesRead;
-		int totalRead;
-
-		dst = g_flightFontSmallSw;
-		File_OpenGlobalStream("MICRO48.FNT", "rb", 1, 0);
-		stream = (FILE*)g_stream;
-		savedStream = stream;
-		if (stream == NULL) {
-			FeDiskIo_FatalError(1);
-		}
-		totalRead = 0;
-		bytesRead = 0x200;
-		do {
-			bytesRead = fread(buffer, 1u, (uint16_t)bytesRead, stream);
-			if ((uint16_t)bytesRead > 0) {
-				memcpy(dst, buffer, (uint16_t)bytesRead);
-				dst += (uint16_t)bytesRead;
-				stream = savedStream;
-			}
-			totalRead += bytesRead;
-		} while ((uint16_t)bytesRead == 0x200);
-		if ((((FILE*)g_stream)->_flag & 0x20) == 0) {
-			fclose((FILE*)g_stream);
-		}
-
-		dst = g_flightFontMediumSw;
-		File_OpenGlobalStream("MICRO64.FNT", "rb", 1, 0);
-		stream = (FILE*)g_stream;
-		savedStream = stream;
-		if (stream == NULL) {
-			FeDiskIo_FatalError(1);
-		}
-		totalRead = 0;
-		bytesRead = 0x200;
-		do {
-			bytesRead = fread(buffer, 1u, (uint16_t)bytesRead, stream);
-			if ((uint16_t)bytesRead > 0) {
-				memcpy(dst, buffer, (uint16_t)bytesRead);
-				dst += (uint16_t)bytesRead;
-				stream = savedStream;
-			}
-			totalRead += bytesRead;
-		} while ((uint16_t)bytesRead == 0x200);
-		if ((((FILE*)g_stream)->_flag & 0x20) == 0) {
-			fclose((FILE*)g_stream);
-		}
-#endif
+		FeDiskIo_ReadAllBytesOrFatal("MICRO48.FNT", g_flightFontSmallSw);
+		FeDiskIo_ReadAllBytesOrFatal("MICRO64.FNT", g_flightFontMediumSw);
 	}
 
 	if (allocFailed) {
@@ -1555,13 +1473,13 @@ void FeDiskIo_InitGlobalBuffers(void) {
 
 	if (!g_useHardware3D) {
 		g_flightLog1BufferHandle = Memory_AllocHandle(
-			"LOG1BUFFER", (size_t)(g_flight16bppBytesPerPixel * g_screenHeight * g_screenWidth));
+			"LOG1BUFFER", (size_t)(g_flight16bppBytesPerPixel * g_screenWidth * g_screenHeight));
 		if (g_flightLog1BufferHandle == 0) {
 			allocFailed = 1;
 		} else {
 			g_flightRetryPromptSaveBuffer = Memory_LockHandle(g_flightLog1BufferHandle);
 			memset(g_flightRetryPromptSaveBuffer, 0x40,
-				   (size_t)(g_flight16bppBytesPerPixel * g_screenHeight * g_screenWidth));
+				   (size_t)(g_flight16bppBytesPerPixel * g_screenWidth * g_screenHeight));
 			FlightSw_SetRotatedSpriteDestBuffer(g_flightRetryPromptSaveBuffer);
 		}
 	}
@@ -1735,22 +1653,21 @@ void FeDiskIo_FreeModelResources(void) {
 	FeDiskIo_FreeGlobalBuffers();
 
 	for (objectType = 0; objectType < XWA_LOADED_MODEL_COUNT; ++objectType) {
-		if (g_loadedModels.byObjectType[objectType] != 0) {
+		if (g_loadedModels[objectType] != 0) {
 			int duplicateObjectType;
 
 			for (duplicateObjectType = objectType + 1; duplicateObjectType < XWA_LOADED_MODEL_COUNT;
 				 ++duplicateObjectType) {
-				if (g_loadedModels.byObjectType[duplicateObjectType] ==
-					g_loadedModels.byObjectType[objectType]) {
+				if (g_loadedModels[duplicateObjectType] == g_loadedModels[objectType]) {
 					g_objectTypes[duplicateObjectType].curTexLevel = NULL;
-					g_loadedModels.byObjectType[duplicateObjectType] = 0;
+					g_loadedModels[duplicateObjectType] = 0;
 					g_objectTypes[duplicateObjectType].texLevels = NULL;
 				}
 			}
 
-			OptModel_FreeHandle(g_loadedModels.byObjectType[objectType]);
+			OptModel_FreeHandle(g_loadedModels[objectType]);
 			g_objectTypes[objectType].curTexLevel = NULL;
-			g_loadedModels.byObjectType[objectType] = 0;
+			g_loadedModels[objectType] = 0;
 #ifdef XWA_MODERN
 			/* The original writes
 			   g_objectTypes[XWA_LOADED_MODEL_COUNT].texLevels here, because
@@ -1809,12 +1726,128 @@ void FeDiskIo_FreeModelResources(void) {
 	Mission_FreeOverrideStringHandles();
 }
 
-static __inline void PilotData_AddCommonStats(int statType, int score, int bonusScoreTenths,
-											  unsigned int numFlightGroups) {
-	uint16_t* flightGroupKills;
-	unsigned int fgIdx;
-	unsigned int ratingIdx;
-	unsigned int aiRatingIdx;
+// FUNCTION: XWA 0x42E750
+int16_t FeDiskIo_CommitFlightResults(void) {
+	uint8_t activeTeamFgCount[10];
+	unsigned int connectedHumans;
+	unsigned int activeTeamCount;
+	unsigned int numFlightGroups;
+	int campaignMode;
+	unsigned int missionCategory;
+	int statType;
+	int score;
+	int bonusScoreTenths;
+	int localPlayerIff;
+	int campaignModeZero;
+	int award;
+	int placement;
+	int margin;
+	uint8_t status1;
+	uint8_t missionType;
+	unsigned idx;
+	int currentPromo;
+	int threshold;
+	unsigned int pilotRating;
+	int i;
+
+	g_pilotData.tacOfficerAnnounceNewRank = 0;
+	g_pilotData.familyNewMedal = 0;
+	connectedHumans = 0;
+	for (idx = 0; idx < XWA_PLAYER_COUNT; ++idx) {
+		if (g_players[idx].network.directPlayId != 0) {
+			++connectedHumans;
+		}
+	}
+
+	memset(activeTeamFgCount, 0, sizeof(activeTeamFgCount));
+	numFlightGroups = g_missionHeader.numFlightGroups;
+	for (idx = 0; idx < numFlightGroups; ++idx) {
+		if (g_missionFlightGroups[idx].fg.playerNumber != 0 && g_missionFgStats[idx].hasArrived) {
+			++activeTeamFgCount[g_missionFlightGroups[idx].fg.team];
+		}
+	}
+
+	activeTeamCount = 0;
+	for (idx = 0; idx < 10; ++idx) {
+		if (activeTeamFgCount[idx] != 0) {
+			++activeTeamCount;
+		}
+	}
+
+	campaignMode = g_pilotData.campaignMode;
+	campaignModeZero = campaignMode == 0;
+	missionType = g_missionHeader.body.missionType;
+	if (missionType == XWA_MISSION_TYPE_SIMULATOR_1) {
+		return 0;
+	}
+	if (missionType == XWA_MISSION_TYPE_JUNKYARD || missionType == XWA_MISSION_TYPE_SIMULATOR_2) {
+		missionCategory = 3;
+		statType = 2;
+	} else if (missionType == XWA_MISSION_TYPE_ALLIANCE_CAMPAIGN ||
+			   missionType == XWA_MISSION_TYPE_DEATH_STAR) {
+		missionCategory = 0;
+		statType = campaignMode != 0 ? 0 : 2;
+	} else if (missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
+		missionCategory = 1;
+		statType = campaignMode != 0 ? 1 : 2;
+	} else if (missionType == XWA_MISSION_TYPE_QUICK_START) {
+		missionCategory = 4;
+		statType = 2;
+	} else if (missionType == XWA_MISSION_TYPE_SKIRMISH) {
+		missionCategory = 6;
+		statType = 2;
+	} else {
+		int imperialPlayers;
+		int rebelPlayers;
+		unsigned fgIdx;
+
+		missionCategory = 5;
+		statType = 2;
+		imperialPlayers = 0;
+		rebelPlayers = 0;
+		for (fgIdx = 0; fgIdx < (unsigned)numFlightGroups; ++fgIdx) {
+			if (g_missionFlightGroups[fgIdx].fg.playerNumber != 0 &&
+				g_missionFlightGroups[fgIdx].playerOwnerIdx != -1) {
+				if (g_missionFlightGroups[fgIdx].fg.team == 0) {
+					++rebelPlayers;
+				} else if (g_missionFlightGroups[fgIdx].fg.team == 1) {
+					++imperialPlayers;
+				}
+			}
+		}
+		if (connectedHumans == 1) {
+			if (imperialPlayers == 0) {
+				if (g_missionFlightRuntimeState.teamGoalStatus[0][TEAM_GOAL_PRIMARY] != 1) {
+					g_missionFlightRuntimeState.teamGoalStatus[0][TEAM_GOAL_SECONDARY] = 1;
+					g_missionFlightRuntimeState.teamGoalStatus[1][TEAM_GOAL_PRIMARY] = 1;
+				}
+			} else if (rebelPlayers == 0 &&
+					   g_missionFlightRuntimeState.teamGoalStatus[1][TEAM_GOAL_PRIMARY] != 1) {
+				g_missionFlightRuntimeState.teamGoalStatus[1][TEAM_GOAL_SECONDARY] = 1;
+				g_missionFlightRuntimeState.teamGoalStatus[0][TEAM_GOAL_PRIMARY] = 1;
+			}
+		}
+	}
+
+	memset(&g_pilotData.objectStats, 0, sizeof(g_pilotData.objectStats));
+
+	localPlayerIff = (uint16_t)g_players[g_localPlayer].playerIff;
+	score = g_players[g_localPlayer].missionStats.missionScore;
+	bonusScoreTenths = g_players[g_localPlayer].missionStats.missionBonusScoreTenths +
+					   g_missionFlightRuntimeState.teamScores[TEAM_SCORE_BONUS_TENTHS][localPlayerIff];
+	if (bonusScoreTenths < 0) {
+		bonusScoreTenths = 0;
+	}
+
+	status1 = g_missionFlightGroups[g_players[g_localPlayer].boundFlightGroupIdx].fg.status1;
+	if (status1 == 20 ||
+		g_missionFlightGroups[g_players[g_localPlayer].boundFlightGroupIdx].fg.status2 == 20) {
+		score = score / 20;
+		bonusScoreTenths = 0;
+	} else if (status1 == 21) {
+		score = score / 10;
+		bonusScoreTenths = 0;
+	}
 
 	g_pilotData.objectStats.totalScorePerMT[0] = bonusScoreTenths;
 	++g_pilotData.totalMissionsPlayedCount;
@@ -1826,48 +1859,38 @@ static __inline void PilotData_AddCommonStats(int statType, int score, int bonus
 		  .stats.totalMissionsPlayedPerMT[g_pilotData.missionDirectoryId];
 	++g_pilotData.mainStats.totalMissionsPlayedPerMT[g_pilotData.missionDirectoryId];
 
-	if (numFlightGroups != 0) {
-		flightGroupKills = g_players[g_localPlayer].perMissionKills.killsFullOnFlightGroup;
-		for (fgIdx = 0; fgIdx < numFlightGroups; ++fgIdx) {
-			unsigned int craftType;
+	for (idx = 0; idx < numFlightGroups; ++idx) {
+		unsigned int craftType;
 
-			craftType = g_missionFlightGroups[fgIdx].fg.craftType;
-			if (craftType >= 512) {
-				++flightGroupKills;
-				continue;
-			}
-			{
-				enum {
-					FlightGroupKillStatCount = sizeof(g_players[0].perMissionKills.killsFullOnFlightGroup) /
-											   sizeof(g_players[0].perMissionKills.killsFullOnFlightGroup[0])
-				};
-				uint16_t fullKills;
-
-				fullKills = flightGroupKills[0];
-				g_pilotData.factionStatistics[g_pilotData.currentFactionId].stats.totalKillsPerMT[statType] +=
-					fullKills;
-				g_pilotData.mainStats.totalKillsPerMT[statType] += fullKills;
-				g_pilotData.objectStats.totalKillsPerMT[0] += fullKills;
-				g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-					.stats.killsPerCraftPerMT[statType][craftType] += fullKills;
-				g_pilotData.mainStats.killsPerCraftPerMT[statType][craftType] += fullKills;
-				g_pilotData.objectStats.killsPerCraftPerMT[0][craftType] += fullKills;
-				g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-					.stats.killsSharedPerCraftPerMT[statType][craftType] +=
-					flightGroupKills[FlightGroupKillStatCount];
-				g_pilotData.mainStats.killsSharedPerCraftPerMT[statType][craftType] +=
-					flightGroupKills[FlightGroupKillStatCount];
-				g_pilotData.objectStats.killsSharedPerCraftPerMT[0][craftType] +=
-					flightGroupKills[FlightGroupKillStatCount];
-				g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-					.stats.killsAssistsPerCraftPerMT[statType][craftType] +=
-					flightGroupKills[2 * FlightGroupKillStatCount];
-				g_pilotData.mainStats.killsAssistsPerCraftPerMT[statType][craftType] +=
-					flightGroupKills[2 * FlightGroupKillStatCount];
-				g_pilotData.objectStats.killsAssistsPerCraftPerMT[0][craftType] +=
-					flightGroupKills[2 * FlightGroupKillStatCount];
-			}
-			++flightGroupKills;
+		craftType = g_missionFlightGroups[idx].fg.craftType;
+		if (craftType < 512) {
+			g_pilotData.factionStatistics[g_pilotData.currentFactionId].stats.totalKillsPerMT[statType] +=
+				g_players[g_localPlayer].perMissionKills.killsFullOnFlightGroup[idx];
+			g_pilotData.mainStats.totalKillsPerMT[statType] +=
+				g_players[g_localPlayer].perMissionKills.killsFullOnFlightGroup[idx];
+			g_pilotData.objectStats.totalKillsPerMT[0] +=
+				g_players[g_localPlayer].perMissionKills.killsFullOnFlightGroup[idx];
+			g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+				.stats.killsPerCraftPerMT[statType][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsFullOnFlightGroup[idx];
+			g_pilotData.mainStats.killsPerCraftPerMT[statType][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsFullOnFlightGroup[idx];
+			g_pilotData.objectStats.killsPerCraftPerMT[0][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsFullOnFlightGroup[idx];
+			g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+				.stats.killsSharedPerCraftPerMT[statType][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsSharedOnFlightGroup[idx];
+			g_pilotData.mainStats.killsSharedPerCraftPerMT[statType][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsSharedOnFlightGroup[idx];
+			g_pilotData.objectStats.killsSharedPerCraftPerMT[0][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsSharedOnFlightGroup[idx];
+			g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+				.stats.killsAssistsPerCraftPerMT[statType][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsAssistOnFlightGroup[idx];
+			g_pilotData.mainStats.killsAssistsPerCraftPerMT[statType][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsAssistOnFlightGroup[idx];
+			g_pilotData.objectStats.killsAssistsPerCraftPerMT[0][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsAssistOnFlightGroup[idx];
 		}
 	}
 
@@ -1878,59 +1901,59 @@ static __inline void PilotData_AddCommonStats(int statType, int score, int bonus
 	g_pilotData.objectStats.totalFriendliesKilledPerMT[0] +=
 		g_players[g_localPlayer].perMissionKills.friendliesKilled;
 
-	for (ratingIdx = 0; ratingIdx < 25; ++ratingIdx) {
+	for (idx = 0; idx < 25; ++idx) {
 		g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-			.stats.killsFullOnPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsFullOnPlayerRating[ratingIdx];
-		g_pilotData.mainStats.killsFullOnPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsFullOnPlayerRating[ratingIdx];
-		g_pilotData.objectStats.killsFullOnPlayerRatingPerMT[0][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsFullOnPlayerRating[ratingIdx];
+			.stats.killsFullOnPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsFullOnPlayerRating[idx];
+		g_pilotData.mainStats.killsFullOnPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsFullOnPlayerRating[idx];
+		g_pilotData.objectStats.killsFullOnPlayerRatingPerMT[0][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsFullOnPlayerRating[idx];
 		g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-			.stats.killsSharedOnPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsSharedOnPlayerRating[ratingIdx];
-		g_pilotData.mainStats.killsSharedOnPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsSharedOnPlayerRating[ratingIdx];
-		g_pilotData.objectStats.killsSharedOnPlayerRatingPerMT[0][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsSharedOnPlayerRating[ratingIdx];
+			.stats.killsSharedOnPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsSharedOnPlayerRating[idx];
+		g_pilotData.mainStats.killsSharedOnPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsSharedOnPlayerRating[idx];
+		g_pilotData.objectStats.killsSharedOnPlayerRatingPerMT[0][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsSharedOnPlayerRating[idx];
 		g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-			.stats.killsAssistOnPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsAssistOnPlayerRating[ratingIdx];
-		g_pilotData.mainStats.killsAssistOnPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsAssistOnPlayerRating[ratingIdx];
-		g_pilotData.objectStats.killsAssistOnPlayerRatingPerMT[0][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsAssistOnPlayerRating[ratingIdx];
+			.stats.killsAssistOnPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsAssistOnPlayerRating[idx];
+		g_pilotData.mainStats.killsAssistOnPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsAssistOnPlayerRating[idx];
+		g_pilotData.objectStats.killsAssistOnPlayerRatingPerMT[0][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsAssistOnPlayerRating[idx];
 		g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-			.stats.killedByPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killedByPlayerRating[ratingIdx];
-		g_pilotData.mainStats.killedByPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killedByPlayerRating[ratingIdx];
-		g_pilotData.objectStats.killedByPlayerRatingPerMT[0][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killedByPlayerRating[ratingIdx];
+			.stats.killedByPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killedByPlayerRating[idx];
+		g_pilotData.mainStats.killedByPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killedByPlayerRating[idx];
+		g_pilotData.objectStats.killedByPlayerRatingPerMT[0][idx] +=
+			g_players[g_localPlayer].perMissionKills.killedByPlayerRating[idx];
 	}
 
-	for (aiRatingIdx = 0; aiRatingIdx < 6; ++aiRatingIdx) {
+	for (idx = 0; idx < 6; ++idx) {
 		g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-			.stats.killsFullOnAIRatingPerMT[statType][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsFullOnAiRating[aiRatingIdx];
-		g_pilotData.mainStats.killsFullOnAIRatingPerMT[statType][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsFullOnAiRating[aiRatingIdx];
-		g_pilotData.objectStats.killsFullOnAIRatingPerMT[0][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsFullOnAiRating[aiRatingIdx];
+			.stats.killsFullOnAIRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsFullOnAiRating[idx];
+		g_pilotData.mainStats.killsFullOnAIRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsFullOnAiRating[idx];
+		g_pilotData.objectStats.killsFullOnAIRatingPerMT[0][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsFullOnAiRating[idx];
 		g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-			.stats.killsSharedOnAIRatingPerMT[statType][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsSharedOnAiRating[aiRatingIdx];
-		g_pilotData.mainStats.killsSharedOnAIRatingPerMT[statType][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsSharedOnAiRating[aiRatingIdx];
-		g_pilotData.objectStats.killsSharedOnAIRatingPerMT[0][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsSharedOnAiRating[aiRatingIdx];
+			.stats.killsSharedOnAIRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsSharedOnAiRating[idx];
+		g_pilotData.mainStats.killsSharedOnAIRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsSharedOnAiRating[idx];
+		g_pilotData.objectStats.killsSharedOnAIRatingPerMT[0][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsSharedOnAiRating[idx];
 		g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-			.stats.killsAssistOnAIRatingPerMT[statType][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsAssistOnAiRating[aiRatingIdx];
-		g_pilotData.mainStats.killsAssistOnAIRatingPerMT[statType][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsAssistOnAiRating[aiRatingIdx];
-		g_pilotData.objectStats.killsAssistOnAIRatingPerMT[0][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsAssistOnAiRating[aiRatingIdx];
+			.stats.killsAssistOnAIRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsAssistOnAiRating[idx];
+		g_pilotData.mainStats.killsAssistOnAIRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsAssistOnAiRating[idx];
+		g_pilotData.objectStats.killsAssistOnAIRatingPerMT[0][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsAssistOnAiRating[idx];
 	}
 
 	g_pilotData.factionStatistics[g_pilotData.currentFactionId].stats.killedByAIRatingPerMT[statType][0] +=
@@ -1999,12 +2022,6 @@ static __inline void PilotData_AddCommonStats(int statType, int score, int bonus
 	sprintf(Buffer, "Promo points: %d    Worse Promo points: %d\n",
 			g_players[g_localPlayer].missionStats.ratingPromoPoints,
 			g_players[g_localPlayer].missionStats.worseRatingPromoPoints);
-}
-
-static __inline void PilotData_UpdatePromotion(unsigned int missionCategory) {
-	int currentPromo;
-	int threshold;
-	unsigned int pilotRating;
 
 	g_pilotData.newPromotion = 0;
 
@@ -2157,204 +2174,7 @@ static __inline void PilotData_UpdatePromotion(unsigned int missionCategory) {
 			}
 		}
 	}
-}
 
-static __inline void PilotData_SetAward(PilotMission* mission, unsigned int award, int awardSet) {
-	unsigned int oldAward;
-
-	oldAward = mission->awardId;
-	if (award == 0) {
-		if (oldAward == 6) {
-			mission->awardId = 0;
-			if (awardSet == 1) {
-				if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
-					--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
-				}
-			} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
-				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
-			}
-		}
-		return;
-	}
-	if (oldAward != 0 && award >= oldAward) {
-		return;
-	}
-	if (oldAward != 0) {
-		if (awardSet == 1) {
-			if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[oldAward - 1] != 0) {
-				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[oldAward - 1];
-			}
-		} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[oldAward - 1] !=
-				   0) {
-			--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[oldAward - 1];
-		}
-	}
-	mission->awardId = award;
-	if (awardSet == 1) {
-		++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[award - 1];
-	} else {
-		++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
-	}
-}
-
-static __inline void PilotData_SetMultiplayerAward(PilotMission* mission, unsigned int award, int awardSet) {
-	unsigned int oldAward;
-
-	oldAward = mission->awardId;
-	if (award != 0) {
-		if (award < oldAward || oldAward == 0) {
-			if (oldAward == 6) {
-				if (awardSet == 1) {
-					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
-						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
-					}
-				} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
-					--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
-				}
-			}
-			mission->awardId = award;
-		}
-		if (award != 6 || mission->awardId == 0) {
-			if (awardSet == 1) {
-				++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[award - 1];
-			} else {
-				++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
-			}
-		}
-	} else if (oldAward == 6) {
-		mission->awardId = 0;
-		if (awardSet == 1) {
-			if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
-				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
-			}
-		} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
-			--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
-		}
-	}
-}
-
-// FUNCTION: XWA 0x42E750
-int16_t FeDiskIo_CommitFlightResults(void) {
-	uint8_t activeTeamFgCount[10];
-	unsigned int connectedHumans;
-	unsigned int activeTeamCount;
-	unsigned int numFlightGroups;
-	int campaignMode;
-	unsigned int missionCategory;
-	int statType;
-	int score;
-	int bonusScoreTenths;
-	int localPlayerIff;
-	int campaignModeZero;
-	int award;
-	int placement;
-	int margin;
-	uint8_t status1;
-	uint8_t missionType;
-	unsigned idx;
-	int i;
-
-	g_pilotData.tacOfficerAnnounceNewRank = 0;
-	g_pilotData.familyNewMedal = 0;
-	connectedHumans = 0;
-	for (idx = 0; idx < XWA_PLAYER_COUNT; ++idx) {
-		if (g_players[idx].network.directPlayId != 0) {
-			++connectedHumans;
-		}
-	}
-
-	memset(activeTeamFgCount, 0, sizeof(activeTeamFgCount));
-	numFlightGroups = g_missionHeader.numFlightGroups;
-	for (idx = 0; idx < numFlightGroups; ++idx) {
-		if (g_missionFlightGroups[idx].fg.playerNumber != 0 && g_missionFgStats[idx].hasArrived) {
-			++activeTeamFgCount[g_missionFlightGroups[idx].fg.team];
-		}
-	}
-
-	activeTeamCount = 0;
-	for (idx = 0; idx < 10; ++idx) {
-		if (activeTeamFgCount[idx] != 0) {
-			++activeTeamCount;
-		}
-	}
-
-	campaignMode = g_pilotData.campaignMode;
-	campaignModeZero = campaignMode == 0;
-	missionType = g_missionHeader.body.missionType;
-	if (missionType == XWA_MISSION_TYPE_SIMULATOR_1) {
-		return 0;
-	}
-	if (missionType == XWA_MISSION_TYPE_JUNKYARD || missionType == XWA_MISSION_TYPE_SIMULATOR_2) {
-		missionCategory = 3;
-		statType = 2;
-	} else if (missionType == XWA_MISSION_TYPE_ALLIANCE_CAMPAIGN ||
-			   missionType == XWA_MISSION_TYPE_DEATH_STAR) {
-		missionCategory = 0;
-		statType = campaignMode != 0 ? 0 : 2;
-	} else if (missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
-		missionCategory = 1;
-		statType = campaignMode != 0 ? 1 : 2;
-	} else if (missionType == XWA_MISSION_TYPE_QUICK_START) {
-		missionCategory = 4;
-		statType = 2;
-	} else if (missionType == XWA_MISSION_TYPE_SKIRMISH) {
-		missionCategory = 6;
-		statType = 2;
-	} else {
-		int imperialPlayers;
-		int rebelPlayers;
-		unsigned fgIdx;
-
-		missionCategory = 5;
-		statType = 2;
-		imperialPlayers = 0;
-		rebelPlayers = 0;
-		for (fgIdx = 0; fgIdx < (unsigned)numFlightGroups; ++fgIdx) {
-			if (g_missionFlightGroups[fgIdx].fg.playerNumber != 0 &&
-				g_missionFlightGroups[fgIdx].playerOwnerIdx != -1) {
-				if (g_missionFlightGroups[fgIdx].fg.team == 0) {
-					++rebelPlayers;
-				} else if (g_missionFlightGroups[fgIdx].fg.team == 1) {
-					++imperialPlayers;
-				}
-			}
-		}
-		if (connectedHumans == 1) {
-			if (imperialPlayers == 0) {
-				if (g_missionFlightRuntimeState.teamGoalStatus[0][TEAM_GOAL_PRIMARY] != 1) {
-					g_missionFlightRuntimeState.teamGoalStatus[0][TEAM_GOAL_SECONDARY] = 1;
-					g_missionFlightRuntimeState.teamGoalStatus[1][TEAM_GOAL_PRIMARY] = 1;
-				}
-			} else if (rebelPlayers == 0 &&
-					   g_missionFlightRuntimeState.teamGoalStatus[1][TEAM_GOAL_PRIMARY] != 1) {
-				g_missionFlightRuntimeState.teamGoalStatus[1][TEAM_GOAL_SECONDARY] = 1;
-				g_missionFlightRuntimeState.teamGoalStatus[0][TEAM_GOAL_PRIMARY] = 1;
-			}
-		}
-	}
-
-	memset(&g_pilotData.objectStats, 0, sizeof(g_pilotData.objectStats));
-
-	localPlayerIff = (uint16_t)g_players[g_localPlayer].playerIff;
-	score = g_players[g_localPlayer].missionStats.missionScore;
-	bonusScoreTenths = g_players[g_localPlayer].missionStats.missionBonusScoreTenths +
-					   g_missionFlightRuntimeState.teamScores[TEAM_SCORE_BONUS_TENTHS][localPlayerIff];
-	if (bonusScoreTenths < 0) {
-		bonusScoreTenths = 0;
-	}
-
-	status1 = g_missionFlightGroups[g_players[g_localPlayer].boundFlightGroupIdx].fg.status1;
-	if (status1 == 20 ||
-		g_missionFlightGroups[g_players[g_localPlayer].boundFlightGroupIdx].fg.status2 == 20) {
-		score = score / 20;
-		bonusScoreTenths = 0;
-	} else if (status1 == 21) {
-		score = score / 10;
-		bonusScoreTenths = 0;
-	}
-
-	PilotData_AddCommonStats(statType, score, bonusScoreTenths, numFlightGroups);
-	PilotData_UpdatePromotion(missionCategory);
 	{
 		unsigned int playerIdx;
 		unsigned int fgIdx;
@@ -2701,17 +2521,13 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 		} else if (g_missionFlightRuntimeState.teamGoalStatus[localPlayerIff][TEAM_GOAL_PRIMARY] != 1) {
 			award = score < -25000 ? 6 : 0;
 		} else {
-			const int* threshold;
-
 			award = 1;
-			threshold = g_kalidorCrescentScoreLossThresholds;
-			do {
-				if (score >= *threshold) {
+			for (i = 0; i < 5; ++i) {
+				if (score >= g_kalidorCrescentScoreLossThresholds[i]) {
 					break;
 				}
-				++threshold;
 				++award;
-			} while (threshold <= &g_kalidorCrescentScoreLossThresholds[4]);
+			}
 			if (g_playerFlightGroupWaveMode == 2) {
 				award = 5;
 			} else if (award >= 6) {
@@ -2724,7 +2540,13 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 		placement = campaignModeZero;
 	}
 
+#ifdef XWA_MODERN
+	/* The original doesn't save tour missions with several players, because it doesn't offer
+	   them. */
+	if (connectedHumans == 1 || (missionCategory < 2 && XwaCoop_IsTourSession())) {
+#else
 	if (connectedHumans == 1) {
+#endif
 		PilotMission* mission;
 		int playerTeam;
 		uint8_t primary;
@@ -2791,7 +2613,25 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 							g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[playerTeam];
 					}
 				}
-				PilotData_SetAward(&g_pilotData.tourOfDutyMissions[i], award, 2);
+				if (award != 0) {
+					if (award < g_pilotData.tourOfDutyMissions[i].awardId ||
+						g_pilotData.tourOfDutyMissions[i].awardId == 0) {
+						if (g_pilotData.tourOfDutyMissions[i].awardId != 0) {
+							if (g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									.awardsCount2[g_pilotData.tourOfDutyMissions[i].awardId - 1] != 0) {
+								--g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									  .awardsCount2[g_pilotData.tourOfDutyMissions[i].awardId - 1];
+							}
+						}
+						g_pilotData.tourOfDutyMissions[i].awardId = award;
+						++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
+					}
+				} else if (g_pilotData.tourOfDutyMissions[i].awardId == 6) {
+					g_pilotData.tourOfDutyMissions[i].awardId = 0;
+					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
+						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
+					}
+				}
 				break;
 
 			case 1:
@@ -2821,7 +2661,25 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 							g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[playerTeam];
 					}
 				}
-				PilotData_SetAward(&g_pilotData.tourOfDutyMissions[i], award, 2);
+				if (award != 0) {
+					if (award < g_pilotData.tourOfDutyMissions[i].awardId ||
+						g_pilotData.tourOfDutyMissions[i].awardId == 0) {
+						if (g_pilotData.tourOfDutyMissions[i].awardId != 0) {
+							if (g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									.awardsCount2[g_pilotData.tourOfDutyMissions[i].awardId - 1] != 0) {
+								--g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									  .awardsCount2[g_pilotData.tourOfDutyMissions[i].awardId - 1];
+							}
+						}
+						g_pilotData.tourOfDutyMissions[i].awardId = award;
+						++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
+					}
+				} else if (g_pilotData.tourOfDutyMissions[i].awardId == 6) {
+					g_pilotData.tourOfDutyMissions[i].awardId = 0;
+					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
+						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
+					}
+				}
 				break;
 
 			case 3:
@@ -2847,7 +2705,24 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 							g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[playerTeam];
 					}
 				}
-				PilotData_SetAward(mission, award, 2);
+				if (award != 0) {
+					if (award < mission->awardId || mission->awardId == 0) {
+						if (mission->awardId != 0) {
+							if (g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									.awardsCount2[mission->awardId - 1] != 0) {
+								--g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									  .awardsCount2[mission->awardId - 1];
+							}
+						}
+						mission->awardId = award;
+						++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
+					}
+				} else if (mission->awardId == 6) {
+					mission->awardId = 0;
+					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
+						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
+					}
+				}
 				break;
 
 			case 4:
@@ -2877,7 +2752,24 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 				if (placement == 1 && margin > mission->bestBonus && margin > 0) {
 					mission->bestBonus = margin;
 				}
-				PilotData_SetAward(mission, award, 1);
+				if (award != 0) {
+					if (award < mission->awardId || mission->awardId == 0) {
+						if (mission->awardId != 0) {
+							if (g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									.awardsCount1[mission->awardId - 1] != 0) {
+								--g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									  .awardsCount1[mission->awardId - 1];
+							}
+						}
+						mission->awardId = award;
+						++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[award - 1];
+					}
+				} else if (mission->awardId == 6) {
+					mission->awardId = 0;
+					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
+						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
+					}
+				}
 				break;
 
 			case 5:
@@ -2896,6 +2788,8 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 						mission->bestScore = score;
 					}
 					if (g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[playerTeam] != 0 &&
+						/* The original compares with a third mission list that doesn't
+						   exist, and reads craftKnown. */
 						(g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[playerTeam] <
 							 mission->bestTime ||
 						 mission->bestTime == 0)) {
@@ -2903,7 +2797,24 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 							g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[playerTeam];
 					}
 				}
-				PilotData_SetAward(mission, award, 2);
+				if (award != 0) {
+					if (award < mission->awardId || mission->awardId == 0) {
+						if (mission->awardId != 0) {
+							if (g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									.awardsCount2[mission->awardId - 1] != 0) {
+								--g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									  .awardsCount2[mission->awardId - 1];
+							}
+						}
+						mission->awardId = award;
+						++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
+					}
+				} else if (mission->awardId == 6) {
+					mission->awardId = 0;
+					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
+						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
+					}
+				}
 				break;
 
 			case 6:
@@ -2938,7 +2849,25 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 					g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[playerTeam];
 			}
 		}
-		PilotData_SetMultiplayerAward(&g_pilotData.tourOfDutyMissions[i], award, 2);
+		if (award != 0) {
+			if (award < g_pilotData.tourOfDutyMissions[i].awardId ||
+				g_pilotData.tourOfDutyMissions[i].awardId == 0) {
+				if (g_pilotData.tourOfDutyMissions[i].awardId == 6) {
+					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
+						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
+					}
+				}
+				g_pilotData.tourOfDutyMissions[i].awardId = award;
+			}
+			if (award != 6 || g_pilotData.tourOfDutyMissions[i].awardId == 0) {
+				++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
+			}
+		} else if (g_pilotData.tourOfDutyMissions[i].awardId == 6) {
+			g_pilotData.tourOfDutyMissions[i].awardId = 0;
+			if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
+				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
+			}
+		}
 	} else if (missionCategory == 4) {
 		PilotMission* mission;
 		int playerTeam;
@@ -2979,7 +2908,24 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 		if (placement == 1 && margin > mission->bestBonus && margin > 0) {
 			mission->bestBonus = margin;
 		}
-		PilotData_SetMultiplayerAward(mission, award, 1);
+		if (award != 0) {
+			if (award < mission->awardId || mission->awardId == 0) {
+				if (mission->awardId == 6) {
+					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
+						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
+					}
+				}
+				mission->awardId = award;
+			}
+			if (award != 6 || mission->awardId == 0) {
+				++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[award - 1];
+			}
+		} else if (mission->awardId == 6) {
+			mission->awardId = 0;
+			if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
+				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
+			}
+		}
 	}
 
 	return 0;
@@ -2992,77 +2938,20 @@ int16_t FeDiskIo_CloseGlobalStream(int16_t removeFileOnError) {
 	closeError = 0;
 #ifdef XWA_MODERN
 	if (g_stream == NULL || File_Close(g_stream) == -1) {
+#else
+	if (ferror(g_stream) || fclose(g_stream) == -1) {
+#endif
 		closeError = 1;
 	}
+#ifdef XWA_MODERN
 	g_stream = NULL;
+#endif
 
 	if (removeFileOnError && closeError) {
 		File_Remove(g_lastOpenedFileRoot, FileName);
 	}
-#else
-	if ((((FILE*)g_stream)->_flag & 0x20) != 0 || fclose((FILE*)g_stream) == -1) {
-		closeError = 1;
-	}
-
-	if (removeFileOnError && closeError) {
-		remove(FileName);
-	}
-#endif
 
 	return closeError;
-}
-
-// FUNCTION: XWA 0x430910
-uint16_t FeDiskIo_ReadAllBytesOrFatal(const char* fileName, void* dst) {
-#ifdef XWA_MODERN
-	XwaFile* stream;
-#else
-	FILE* stream;
-#endif
-	uint8_t* cursor;
-	uint8_t buffer[512];
-	uint32_t totalRead;
-	size_t bytesRead;
-
-#ifdef XWA_MODERN
-	stream = File_Open(AERON_VFS_ROOT_ASSET, fileName, "rb");
-	g_stream = stream;
-#else
-	File_OpenGlobalStream(fileName, "rb", 1, 0);
-	stream = (FILE*)g_stream;
-#endif
-	if (stream == NULL) {
-		FeDiskIo_FatalError(1);
-#ifdef XWA_MODERN
-		return 0;
-#endif
-	}
-
-	cursor = (uint8_t*)dst;
-	totalRead = 0;
-	bytesRead = sizeof(buffer);
-	do {
-#ifdef XWA_MODERN
-		bytesRead = File_ReadPartial(stream, buffer, (uint16_t)bytesRead);
-#else
-		bytesRead = fread(buffer, 1, (uint16_t)bytesRead, stream);
-#endif
-		if ((uint16_t)bytesRead > 0) {
-			memcpy(cursor, buffer, (uint16_t)bytesRead);
-			cursor += (uint16_t)bytesRead;
-		}
-		totalRead += (uint32_t)bytesRead;
-	} while ((uint16_t)bytesRead == sizeof(buffer));
-
-#ifdef XWA_MODERN
-	File_Close(stream);
-	g_stream = NULL;
-#else
-	if (!ferror((FILE*)g_stream)) {
-		fclose((FILE*)g_stream);
-	}
-#endif
-	return (uint16_t)totalRead;
 }
 
 // FUNCTION: XWA 0x433850
@@ -3317,107 +3206,91 @@ int16_t FeDiskIo_ShowRetryFailPrompt(void) {
 
 // FUNCTION: XWA 0x434030
 size_t FeDiskIo_ReadWithRetryPrompt(void* dst, size_t elemSize, size_t elemCount, XwaFile* stream) {
-	uint8_t* cursor;
-	size_t remainingCount;
+	size_t requestedCount;
+	size_t readCount;
 	int attemptsLeft;
+	int16_t key;
 
-	cursor = (uint8_t*)dst;
-	remainingCount = elemCount;
+	requestedCount = elemCount;
 	attemptsLeft = 15;
 	while (1) {
-		size_t bytesRead;
-		size_t readCount;
-
-		bytesRead = 0;
-		if (elemSize != 0) {
-			AeronVfs_Read(stream, cursor, elemSize * remainingCount, &bytesRead);
-			readCount = bytesRead / elemSize;
-		} else {
-			readCount = 0;
-		}
-
-		cursor += elemSize * readCount;
-		remainingCount -= readCount;
-		--attemptsLeft;
-		if (remainingCount == 0) {
+		do {
+#ifdef XWA_MODERN
+			readCount = File_ReadPartial(stream, dst, elemSize * elemCount) / elemSize;
+#else
+			readCount = fread(dst, elemSize, elemCount, stream);
+#endif
+			dst = (uint8_t*)dst + readCount * elemSize;
+			elemCount -= readCount;
+			--attemptsLeft;
+		} while (elemCount != 0 && attemptsLeft != 0);
+		if (elemCount == 0) {
 			break;
 		}
-		if (attemptsLeft == 0) {
-			int16_t key;
 
-			while (1) {
-				key = FeDiskIo_ShowRetryFailPrompt();
-				if (key == 'R' || key == 'r') {
-					break;
-				}
-				if (key == 'F' || key == 'f') {
-					g_fileReadAbortFlag = 1;
-					FeDiskIo_FatalError(1u);
-					return 0;
-				}
+		while (1) {
+			key = FeDiskIo_ShowRetryFailPrompt();
+			if (key == 'R' || key == 'r') {
+				break;
 			}
-			attemptsLeft = 5;
+			if (key == 'F' || key == 'f') {
+				g_fileReadAbortFlag = 1;
+				FeDiskIo_FatalError(1);
+				return 0;
+			}
 		}
+		attemptsLeft = 5;
 	}
 
 	g_fileReadAbortFlag = 0;
-	return elemCount;
+	return requestedCount;
 }
 
 // FUNCTION: XWA 0x4340D0
 void FeDiskIo_FatalError(uint16_t errorCode) {
+#ifdef XWA_MODERN
+	/* The exe can write 2 bytes past the end of its buffer. */
+	char message[130] = { 0 };
+#else
 	char message[128];
+#endif
 	const char* errorMessage;
-	size_t i;
-	size_t j;
-	int exitCode;
+	uint16_t length;
+	uint16_t i;
 
-	message[0] = '\0';
 	if (errorCode < 4) {
-		errorMessage = g_strFileErrorMessages[errorCode];
-		if (errorMessage != NULL) {
-			for (i = 0; i < sizeof(message); ++i) {
-				message[i] = errorMessage[i];
-				if (errorMessage[i] == '\0') {
+#ifdef XWA_MODERN
+		/* The port shows the message in a dialog, which doesn't need the font. */
+		if (g_strFileErrorMessages[errorCode] == NULL) {
+#else
+		if (g_flightFontSmallSw == NULL) {
+#endif
+			message[0] = '\0';
+		} else {
+			errorMessage = g_strFileErrorMessages[errorCode];
+#ifndef XWA_MODERN
+			FeDiskIo_ShowFatalErrorMessageAndWaitKey(errorMessage);
+#endif
+			for (length = 0; length < 128; ++length) {
+				message[length] = errorMessage[length];
+				if (message[length] == '\0') {
 					break;
 				}
 			}
-
 			if (errorCode == 1) {
-				for (j = 0; i < sizeof(message); ++i, ++j) {
-					message[i] = FileName[j];
-					if (FileName[j] == '\0') {
+				for (i = 0; length < 128; ++length) {
+					message[length] = FileName[i++];
+					if (message[length] == '\0') {
 						break;
 					}
 				}
-				if (i >= sizeof(message)) {
-					i = sizeof(message) - 1;
-				}
-				message[i] = '\n';
-				if (i + 1 < sizeof(message)) {
-					message[i + 1] = '\0';
-				}
+				message[length++] = '\n';
+				message[length] = '\0';
 			}
 		}
 	}
 
-	exitCode = -255 - (int)errorCode;
-#ifdef XWA_MODERN
-	{
-		char utf8[3 * sizeof message];
-
-		/* A message that fills the buffer ends with '\n' and no terminator. */
-		message[sizeof message - 1] = '\0';
-		XwaText_ToUtf8(message, utf8, sizeof utf8);
-		Aeron_LogInfo("xwa.file", "%s", utf8);
-		Aeron_FatalError("OpenXWA", utf8);
-	}
-#else
-	Aeron_LogInfo("xwa.file", "%s", message);
-	Aeron_FatalError("X-Wing Alliance", message);
-#endif
-	g_fileFatalExitCode = exitCode;
-	g_fileFatalErrorPending = 1;
+	File_PrintFatalMessageAndExit(message, -255 - errorCode);
 }
 
 // GLOBAL: XWA 0x63CF5C
@@ -3536,7 +3409,7 @@ void FeDiskIo_LoadResources(void) {
 
 	modelInfo = g_objectTypes;
 	memset(g_modelFloatHardpointDataHandles, 0, sizeof(g_modelFloatHardpointDataHandles));
-	memset(&g_loadedModels, 0, sizeof(g_loadedModels));
+	memset(g_loadedModels, 0, sizeof(g_loadedModels));
 	builtModelCount = 0;
 	remainingObjectTypes = XWA_LOADED_MODEL_COUNT;
 	do {
@@ -3670,7 +3543,7 @@ void FeDiskIo_LoadResources(void) {
 						 g_missionHeader.body.missionType != XWA_MISSION_TYPE_DEATH_STAR)) {
 						g_objectTypes[loadedObjectType].curTexLevel = texLevel;
 						modelIndex = (uint16_t)g_objectTypes[loadedObjectType].modelDefIndex;
-						g_loadedModels.byObjectType[loadedObjectType] = modelHandle;
+						g_loadedModels[loadedObjectType] = modelHandle;
 						if (hasLoadedModel) {
 							FeDiskIo_BuildModelDef(modelIndex, loadedModelSlot);
 							++builtModelCount;
@@ -3718,8 +3591,8 @@ void FeDiskIo_LoadResources(void) {
 								 * FeDiskIo_GetMeshVertexComponentMap. */
 								uint8_t** rootMap;
 
-								model = (OptimizedPolyObject*)Memory_LockHandle(
-									g_loadedModels.byObjectType[loadedObjectType]);
+								model =
+									(OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[loadedObjectType]);
 								OptModel_AdjustOptimizedPolyObjectPointers(model);
 								allocSize = sizeof(*rootMap) * (size_t)model->rootNodeCount;
 								for (rootNodeIdx = 0; rootNodeIdx < model->rootNodeCount; ++rootNodeIdx) {
@@ -3754,7 +3627,7 @@ void FeDiskIo_LoadResources(void) {
 									rootMap[rootNodeIdx] = NULL;
 								}
 								Memory_UnlockHandle(handle);
-								Memory_UnlockHandle(g_loadedModels.byObjectType[loadedObjectType]);
+								Memory_UnlockHandle(g_loadedModels[loadedObjectType]);
 							}
 						}
 					}
@@ -3843,71 +3716,6 @@ void FeDiskIo_InitResources(void) {
 	g_unusedFlightRenderColorByte = g_flightColorEscapeBypassChar;
 }
 
-static __inline int FlightModel_IsTieCockpitObjectType(uint16_t objectType) {
-	return objectType == OBJ_TIEFighter || objectType == OBJ_TIEInterceptor ||
-		   objectType == OBJ_TIEAdvanced || objectType == OBJ_TIEDefender || objectType == OBJ_TIEBizarro ||
-		   objectType == OBJ_TIEBigGun || objectType == OBJ_TIEWarheads || objectType == OBJ_TIEBomb ||
-		   objectType == OBJ_TIEBomber || objectType == OBJ_TIEBooster;
-}
-
-static __inline void FeDiskIo_FinalizeCockpitModelLoad(uint16_t objectType) {
-#ifdef XWA_MODERN
-	/* The craft's field of view sets the projection. */
-	XwaCockpitView_Apply(objectType);
-#endif
-	if (g_cockpitModel != 0) {
-		uint16_t previousSlot0Handle;
-		int meshCount;
-		int meshIdx;
-
-		g_flightRenderToFrontend = 1;
-
-		previousSlot0Handle = g_loadedModels.byObjectType[0];
-		g_loadedModels.byObjectType[0] = g_cockpitModel;
-		meshCount = ModelMesh_GetCount(0);
-		g_cockpitModelMeshCache.meshCount = meshCount;
-		meshIdx = 0;
-		if (meshCount > 0) {
-			do {
-				g_cockpitModelMeshCache.meshTypes[meshIdx] = ModelMesh_GetType(0, meshIdx);
-				g_cockpitModelMeshCache.meshDescriptors[meshIdx] = ModelMesh_GetDescriptor(0, meshIdx);
-				DebugPrintf(NULL, meshIdx);
-				++meshIdx;
-			} while (meshIdx < meshCount);
-		}
-
-		g_flightRenderToFrontend = 0;
-		g_loadedModels.byObjectType[0] = previousSlot0Handle;
-	}
-
-	{
-		uint16_t turretObjectType;
-
-#ifdef XWA_MODERN
-		/* A mod can give each seat its own cockpit. The seats are available
-		   when the first seat's cockpit is loaded, and every seat's cockpit
-		   loads with it. */
-		turretObjectType = (uint16_t)XwaGunnerSeats_Value(
-			(unsigned int)objectType, 0, XWA_GUNNER_SEAT_COCKPIT,
-			g_modelDefs[(uint16_t)GetModelDefIndexFromType((ObjectTypeId)objectType)].turretObjectType[0]);
-		if (XwaGunnerSeats_Count((unsigned int)objectType) == 0) {
-			turretObjectType = 0;
-		}
-#else
-		turretObjectType =
-			g_modelDefs[(uint16_t)GetModelDefIndexFromType((ObjectTypeId)objectType)].turretObjectType[0];
-#endif
-		if (turretObjectType != 0) {
-			if (g_loadedModels.byObjectType[turretObjectType] != 0) {
-				g_players[g_localPlayer].cockpitToggleAvailable = 1;
-				return;
-			}
-
-			g_players[g_localPlayer].cockpitToggleAvailable = 0;
-		}
-	}
-}
-
 // FUNCTION: XWA 0x4314B0
 void FeDiskIo_LoadCockpitModel(void) {
 	char path[256];
@@ -3922,6 +3730,7 @@ void FeDiskIo_LoadCockpitModel(void) {
 	int localDplayId;
 	const char* flightModelsDir;
 	const char* cockpitOptName;
+	uint16_t turretObjectType;
 
 	localDplayId = NetSession_GetLocalDplayId();
 	pathBuffer = path;
@@ -3939,11 +3748,9 @@ void FeDiskIo_LoadCockpitModel(void) {
 		modelName = g_modelDefs[(uint16_t)GetModelDefIndexFromType((ObjectTypeId)objectType)].name;
 	} else {
 		int playerIdx;
-		PilotNetworkPlayer* networkPlayer;
 
-		networkPlayer = g_pilotData.networkPlayers;
-		for (playerIdx = 0; playerIdx < 8; ++networkPlayer, ++playerIdx) {
-			if (localDplayId == networkPlayer->directPlayId) {
+		for (playerIdx = 0; playerIdx < 8; ++playerIdx) {
+			if (localDplayId == g_pilotData.networkPlayers[playerIdx].directPlayId) {
 				int flightGroupIdx;
 				uint8_t craftType;
 
@@ -3961,51 +3768,87 @@ void FeDiskIo_LoadCockpitModel(void) {
 	strcpy(pathBuffer, flightModelsDir);
 	strcat(pathBuffer, modelName);
 	strcat(pathBuffer, cockpitOptName);
-	{
-		uint16_t modelHandle;
-
-		modelHandle = OptModel_LoadHandle(pathBuffer);
-
-		if (modelHandle != 0) {
-			g_cockpitModel = modelHandle;
-			g_players[g_localPlayer].cockpitLookAvailable = 1;
-			FeDiskIo_LoadCockpitGlowEmitters(objectType);
-			if (FlightModel_IsTieCockpitObjectType(objectType)) {
+	g_cockpitModel = OptModel_LoadHandle(pathBuffer);
+	if (g_cockpitModel != 0) {
+		g_players[g_localPlayer].cockpitLookAvailable = 1;
+		FeDiskIo_LoadCockpitGlowEmitters(objectType);
+		if (objectType == OBJ_TIEFighter || objectType == OBJ_TIEInterceptor ||
+			objectType == OBJ_TIEAdvanced || objectType == OBJ_TIEDefender || objectType == OBJ_TIEBizarro ||
+			objectType == OBJ_TIEBigGun || objectType == OBJ_TIEWarheads || objectType == OBJ_TIEBomb ||
+			objectType == OBJ_TIEBomber || objectType == OBJ_TIEBooster) {
+			g_cockpitUsesTieHitEffectPlanes = 1;
+		}
+	} else {
+		if (objectType == OBJ_TIEFighter || objectType == OBJ_TIEInterceptor ||
+			objectType == OBJ_TIEAdvanced || objectType == OBJ_TIEDefender || objectType == OBJ_TIEBizarro ||
+			objectType == OBJ_TIEBigGun || objectType == OBJ_TIEWarheads || objectType == OBJ_TIEBomb ||
+			objectType == OBJ_TIEBomber || objectType == OBJ_TIEBooster) {
+			strcpy(pathBuffer, flightModelsDir);
+			strcat(pathBuffer, "Tie");
+			strcat(pathBuffer, cockpitOptName);
+			g_cockpitModel = OptModel_LoadHandle(pathBuffer);
+			if (g_cockpitModel != 0) {
 				g_cockpitUsesTieHitEffectPlanes = 1;
 			}
-			FeDiskIo_FinalizeCockpitModelLoad(objectType);
-			return;
+		}
+		if (g_cockpitModel == 0) {
+			strcpy(pathBuffer, flightModelsDir);
+			strcat(pathBuffer, "CombatSim");
+			strcat(pathBuffer, cockpitOptName);
+			g_cockpitModel = OptModel_LoadHandle(pathBuffer);
+		}
+		if (g_cockpitModel != 0) {
+			g_players[g_localPlayer].cockpitLookAvailable = 1;
+			FeDiskIo_LoadCockpitGlowEmitters(objectType);
 		} else {
-			g_cockpitModel = 0;
-			if (FlightModel_IsTieCockpitObjectType(objectType)) {
-				strcpy(pathBuffer, flightModelsDir);
-				strcat(pathBuffer, "Tie");
-				strcat(pathBuffer, cockpitOptName);
-				modelHandle = OptModel_LoadHandle(pathBuffer);
-				g_cockpitModel = modelHandle;
-				if (modelHandle != 0) {
-					g_cockpitUsesTieHitEffectPlanes = 1;
-				}
-			}
-
-			if (modelHandle == 0) {
-				strcpy(pathBuffer, flightModelsDir);
-				strcat(pathBuffer, "CombatSim");
-				strcat(pathBuffer, cockpitOptName);
-				modelHandle = OptModel_LoadHandle(pathBuffer);
-				g_cockpitModel = modelHandle;
-			}
-
-			if (modelHandle != 0) {
-				g_players[g_localPlayer].cockpitLookAvailable = 1;
-				FeDiskIo_LoadCockpitGlowEmitters(objectType);
-			} else {
-				g_players[g_localPlayer].cockpitLookAvailable = 0;
-			}
+			g_players[g_localPlayer].cockpitLookAvailable = 0;
+			/* The value and the size are swapped in the original, so nothing is
+			   cleared. */
+			memset(g_cockpitEngineGlows, 482, (0));
 		}
 	}
 
-	FeDiskIo_FinalizeCockpitModelLoad(objectType);
+#ifdef XWA_MODERN
+	/* The craft's field of view sets the projection. */
+	XwaCockpitView_Apply(objectType);
+#endif
+	if (g_cockpitModel != 0) {
+		uint16_t previousSlot0Handle;
+		int meshCount;
+		int meshIdx;
+
+		g_flightRenderToFrontend = 1;
+		previousSlot0Handle = g_loadedModels[0];
+		g_loadedModels[0] = g_cockpitModel;
+		meshCount = ModelMesh_GetCount(0);
+		g_cockpitModelMeshCache.meshCount = meshCount;
+		for (meshIdx = 0; meshIdx < meshCount; ++meshIdx) {
+			g_cockpitModelMeshCache.meshTypes[meshIdx] = ModelMesh_GetType(0, meshIdx);
+			g_cockpitModelMeshCache.meshDescriptors[meshIdx] = ModelMesh_GetDescriptor(0, meshIdx);
+			DebugPrintf(NULL, meshIdx);
+		}
+		g_flightRenderToFrontend = 0;
+		g_loadedModels[0] = previousSlot0Handle;
+	}
+
+	turretObjectType =
+		g_modelDefs[(uint16_t)GetModelDefIndexFromType((ObjectTypeId)objectType)].turretObjectType[0];
+#ifdef XWA_MODERN
+	/* A mod can give each seat its own cockpit. The seats are available when the
+	   first seat's cockpit is loaded, and every seat's cockpit loads with it. */
+	turretObjectType = (uint16_t)XwaGunnerSeats_Value((unsigned int)objectType, 0, XWA_GUNNER_SEAT_COCKPIT,
+													  turretObjectType);
+	if (XwaGunnerSeats_Count((unsigned int)objectType) == 0) {
+		turretObjectType = 0;
+	}
+#endif
+	if (turretObjectType != 0) {
+		if (g_loadedModels[turretObjectType] != 0) {
+			g_players[g_localPlayer].cockpitToggleAvailable = 1;
+		} else {
+			g_players[g_localPlayer].cockpitToggleAvailable = 0;
+		}
+	}
 }
 
 #if defined(__clang__)
@@ -4022,7 +3865,6 @@ void FeDiskIo_LoadExteriorModel(void) {
 	int localDplayId;
 	int meshCount;
 	int meshIdx;
-	volatile uint16_t* loadedModelSlot0;
 	const char* flightModelsDir;
 	const char* exteriorOptName;
 
@@ -4071,9 +3913,8 @@ load_model:
 		g_exteriorModelLoaded = 1;
 		g_flightRenderToFrontend = 1;
 
-		loadedModelSlot0 = &g_loadedModels.byObjectType[0];
-		previousSlot0Handle = *loadedModelSlot0;
-		g_loadedModels.byObjectType[0] = g_exteriorModel;
+		previousSlot0Handle = g_loadedModels[0];
+		g_loadedModels[0] = g_exteriorModel;
 		meshCount = ModelMesh_GetCount(0);
 		g_exteriorModelMeshCache.meshCount = meshCount;
 		meshIdx = 0;
@@ -4087,7 +3928,7 @@ load_model:
 		}
 
 		g_flightRenderToFrontend = 0;
-		g_loadedModels.byObjectType[0] = previousSlot0Handle;
+		g_loadedModels[0] = previousSlot0Handle;
 	} else {
 		g_exteriorModelLoaded = 0;
 	}

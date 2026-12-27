@@ -101,13 +101,12 @@ static void mod_list_check(const AeronConfigFile* manifest, XwaModEntry* mod) {
 			snprintf(mod->problem, sizeof mod->problem, "It was imported by a newer version of OpenXWA.");
 		} else if (!AeronConfigFile_Has(manifest, "version")) {
 			snprintf(mod->problem, sizeof mod->problem,
-					 "Its mod.yaml doesn't give a mod format version. This version of OpenXWA needs "
-					 "format %d.",
-					 XWA_MOD_FORMAT_VERSION);
+					 "Its mod.yaml has no format version. OpenXWA needs version %d.", XWA_MOD_FORMAT_VERSION);
 		} else {
 			snprintf(mod->problem, sizeof mod->problem,
-					 "It was made for mod format %lld, and this version of OpenXWA needs format %d.",
-					 (long long)version, XWA_MOD_FORMAT_VERSION);
+					 "It was made for %s version of OpenXWA (mod format %lld instead of %d).",
+					 version < XWA_MOD_FORMAT_VERSION ? "an older" : "a newer", (long long)version,
+					 XWA_MOD_FORMAT_VERSION);
 		}
 	} else if (has_campaign && !mod_list_valid_campaign(campaign)) {
 		/* The mod is refused. If it used the shared pilots instead, it would
@@ -127,27 +126,19 @@ static void mod_list_check(const AeronConfigFile* manifest, XwaModEntry* mod) {
 	}
 }
 
-const char* XwaModList_Advice(const XwaModEntry* mod, XwaModAdvicePlace place) {
-	const int in_tab = place == XWA_MOD_ADVICE_MODS_TAB;
-
+const char* XwaModList_Advice(const XwaModEntry* mod) {
 	if (!mod) {
 		return NULL;
 	}
 	switch (mod->state) {
 		case XWA_MOD_UNFINISHED:
-			if (!mod->imported) {
-				return NULL;
-			}
-			return in_tab ? "Import it again to finish it." : "Import it again in OpenXWA Options > Mods.";
+			return mod->imported ? "Import it again to use it." : NULL;
 		case XWA_MOD_OTHER_VERSION:
-			if (!mod->imported) {
-				return "Ask its author for an update.";
-			}
 			if (mod->version > XWA_MOD_FORMAT_VERSION) {
-				return in_tab ? "Update OpenXWA, or import the mod again."
-							  : "Update OpenXWA, or import the mod again in OpenXWA Options > Mods.";
+				return mod->imported ? "Update OpenXWA, or import the mod again."
+									 : "Update OpenXWA to use it.";
 			}
-			return in_tab ? "Import it again to use it." : "Import it again in OpenXWA Options > Mods.";
+			return mod->imported ? "Import it again to use it." : "Ask its author for an update.";
 		case XWA_MOD_UNREADABLE:
 			return "Ask its author for a fixed version.";
 		case XWA_MOD_READY:
@@ -176,7 +167,7 @@ static int mod_list_read(AeronVfs* vfs, const char* path, XwaModEntry* out) {
 		snprintf(out->name, sizeof out->name, "%s", folder[0] ? folder : path);
 		out->state = XWA_MOD_UNREADABLE;
 		if (error.line > 0) {
-			snprintf(out->problem, sizeof out->problem, "Its mod.yaml has an error on line %d: %s",
+			snprintf(out->problem, sizeof out->problem, "Its mod.yaml has an error on line %d: %s.",
 					 error.line, error.message);
 		} else {
 			snprintf(out->problem, sizeof out->problem, "Its mod.yaml can't be read.");

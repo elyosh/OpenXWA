@@ -2,9 +2,9 @@
 
 #include "aeron/config_file.h"
 #include "aeron/log.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/assets/ui_string.h"
 #include "xwa/frontend/frontend_medals.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa_runtime/models/mod_files.h"
 #include "xwa_runtime/text/text_overrides.h"

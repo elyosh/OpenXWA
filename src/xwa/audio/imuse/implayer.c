@@ -1,7 +1,8 @@
+// FLAGS: XWA /O2 /Og- /Oi-
+
 #include "xwa/audio/imuse/imuse.h"
 
 #include "aeron/log.h"
-#include "xwa_runtime/compat/middleware_crt.h"
 
 #include <string.h>
 
@@ -16,7 +17,6 @@ int g_imRenderFramesPending;
 // GLOBAL: XWA 0x789228
 void* g_imRenderWritePtr[4];
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x58BF99
 int ImApplyVolumes(void) {
 	ImTrack* track;
@@ -865,7 +865,7 @@ int ImSaveTracks(void* buf, unsigned int bufSize) {
 		ImDecBusyCount();
 		return -5;
 	}
-	memcpy_0((char*)buf + savedSize, g_imTrackPool, sizeof(g_imTrackPool));
+	memcpy((char*)buf + savedSize, g_imTrackPool, sizeof(g_imTrackPool));
 	savedSize += (int)sizeof(g_imTrackPool);
 	ImDecBusyCount();
 	return savedSize;
@@ -880,7 +880,7 @@ int ImRestoreTracks(char* src) {
 	ImIncBusyCount();
 	g_imActivePlayers = NULL;
 	restoredSize = ImRestoreDispatch(src);
-	memcpy_0(g_imTrackPool, src + restoredSize, sizeof(g_imTrackPool));
+	memcpy(g_imTrackPool, src + restoredSize, sizeof(g_imTrackPool));
 	restoredSize += (int)sizeof(g_imTrackPool);
 
 	{

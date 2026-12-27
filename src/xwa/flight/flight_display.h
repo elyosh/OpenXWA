@@ -1,10 +1,10 @@
 #ifndef XWA_FLIGHT_FLIGHT_DISPLAY_H
 #define XWA_FLIGHT_FLIGHT_DISPLAY_H
 
+#include "aeron/compat/ddraw.h"
+
 #include <stdbool.h>
 #include <stdint.h>
-
-#include "aeron/compat/ddraw.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -17,6 +17,7 @@ extern "C" {
 extern IDirectDraw* g_flightDirectDraw;
 extern IDirectDrawSurface* g_flightPrimarySurface;
 extern IDirectDrawSurface* g_flightBackBufferSurface;
+extern IDirectDrawSurface* g_flightOffscreenSurface;
 /* Shared in-flight frontend-overlay temp surfaces (0x773350 / 0x773354). Created
  * and released by both the loading/ready screens (flight_loading.c) and the
  * in-flight modals (flight_display.c). */
@@ -42,21 +43,13 @@ extern int* g_flightLinePitchPtr;
 extern int* g_flightLineBufferTable;
 
 char FlightDisplay_Init(void);
-void FlightDisplay_FreeSurfaces(void);
-int FlightDisplay_IsFrontendModalActive(void);
-int FlightDisplay_PumpFrontendModal(void);
-#ifdef XWA_MODERN
-uint64_t FlightDisplay_GetFrontendModalWakeDelayUs(void);
-#endif
 int FlightDisplay_RunRestrictedOptionsModal(void);
 char* FlightFilm_RunNamePrompt(void);
-int FlightFilm_SaveTempRecordingWithPrompt(void);
 int FlightRender_InstallCallbacks(uint8_t initialGraphicsDetailPreset);
-void Flight_ApplyGraphicsDetailPreset(uint16_t graphicsDetailPreset);
 int FlightDisplay_GetPrimarySurfacePitch(void);
 int FlightDisplay_Flip(void);
 int FlightDisplay_BlitRenderSurface(void);
-int FlightSurface_Lock(void);
+void FlightSurface_Lock(void);
 int FlightSurface_Unlock(void);
 void FlightSurface_ClearToBlack(void);
 void FlightAlert_SaveBoxBackground(void);

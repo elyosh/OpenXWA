@@ -12,33 +12,23 @@
 extern "C" {
 #endif
 
-#if defined(_MSC_VER)
 #pragma pack(push, 1)
 typedef struct XwaMissionFlightGroup {
 	XwaFlightGroup fg;
 	int playerOwnerIdx;
 } XwaMissionFlightGroup;
 #pragma pack(pop)
-#else
-typedef struct __attribute__((packed)) XwaMissionFlightGroup {
-	XwaFlightGroup fg;
-	int playerOwnerIdx;
-} XwaMissionFlightGroup;
-#endif
 
 typedef char xwa_mission_flight_group_size[(sizeof(XwaMissionFlightGroup) == 0xE42) ? 1 : -1];
 
 typedef struct MissionClock {
 	uint8_t reserved[3]; // Unused by runtime code; retained for the original eight-byte layout.
-	uint8_t hours;
-	uint8_t minutes;
-	uint8_t seconds;
+	uint8_t time[3];     // Hours, minutes, seconds.
 	int16_t subsecondTicks;
 } MissionClock;
 
 typedef char mission_clock_size[(sizeof(MissionClock) == 8) ? 1 : -1];
 
-#if defined(_MSC_VER)
 #pragma pack(push, 1)
 typedef struct MissionRegionHyperPointTables {
 	Vec3i arrivalPoint[5][5];
@@ -47,14 +37,6 @@ typedef struct MissionRegionHyperPointTables {
 	uint8_t departureRoutePointValid[5][5];
 } MissionRegionHyperPointTables;
 #pragma pack(pop)
-#else
-typedef struct __attribute__((packed)) MissionRegionHyperPointTables {
-	Vec3i arrivalPoint[5][5];
-	uint8_t arrivalPointValid[5][5];
-	Vec3i departureRoutePoint[5][5];
-	uint8_t departureRoutePointValid[5][5];
-} MissionRegionHyperPointTables;
-#endif
 
 typedef char mission_region_hyper_point_tables_size[(sizeof(MissionRegionHyperPointTables) == 650) ? 1 : -1];
 
@@ -242,7 +224,7 @@ extern uint8_t g_spawnFormation;
 extern uint8_t g_initialSpawnBindPlayerCraftSlots;
 extern uint16_t g_currentFlightGroupIdx;
 extern int16_t g_escapePodPilotFlightGroupIdx;
-extern int g_missionGlobalUnitCraftCount[41];
+extern int g_missionGlobalUnitCraftCount[40];
 extern int g_activeMissionRegionCount;
 extern MissionRegionHyperPointTables g_missionRegionHyperPoints;
 extern int worldlocx;
@@ -263,6 +245,7 @@ extern const uint8_t g_familyConvert[4];
 int Mission_DecodeOrderTime(uint8_t encodedTime);
 int Mission_GameTimeToSeconds(uint8_t hours, uint8_t minutes, uint8_t seconds);
 int Mission_GetElapsedClockSeconds(void);
+int PilotData_HasNetworkPlayerDpid(int dpid);
 uint16_t Mission_Init(char* fileName);
 int Mission_LoadFile(char* fileName);
 void Mission_UpdateLogic(void);
@@ -274,8 +257,6 @@ int Mission_EvaluateCondition(const XwaTrigger* trigger, uint8_t includeDeparted
 							  uint16_t teamOrVariable);
 int Mission_EvaluateTriggerPair(const XwaTriggerPair* triggerPair, char includePending);
 void Mission_SetActiveRegionObjectRanges(int regionIdx);
-int Team_IsHostileToTeam(int otherTeamIdx, int teamIdx);
-int Team_IsFriendlyToTeam(int otherTeamIdx, int teamIdx);
 int Mission_SyncPilotNetworkPlayersToSessionSlots(void);
 void Mission_RecordPlayerCraftLossAttribution(int attackerPlayerIdx, int victimObjIdx, int contributionTier);
 void Mission_CreditDestructionDamageContributors(uint16_t sourceObjIdx, uint16_t victimObjIdx);
@@ -296,9 +277,8 @@ int Mission_ApplyFlightGroupGoalScore(int16_t eventCondition, uint16_t flightGro
 int Mission_ComputeCraftLoadoutPointValue(int craftType, int warheadType, int beamType,
 										  int countermeasureType);
 unsigned int Mission_ComputeCraftPointValue(int objIdx);
-char Mission_ShouldApplyEndMissionPenalty(unsigned int playerIdx);
 ObjectIndex Mission_InitFlightGroupObjectSlot(uint16_t objectTypeOverride, uint16_t existingObjIdx);
-uint16_t Mission_SpawnPreparedObject(uint16_t flightGroupIdx, uint16_t genusId, ObjectTypeId objectType);
+uint16_t Mission_SpawnPreparedObject(uint16_t flightGroupIdx, uint16_t genusId, uint16_t objectType);
 void Mission_SpawnFlightGroupStaticObjects(uint16_t instanceFilter);
 short Mission_SpawnFlightGroupWaveCraft(uint16_t instanceFilter);
 void Mission_ProcessFlightGroupWaveCompletion(uint16_t flightGroupIdx);

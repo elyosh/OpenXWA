@@ -2,6 +2,7 @@
 #include "xwa/util/string.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/articulation.h"
+#include "xwa_runtime/models/opt_native.h"
 #include "xwa_runtime/models/opt_synth.h"
 #endif
 
@@ -316,7 +317,7 @@ void RenderScene_WalkPreviewOptNodeForProjection(OptimizedPolyObject* model, Opt
 				g_curTextureDesc = mesh->pMaterial;
 				mesh->pTexels = (uint8_t*)mesh->pMaterial + sizeof(OptTextureData);
 #ifdef XWA_MODERN
-				g_curTexturePalette = OptModel_ResolveTexturePalette(curNode);
+				g_curTexturePalette = XwaOptNative_GetTexturePalette(curNode);
 				mesh->pPalette = g_curTexturePalette;
 #else
 				mesh->pPalette = (void*)(uintptr_t)((OptTextureData*)g_curTextureDesc)->paletteAddress;
@@ -343,7 +344,7 @@ void RenderScene_WalkPreviewOptNodeForProjection(OptimizedPolyObject* model, Opt
 				g_curTextureDesc = mesh->pMaterial;
 				mesh->pTexels = (uint8_t*)mesh->pMaterial + sizeof(OptTextureData);
 #ifdef XWA_MODERN
-				g_curTexturePalette = OptModel_ResolveTexturePalette(curNode);
+				g_curTexturePalette = XwaOptNative_GetTexturePalette(curNode);
 				mesh->pPalette = g_curTexturePalette;
 #else
 				mesh->pPalette = (void*)(uintptr_t)((OptTextureData*)g_curTextureDesc)->paletteAddress;
@@ -405,9 +406,15 @@ int RenderScene_ProjectPreviewWireframeModel(ObjectRecord* obj) {
 	int rootIndex;
 	int meshOrdinal;
 	int saveMeshForBwing;
+#ifdef XWA_MODERN
+	/* Looked up on first use, once per draw (see the bridge alignment below).
+	   -1 and -2 mean not looked up yet. */
+	int alignsBridge = -1;
+	int modelBridgeIndex = -2;
+#endif
 
 	g_projectedFaceTraceCount = 0;
-	modelHandle = g_loadedModels.byObjectType[(uint16_t)obj->objectType];
+	modelHandle = g_loadedModels[(uint16_t)obj->objectType];
 	mobj = obj->mobj;
 	if (mobj != NULL) {
 		g_nodeSwitchIndex = mobj->nodeSwitchIndex;
@@ -479,11 +486,6 @@ int RenderScene_ProjectPreviewWireframeModel(ObjectRecord* obj) {
 
 	meshOrdinal = 0;
 	saveMeshForBwing = 0;
-#ifdef XWA_MODERN
-	/* Found on first use, once per draw (see the bridge alignment below). */
-	int alignsBridge = -1;
-	int modelBridgeIndex = -2;
-#endif
 	for (rootIndex = 0; rootIndex < model->rootNodeCount; ++rootIndex) {
 		OptNode* node;
 		OptNodeType nodeType;

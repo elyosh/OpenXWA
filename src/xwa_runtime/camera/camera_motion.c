@@ -129,8 +129,8 @@ static void CameraMotion_CraftAxes(const ObjectRecord* object, float right[3], f
 	forward[2] = -rows[2][2];
 }
 
-void XwaCameraMotion_Update(int playerIdx) {
-	const PlayerData* player = &g_players[playerIdx];
+void XwaCameraMotion_Update(void) {
+	const PlayerData* player = &g_players[g_localPlayer];
 	XwaModernCameraOptions options;
 	const ObjectRecord* object;
 	float right[3];
@@ -143,9 +143,6 @@ void XwaCameraMotion_Update(int playerIdx) {
 	int dt;
 	int i;
 
-	if (playerIdx != g_localPlayer) {
-		return;
-	}
 	XwaModernCameraOptions_Get(&options);
 	if (!options.enabled || (unsigned int)player->objectIndex == 0xffffu ||
 		g_objectTable[player->objectIndex].mobj == NULL || player->hyperspacePhase || g_inHangarReady) {

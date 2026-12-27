@@ -14,7 +14,7 @@ enum {
 	MEMORY_MAX_HANDLES = 5000,
 };
 
-extern int g_handleAllocatorInitialized;
+extern char g_handleAllocatorInitialized;
 extern int g_handleAllocatedCount;
 extern int g_handleAllocatedPeakCount;
 extern int g_handleAllocatedTotalBytes;

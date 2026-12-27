@@ -74,6 +74,7 @@ typedef struct MobileObjectProximityList {
 	int overflowScore;
 } MobileObjectProximityList;
 
+/* The world state contains these structs with the layout of the exe. */
 #pragma pack(push, 1)
 typedef struct AiOrderScratch {
 	uint8_t completionState[5][4];
@@ -152,7 +153,7 @@ typedef struct WarheadInventoryEntry {
 	uint16_t projectileTypeId;
 	uint8_t weaponType;
 	uint8_t weaponGroupIdx;
-	uint8_t laserCharge;
+	int8_t laserCharge;
 	uint8_t count;
 	int16_t turretRotBucket;
 	uint8_t lastFireMeshIdx;
@@ -324,6 +325,16 @@ typedef struct CraftData {
 #define XWA_CRAFT_ANIM_FRAME(craft) ((craft)->componentState[49])
 #endif
 
+typedef char ai_order_scratch_size[(sizeof(AiOrderScratch) == 40) ? 1 : -1];
+typedef char ai_controller_size[(sizeof(AiController) == 102) ? 1 : -1];
+typedef char ai_flight_state_size[(sizeof(AiFlightState) == 66) ? 1 : -1];
+typedef char warhead_inventory_entry_size[(sizeof(WarheadInventoryEntry) == 14) ? 1 : -1];
+typedef char turret_aim_state_size[(sizeof(TurretAimState) == 26) ? 1 : -1];
+typedef char warhead_guidance_state_size[(sizeof(WarheadGuidanceState) == 10) ? 1 : -1];
+typedef char mobile_object_char_data_size[(sizeof(MobileObjectCharData) == 114) ? 1 : -1];
+#ifdef _M_IX86
+typedef char craft_data_size[(sizeof(CraftData) == 1017) ? 1 : -1];
+#endif
 typedef char craft_data_ai_heading_state_offset
 	[(offsetof(CraftData, aiFlight) + offsetof(AiFlightState, headingState) == 0xCE) ? 1 : -1];
 typedef char craft_data_ai_enter_flag_offset
@@ -344,7 +355,7 @@ typedef char craft_data_warhead_launcher_cooldown_offset
 	[(offsetof(CraftData, warheadLauncherCooldownTicks) == 0x1D8) ? 1 : -1];
 typedef char craft_data_warhead_lock_ticks_offset[(offsetof(CraftData, warheadLockTicks) == 0x1DC) ? 1 : -1];
 typedef char craft_data_component_state_offset[(offsetof(CraftData, componentState) == 0x22E) ? 1 : -1];
-#ifndef XWA_MODERN
+#ifdef _M_IX86
 typedef char craft_data_mesh_rotation_offset[(offsetof(CraftData, meshRotation) == 0x260) ? 1 : -1];
 typedef char craft_data_component_hp_offset[(offsetof(CraftData, componentHp) == 0x292) ? 1 : -1];
 #endif
@@ -498,10 +509,6 @@ extern uint16_t g_nextObjectSignature;
 
 uint16_t Object_FindFreeMissionSlot(void);
 uint16_t Object_AllocSlotForGenus(uint16_t genusId);
-#ifdef XWA_MODERN
-/* Clears the sub-unit remainder an object carries between movement steps. */
-void Object_ResetMoveFraction(MobileObject* mobj);
-#endif
 uint16_t Object_AllocLocalTransientSlot(void);
 void Object_CopyStatePreservingStorage(unsigned int dstObjIdx, unsigned int srcObjIdx);
 uint16_t Object_SpawnDetachedComponent(uint16_t sourceObjIdx, uint8_t componentIdx);
@@ -510,14 +517,9 @@ uint16_t Object_SpawnEffectFragment(uint16_t sourceObjIdx);
 uint16_t Object_SpawnLocalEffectFragment(uint16_t sourceObjIdx);
 int Object_SpawnExplosionSpriteCloud(ObjectRecord* sourceObj, int sourceGenus);
 void Object_ClearSlotState(uint32_t objIdx);
-char Object_HasActiveDecoyBeam(uint16_t objIdx);
 void Object_UpdateLifetimeAndMovement(void);
 void MobileObject_SetRandomSpinAxis(int objIdx);
-ObjectRecord* Object_AddTrigMoveDeltaAndClampWorldPosition(ObjectRecord* obj);
-int Object_IsHostileToTeam(uint16_t objectIdx, int teamIdx);
-int Object_IsFriendlyToTeam(uint16_t objectIdx, int teamIdx);
-unsigned int Object_DirectionAndDistanceToMeshCenter(uint16_t fromObjIdx, uint16_t targetObjIdx,
-													 unsigned int meshIdx);
+void Object_AddTrigMoveDeltaAndClampWorldPosition(ObjectRecord* obj);
 
 #ifdef __cplusplus
 }

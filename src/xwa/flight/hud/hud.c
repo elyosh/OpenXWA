@@ -20,38 +20,42 @@
 #include "xwa/flight/flight.h"
 #include "xwa/flight/flight_display.h"
 #include "xwa/flight/flight_light.h"
-#include "xwa/flight/flight_net.h"
 #include "xwa/flight/mission/mission.h"
-#include "xwa/flight/net_session.h"
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/object/damage.h"
+#include "xwa/flight/object/static.h"
 #include "xwa/flight/player/player.h"
+#include "xwa/flight/user.h"
 #include "xwa/flight/yard.h"
 #include "xwa/frontend/frontend_color.h"
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_mission.h"
 #include "xwa/frontend/mission_setup.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"
+#include "xwa/net/flight_net.h"
+#include "xwa/net/net_session.h"
 #ifdef XWA_MODERN
-#include "xwa_runtime/camera/exterior_hud.h"
-#include "xwa_runtime/compat/bounded_text.h"
 #include "xwa_runtime/models/component_strength.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/object_limits.h"
 #include "xwa_runtime/models/stats_profiles.h"
 #include "xwa_runtime/models/warhead_lock.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/render/hud_target_marker.h"
 #include "xwa_runtime/runtime/flight_task.h"
-#include "xwa_runtime/snapshot/snapshot_hud.h"
 #endif
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer_internal.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/string.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/camera/exterior_hud.h"
+#include "xwa_runtime/compat/bounded_text.h"
+#include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/models/gunner_seats.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
+#include "xwa_runtime/snapshot/snapshot_hud.h"
 #include "xwa_runtime/timing/host_clock.h"
 
 #include <math.h>
@@ -60,80 +64,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifndef XWA_MODERN
-// GLOBAL: XWA 0x9CF624
-extern char* g_goalAiLevelString_BiasedBase[];
-#endif
-
 #ifdef XWA_MODERN
-#define HUD_PANE_PUSH(id_, x_, y_, w_, h_) XwaSnapshotHud_PushPane((id_), (x_), (y_), (w_), (h_))
-#define HUD_RELATIVE_PANE_PUSH(id_, x_, y_, w_, h_)                                                          \
-	XwaSnapshotHud_PushRelativePane((id_), (x_), (y_), (w_), (h_))
-#define HUD_PANE_POP() XwaSnapshotHud_PopPane()
-#define HUD_PANE_PARAM XwaHudPaneId pane,
-#define HUD_PANE_ARG(id_) (id_),
 static int32_t g_hudCrtCameraDistance;
-#else
-#define HUD_PANE_PUSH(id_, x_, y_, w_, h_) ((void)0)
-#define HUD_RELATIVE_PANE_PUSH(id_, x_, y_, w_, h_) ((void)0)
-#define HUD_PANE_POP() ((void)0)
-#define HUD_PANE_PARAM
-#define HUD_PANE_ARG(id_)
-#endif
-
-#ifdef XWA_MODERN
-/* The port cuts the target name and status texts at the end of their arrays.
-   See HUD_TARGET_TEXT_SIZE. */
-#define HUD_TARGET_TEXT_COPY(out_, text_) XwaBoundedText_Copy((out_), sizeof(out_), (text_))
-#define HUD_TARGET_TEXT_APPEND(out_, text_) XwaBoundedText_Append((out_), sizeof(out_), (text_))
-#else
-#define HUD_TARGET_TEXT_COPY(out_, text_) strcpy((out_), (text_))
-#define HUD_TARGET_TEXT_APPEND(out_, text_) strcat((out_), (text_))
-#endif
-
-#ifdef XWA_MODERN
-/* With the enhanced camera, the exterior view of the player's craft can show
-   the full HUD. The HUD then treats it like the cockpit view, and the
-   reticle follows the craft's nose, as when the player looks around. */
-#define HUD_EXTERIOR_HIDES_HUD() XwaExteriorHud_HidesHud(g_localPlayer)
-#define HUD_VISIBLE() XwaExteriorHud_HudVisible(g_localPlayer)
-#define HUD_RETICLE_PROJECTED()                                                                              \
-	(g_players[g_localPlayer].lookYawOffset || g_players[g_localPlayer].lookPitchOffset ||                   \
-	 XwaExteriorHud_Shown(g_localPlayer))
-#else
-#define HUD_EXTERIOR_HIDES_HUD() g_players[g_localPlayer].viewState.externalCameraActive
-#define HUD_VISIBLE() g_players[g_localPlayer].hudEnabled
-#define HUD_RETICLE_PROJECTED()                                                                              \
-	(g_players[g_localPlayer].lookYawOffset || g_players[g_localPlayer].lookPitchOffset)
-#endif
-
-#ifndef XWA_MODERN
-#define XWA_HUD_STDCALL __stdcall
-__declspec(dllimport) void XWA_HUD_STDCALL OutputDebugStringA(const char* lpOutputString);
-typedef struct HudLocalTime {
-	uint16_t year;
-	uint16_t month;
-	uint16_t dayOfWeek;
-	uint16_t day;
-	uint16_t hour;
-	uint16_t minute;
-	uint16_t second;
-	uint16_t milliseconds;
-} HudLocalTime;
-__declspec(dllimport) void XWA_HUD_STDCALL GetLocalTime(HudLocalTime* localTime);
-// GLOBAL: XWA 0x5A90B0
-void(XWA_HUD_STDCALL* g_GetLocalTime)(HudLocalTime* localTime) = GetLocalTime;
-// GLOBAL: XWA 0x5A90B4
-void(XWA_HUD_STDCALL* g_OutputDebugStringA)(const char* lpOutputString) = OutputDebugStringA;
-#define XWA_HUD_OUTPUT_DEBUG_STRING g_OutputDebugStringA
-#else
-#define XWA_HUD_STDCALL
-static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", outputString); }
-#define XWA_HUD_OUTPUT_DEBUG_STRING OutputDebugStringA
 #endif
 
 // GLOBAL: XWA 0x5A99B4
-const float flt_5A99B4 = 0.000030518499f;
+const float g_hudCameraQ15ToFloatScale = 0.000030518499f;
 
 // GLOBAL: XWA 0x9B6340
 HudInFlightMessageRecord g_systemMessagePane;
@@ -141,8 +77,6 @@ HudInFlightMessageRecord g_systemMessagePane;
 HudInFlightMessageRecord g_flightGroupMessagePane;
 // GLOBAL: XWA 0x7C9DC0
 HudInFlightMessageRecord g_readyMessagePaneQueue[11];
-// GLOBAL: XWA 0x6003B8
-uint16_t g_messageLogWriteIndex = 0xffff;
 // GLOBAL: XWA 0x782828
 uint16_t g_messageLogTotalCount;
 // GLOBAL: XWA 0x78282C
@@ -176,7 +110,7 @@ int g_unusedFlightMessagePaneLayout505;
 // GLOBAL: XWA 0x8BF38C
 int g_unusedFlightMessagePaneLayout150;
 // GLOBAL: XWA 0x808126
-uint16_t g_unusedReadyMessagePaneInitialState;
+uint16_t g_unusedReadyMessagePaneInitialState = 0;
 // GLOBAL: XWA 0x808134
 int g_targetDescriptionMessageId;
 // GLOBAL: XWA 0x9B6320
@@ -198,10 +132,15 @@ const uint8_t g_messageTextPrefixColorCodes[24] = {
 const uint8_t g_messageSenderIffColorCodes[8] = {
 	0x52, 0x4a, 0x46, 0x4e, 0x4a, 0x56, 0x00, 0x00,
 };
-// GLOBAL: XWA 0x5B6898
+#ifdef XWA_MODERN
 const char g_messageLogLineFormat[] = "%s\t%d:%d:%d\n";
-// GLOBAL: XWA 0x5B68AC
 const char g_messageLogFileNameFormat[] = "msglog%d.txt";
+#else
+// GLOBAL: XWA 0x5B6898
+const char g_messageLogLineFormat[] = "%s\t%ld:%ld:%ld\n";
+// GLOBAL: XWA 0x5B68AC
+const char g_messageLogFileNameFormat[] = "msglog%ld.txt";
+#endif
 // GLOBAL: XWA 0x80DB80
 PlayerFlightTransientTimers g_playerFlightTransientTimers[8];
 // GLOBAL: XWA 0x910788
@@ -239,11 +178,11 @@ const float g_hudQuadBaseSize = 256.0f;
 // GLOBAL: XWA 0x5A99BC
 const float g_hudFpsAverageScale = 0.25f;
 // GLOBAL: XWA 0x5A9AC4
-const float flt_5A9AC4 = 225.0f;
+const float g_hudPingIndicatorY = 225.0f;
 // GLOBAL: XWA 0x5A9AC8
-const float flt_5A9AC8 = 5.0f;
+const float g_hudNetworkIndicatorX = 5.0f;
 // GLOBAL: XWA 0x5A9ACC
-const float flt_5A9ACC = 230.0f;
+const float g_hudLagIndicatorY = 230.0f;
 // GLOBAL: XWA 0x5B5334
 // Elements 0-11 default to enabled, matching the original's static data segment at
 // 0x5B5334 (12 x {enabled=1}). The initial HUD state (e.g. the CMD/3D-CRT inset gated
@@ -253,6 +192,7 @@ HudElementEnabled g_hudElementEnabled[12] = {
 	{ 1, { 0, 0, 0 } }, { 1, { 0, 0, 0 } }, { 1, { 0, 0, 0 } }, { 1, { 0, 0, 0 } },
 	{ 1, { 0, 0, 0 } }, { 1, { 0, 0, 0 } }, { 1, { 0, 0, 0 } }, { 1, { 0, 0, 0 } },
 };
+// GLOBAL: XWA 0x68C0E8
 HudDrawTarget g_defaultHudDrawTarget;
 // GLOBAL: XWA 0x5B5314
 HudDrawTarget* g_drawTarget = &g_defaultHudDrawTarget;
@@ -263,20 +203,22 @@ uint16_t* g_curImagePalette;
 // GLOBAL: XWA 0x68C880
 uint8_t* g_curImageRLE;
 // GLOBAL: XWA 0x68C884
-uint16_t g_curImageWidth;
+static uint16_t g_curImageWidth;
 // GLOBAL: XWA 0x68C888
-uint16_t g_curImageHeight;
+static uint16_t g_curImageHeight;
 // GLOBAL: XWA 0x68C88C
 int g_curImageRunRemaining;
 // GLOBAL: XWA 0x68C890
 struct Sprite* g_curImage;
 // GLOBAL: XWA 0x68C93C
 uint8_t g_hudUseAlphaSpriteAtlas10100;
+// GLOBAL: XWA 0x5A9698
+static const int g_cockpitMaskRleBufferSize = 8000;
 // GLOBAL: XWA 0x5A969C
 int g_hudAlphaSpriteGroupOffset = 100;
 // GLOBAL: XWA 0x5A9608
 uint16_t g_shieldSilhouetteSpriteIdByObjectType[72] = {
-#include "shield_silhouettes.inc"
+#include "xwa/flight/hud/shield_silhouettes.inc"
 };
 // GLOBAL: XWA 0x68C550
 int32_t g_reticleLaserHardpointCount;
@@ -300,6 +242,10 @@ int g_reticleDrawX;
 int g_reticleDrawY;
 // GLOBAL: XWA 0x68C924
 uint8_t g_hudLaserChargeDisplayDrawn;
+// GLOBAL: XWA 0x68C944
+uint32_t g_hudLaserBankCount;
+// GLOBAL: XWA 0x68C948
+uint32_t g_hudIonBankCount;
 // GLOBAL: XWA 0x5A96E4
 int g_reticleAimPointDistanceBias = 40;
 // GLOBAL: XWA 0x68BFE8
@@ -311,13 +257,13 @@ int g_hudEnergyBankLaserSelector = 0;
 // GLOBAL: XWA 0x5A96A4
 int g_hudEnergyBankIonSelector = 1;
 // GLOBAL: XWA 0x5B5304
-uint16_t g_hudEnergyChargeTripleSegmentStepX = 7;
+static uint16_t g_hudEnergyChargeTripleSegmentStepX = 7;
 // GLOBAL: XWA 0x5B5308
-uint16_t g_hudEnergyChargeTripleInitialBackstepX = 17;
+static uint16_t g_hudEnergyChargeTripleInitialBackstepX = 17;
 // GLOBAL: XWA 0x5B530C
-uint16_t g_hudEnergyChargeNonTripleSegmentStepX = 10;
+static uint16_t g_hudEnergyChargeNonTripleSegmentStepX = 10;
 // GLOBAL: XWA 0x5B5310
-uint16_t g_hudEnergyChargeNonTripleInitialBackstepX = 24;
+static uint16_t g_hudEnergyChargeNonTripleInitialBackstepX = 24;
 // GLOBAL: XWA 0x5A96A8
 int g_hudEnergyBarHighChargeSpriteOffset = 0;
 // GLOBAL: XWA 0x5A96AC
@@ -327,11 +273,11 @@ int g_hudEnergyBarTripleBankSpriteOffset = 600;
 // GLOBAL: XWA 0x5A96C0
 uint32_t g_hudEnergyBarMaxSegments = 6;
 // GLOBAL: XWA 0x5A96C4
-uint16_t g_hudBeamChargeUnitsPerSegment = 1000;
+const int16_t g_hudBeamChargeUnitsPerSegment = 1000;
 // GLOBAL: XWA 0x5A96C8
-uint16_t g_hudBeamChargeColorBandUnits = 333;
+const int16_t g_hudBeamChargeColorBandUnits = 333;
 // GLOBAL: XWA 0x5A96CC
-uint16_t g_hudBeamChargeSegmentCount = 9;
+const int16_t g_hudBeamChargeSegmentCount = 9;
 // GLOBAL: XWA 0x5A96BC
 int g_hudWeaponModeWarhead = 1;
 // GLOBAL: XWA 0x5A9750
@@ -353,9 +299,9 @@ const uint32_t g_hudSubsystemBeamLabelSurfaceHeight = 10;
 // GLOBAL: XWA 0x68C928
 uint8_t g_hudShieldPercentLabelsInitialized;
 // GLOBAL: XWA 0x68C958
-uint16_t g_hudShieldFrontPercentCached;
+static uint16_t g_hudShieldFrontPercentCached;
 // GLOBAL: XWA 0x68C95C
-uint16_t g_hudShieldRearPercentCached;
+static uint16_t g_hudShieldRearPercentCached;
 // GLOBAL: XWA 0x8D6BA0
 uint8_t g_lastShieldDamageSide;
 // GLOBAL: XWA 0x5B52C0
@@ -399,29 +345,29 @@ void* g_hudFlightGroupMessagePaneSurface;
 // GLOBAL: XWA 0x68C570
 void* g_hudReadyMessagePaneSurface;
 // GLOBAL: XWA 0x5A96E8
-int g_hudSystemMessagePaneSurfaceWidth = 470;
+const int g_hudSystemMessagePaneSurfaceWidth = 470;
 // GLOBAL: XWA 0x5A96EC
-int g_hudSystemMessagePaneSurfaceHeight = 11;
+const int g_hudSystemMessagePaneSurfaceHeight = 11;
 // GLOBAL: XWA 0x5A96F0
-int g_hudFlightGroupMessagePaneSurfaceWidth = 380;
+const int g_hudFlightGroupMessagePaneSurfaceWidth = 380;
 // GLOBAL: XWA 0x5A96F4
-int g_hudFlightGroupMessagePaneSurfaceHeight = 11;
+const int g_hudFlightGroupMessagePaneSurfaceHeight = 11;
 // GLOBAL: XWA 0x5A96F8
-int g_hudReadyMessagePaneSurfaceWidth = 420;
+const int g_hudReadyMessagePaneSurfaceWidth = 420;
 // GLOBAL: XWA 0x5A96FC
-int g_hudReadyMessagePaneSurfaceHeight = 47;
+const int g_hudReadyMessagePaneSurfaceHeight = 47;
 // GLOBAL: XWA 0x68C5C4
-int16_t g_hudSystemMessagePaneX;
+static int16_t g_hudSystemMessagePaneX;
 // GLOBAL: XWA 0x68C5C8
-int16_t g_hudSystemMessagePaneY;
+static int16_t g_hudSystemMessagePaneY;
 // GLOBAL: XWA 0x68C5CC
-int16_t g_hudFlightGroupMessagePaneX;
+static int16_t g_hudFlightGroupMessagePaneX;
 // GLOBAL: XWA 0x68C5D0
-int16_t g_hudFlightGroupMessagePaneY;
+static int16_t g_hudFlightGroupMessagePaneY;
 // GLOBAL: XWA 0x68C5D4
-int16_t g_hudReadyMessagePaneX;
+static int16_t g_hudReadyMessagePaneX;
 // GLOBAL: XWA 0x68C5D8
-int16_t g_hudReadyMessagePaneY;
+static int16_t g_hudReadyMessagePaneY;
 // GLOBAL: XWA 0x5B5318
 uint32_t g_hudColors[7] = {
 	0xffffffffu, 0xffffffffu, 0xff6464ffu, 0xfff06b00u, 0xff2b41ffu, 0xff641400u, 0xff10bc00u,
@@ -437,53 +383,53 @@ int g_hudCenterX;
 // GLOBAL: XWA 0x68C524
 int g_hudCenterY;
 // GLOBAL: XWA 0x68C5BC
-int g_hudTargetInsetWidth;
+static uint16_t g_hudTargetInsetWidth;
 // GLOBAL: XWA 0x68C5C0
-int g_hudTargetInsetHeight;
+static uint16_t g_hudTargetInsetHeight;
 // GLOBAL: XWA 0x68C7AC
-int g_hudCmdFrameY;
+static uint16_t g_hudCmdFrameY;
 // GLOBAL: XWA 0x68C6BC
-uint16_t g_hudRadarScopeOffsetX;
+static uint16_t g_hudRadarScopeOffsetX;
 // GLOBAL: XWA 0x68C6C0
-uint16_t g_hudRadarScopeOffsetY;
+static uint16_t g_hudRadarScopeOffsetY;
 // GLOBAL: XWA 0x68C704
-uint16_t g_hudRadarFrameLeftOffsetX;
+static uint16_t g_hudRadarFrameLeftOffsetX;
 // GLOBAL: XWA 0x68C708
-uint16_t g_hudRadarFrameRightOffsetX;
+static uint16_t g_hudRadarFrameRightOffsetX;
 // GLOBAL: XWA 0x68C70C
-uint16_t g_hudRadarFrameOffsetY;
+static uint16_t g_hudRadarFrameOffsetY;
 // GLOBAL: XWA 0x68C6C4
-int g_hudLaserThreatSlot0OffsetX;
+static uint16_t g_hudLaserThreatSlot0OffsetX;
 // GLOBAL: XWA 0x68C6C8
-int g_hudLaserThreatSlot0OffsetY;
+static uint16_t g_hudLaserThreatSlot0OffsetY;
 // GLOBAL: XWA 0x68C6CC
-int g_hudWarheadThreatSlot0OffsetX;
+static uint16_t g_hudWarheadThreatSlot0OffsetX;
 // GLOBAL: XWA 0x68C6D0
-int g_hudWarheadThreatSlot0OffsetY;
+static uint16_t g_hudWarheadThreatSlot0OffsetY;
 // GLOBAL: XWA 0x68C6D4
-int g_hudLaserThreatSlot1OffsetX;
+static uint16_t g_hudLaserThreatSlot1OffsetX;
 // GLOBAL: XWA 0x68C6D8
-int g_hudLaserThreatSlot1OffsetY;
+static uint16_t g_hudLaserThreatSlot1OffsetY;
 // GLOBAL: XWA 0x68C6DC
-int g_hudWarheadThreatSlot1OffsetX;
+static uint16_t g_hudWarheadThreatSlot1OffsetX;
 // GLOBAL: XWA 0x68C6E0
-int g_hudWarheadThreatSlot1OffsetY;
+static uint16_t g_hudWarheadThreatSlot1OffsetY;
 // GLOBAL: XWA 0x68C6E4
-int g_hudLaserThreatSlot2OffsetX;
+static uint16_t g_hudLaserThreatSlot2OffsetX;
 // GLOBAL: XWA 0x68C6E8
-int g_hudLaserThreatSlot2OffsetY;
+static uint16_t g_hudLaserThreatSlot2OffsetY;
 // GLOBAL: XWA 0x68C6EC
-int g_hudWarheadThreatSlot2OffsetX;
+static uint16_t g_hudWarheadThreatSlot2OffsetX;
 // GLOBAL: XWA 0x68C6F0
-int g_hudWarheadThreatSlot2OffsetY;
+static uint16_t g_hudWarheadThreatSlot2OffsetY;
 // GLOBAL: XWA 0x68C6F4
-int g_hudLaserThreatSlot3OffsetX;
+static uint16_t g_hudLaserThreatSlot3OffsetX;
 // GLOBAL: XWA 0x68C6F8
-int g_hudLaserThreatSlot3OffsetY;
+static uint16_t g_hudLaserThreatSlot3OffsetY;
 // GLOBAL: XWA 0x68C6FC
-int g_hudWarheadThreatSlot3OffsetX;
+static uint16_t g_hudWarheadThreatSlot3OffsetX;
 // GLOBAL: XWA 0x68C700
-int g_hudWarheadThreatSlot3OffsetY;
+static uint16_t g_hudWarheadThreatSlot3OffsetY;
 // GLOBAL: XWA 0x5A9700
 const uint32_t g_hudReticleWarheadCountSurfaceWidth = 40;
 // GLOBAL: XWA 0x5A9704
@@ -493,39 +439,39 @@ const uint32_t g_hudWarheadCountTextSurfaceWidth = 75;
 // GLOBAL: XWA 0x5A970C
 const uint32_t g_hudWarheadCountTextSurfaceHeight = 11;
 // GLOBAL: XWA 0x68C6B0
-int g_hudWarheadCountLeftReticleOffsetX;
+static uint16_t g_hudWarheadCountLeftReticleOffsetX;
 // GLOBAL: XWA 0x68C6B4
-int g_hudWarheadCountRightReticleOffsetX;
+static uint16_t g_hudWarheadCountRightReticleOffsetX;
 // GLOBAL: XWA 0x68C6B8
-int g_hudWarheadCountReticleOffsetY;
+static uint16_t g_hudWarheadCountReticleOffsetY;
 // GLOBAL: XWA 0x5A9710
 const uint32_t g_hudShieldPercentTextSurfaceWidth = 30;
 // GLOBAL: XWA 0x5A9714
 const uint32_t g_hudShieldPercentTextSurfaceHeight = 11;
 // GLOBAL: XWA 0x68C6A0
-uint16_t g_hudFrontShieldPercentTextX;
+static uint16_t g_hudFrontShieldPercentTextX;
 // GLOBAL: XWA 0x68C6A4
-uint16_t g_hudFrontShieldPercentTextY;
+static uint16_t g_hudFrontShieldPercentTextY;
 // GLOBAL: XWA 0x68C6A8
-uint16_t g_hudRearShieldPercentTextX;
+static uint16_t g_hudRearShieldPercentTextX;
 // GLOBAL: XWA 0x68C6AC
-uint16_t g_hudRearShieldPercentTextY;
+static uint16_t g_hudRearShieldPercentTextY;
 // GLOBAL: XWA 0x68C5E8
-uint16_t g_hudSubsystemLabelLaserX;
+static uint16_t g_hudSubsystemLabelLaserX;
 // GLOBAL: XWA 0x68C5EC
-uint16_t g_hudSubsystemLabelLaserY;
+static uint16_t g_hudSubsystemLabelLaserY;
 // GLOBAL: XWA 0x68C5F0
-uint16_t g_hudSubsystemLabelShieldX;
+static uint16_t g_hudSubsystemLabelShieldX;
 // GLOBAL: XWA 0x68C5F4
-uint16_t g_hudSubsystemLabelShieldY;
+static uint16_t g_hudSubsystemLabelShieldY;
 // GLOBAL: XWA 0x68C5F8
-uint16_t g_hudSubsystemLabelEngineY;
+static uint16_t g_hudSubsystemLabelEngineY;
 // GLOBAL: XWA 0x68C5FC
-uint16_t g_hudSubsystemLabelEngineX;
+static uint16_t g_hudSubsystemLabelEngineX;
 // GLOBAL: XWA 0x68C600
-uint16_t g_hudSubsystemLabelBeamX;
+static uint16_t g_hudSubsystemLabelBeamX;
 // GLOBAL: XWA 0x68C604
-uint16_t g_hudSubsystemLabelBeamY;
+static uint16_t g_hudSubsystemLabelBeamY;
 // GLOBAL: XWA 0x5A9718
 const uint32_t g_hudSpeedTextSurfaceWidth = 75;
 // GLOBAL: XWA 0x5A971C
@@ -551,85 +497,85 @@ const uint32_t g_hudProvingGroundStatusTextSurfaceWidth = 130;
 // GLOBAL: XWA 0x5A974C
 const uint32_t g_hudProvingGroundStatusTextSurfaceHeight = 11;
 // GLOBAL: XWA 0x68C608
-uint16_t g_hudSpeedTextY;
+static uint16_t g_hudSpeedTextY;
 // GLOBAL: XWA 0x68C60C
-uint16_t g_hudSpeedTextX;
+static uint16_t g_hudSpeedTextX;
 // GLOBAL: XWA 0x68C610
-uint16_t g_hudCraftNameTextY;
+static uint16_t g_hudCraftNameTextY;
 // GLOBAL: XWA 0x68C614
-uint16_t g_hudCraftNameTextX;
+static uint16_t g_hudCraftNameTextX;
 // GLOBAL: XWA 0x68C618
-uint16_t g_hudThrottleTextY;
+static uint16_t g_hudThrottleTextY;
 // GLOBAL: XWA 0x68C61C
-uint16_t g_hudThrottleTextX;
+static uint16_t g_hudThrottleTextX;
 // GLOBAL: XWA 0x68C620
-uint16_t g_hudMissionClockTextY;
+static uint16_t g_hudMissionClockTextY;
 // GLOBAL: XWA 0x68C624
-uint16_t g_hudMissionClockTextX;
+static uint16_t g_hudMissionClockTextX;
 // GLOBAL: XWA 0x68C628
-uint16_t g_hudWarheadCountTextY;
+static uint16_t g_hudWarheadCountTextY;
 // GLOBAL: XWA 0x68C62C
-uint16_t g_hudWarheadCountTextX;
+static uint16_t g_hudWarheadCountTextX;
 // GLOBAL: XWA 0x68C630
-uint16_t g_hudDualWarheadCountTextX;
+static uint16_t g_hudDualWarheadCountTextX;
 // GLOBAL: XWA 0x68C634
-uint16_t g_hudCountermeasureCountTextY;
+static uint16_t g_hudCountermeasureCountTextY;
 // GLOBAL: XWA 0x68C638
-uint16_t g_hudCountermeasureCountTextX;
+static uint16_t g_hudCountermeasureCountTextX;
 // GLOBAL: XWA 0x68C63C
-uint16_t g_hudProvingGroundStatusTextX;
+static uint16_t g_hudProvingGroundStatusTextX;
 // GLOBAL: XWA 0x68C640
-uint16_t g_hudProvingGroundStatusTextY;
+static uint16_t g_hudProvingGroundStatusTextY;
 // GLOBAL: XWA 0x68C5DC
-unsigned int g_hudCmdPanelOriginX;
+static int16_t g_hudCmdPanelOriginX;
 // GLOBAL: XWA 0x68C5E0
-unsigned int g_hudCmdPanelOriginY;
+static int16_t g_hudCmdPanelOriginY;
 // GLOBAL: XWA 0x68C64C
-unsigned int g_hudCmdTargetNameTextY;
+static uint16_t g_hudCmdTargetNameTextY;
 // GLOBAL: XWA 0x68C650
-unsigned int g_hudCmdOrderLineY;
+static uint16_t g_hudCmdOrderLineY;
 // GLOBAL: XWA 0x68C654
-unsigned int g_hudCmdShieldLabelX;
+static uint16_t g_hudCmdShieldLabelX;
 // GLOBAL: XWA 0x68C658
-unsigned int g_hudCmdShieldLabelY;
+static uint16_t g_hudCmdShieldLabelY;
 // GLOBAL: XWA 0x68C65C
-unsigned int g_hudCmdShieldPercentX;
+static uint16_t g_hudCmdShieldPercentX;
 // GLOBAL: XWA 0x68C660
-unsigned int g_hudCmdShieldPercentY;
+static uint16_t g_hudCmdShieldPercentY;
 // GLOBAL: XWA 0x68C664
-unsigned int g_hudCmdHullLabelX;
+static uint16_t g_hudCmdHullLabelX;
 // GLOBAL: XWA 0x68C668
-unsigned int g_hudCmdHullLabelY;
+static uint16_t g_hudCmdHullLabelY;
 // GLOBAL: XWA 0x68C66C
-unsigned int g_hudCmdHullPercentX;
+static uint16_t g_hudCmdHullPercentX;
 // GLOBAL: XWA 0x68C670
-unsigned int g_hudCmdHullPercentY;
+static uint16_t g_hudCmdHullPercentY;
 // GLOBAL: XWA 0x68C674
-unsigned int g_hudCmdSystemLabelX;
+static uint16_t g_hudCmdSystemLabelX;
 // GLOBAL: XWA 0x68C678
-unsigned int g_hudCmdSystemLabelY;
+static uint16_t g_hudCmdSystemLabelY;
 // GLOBAL: XWA 0x68C67C
-unsigned int g_hudCmdSystemPercentX;
+static uint16_t g_hudCmdSystemPercentX;
 // GLOBAL: XWA 0x68C680
-unsigned int g_hudCmdSystemPercentY;
+static uint16_t g_hudCmdSystemPercentY;
 // GLOBAL: XWA 0x68C684
-unsigned int g_hudCmdDistanceLabelX;
+static uint16_t g_hudCmdDistanceLabelX;
 // GLOBAL: XWA 0x68C688
-unsigned int g_hudCmdDistanceLabelY;
+static uint16_t g_hudCmdDistanceLabelY;
 // GLOBAL: XWA 0x68C68C
-unsigned int g_hudCmdDistanceValueX;
+static uint16_t g_hudCmdDistanceValueX;
 // GLOBAL: XWA 0x68C690
-unsigned int g_hudCmdDistanceValueY;
+static uint16_t g_hudCmdDistanceValueY;
 // GLOBAL: XWA 0x68C694
-unsigned int g_hudCmdTargetStatusX;
+static uint16_t g_hudCmdTargetStatusX;
 // GLOBAL: XWA 0x68C698
-unsigned int g_hudCmdTargetStatusY;
+static uint16_t g_hudCmdTargetStatusY;
 // GLOBAL: XWA 0x68C69C
-unsigned int g_hudCmdComponentLineY;
+static uint16_t g_hudCmdComponentLineY;
 // GLOBAL: XWA 0x68C8BC
-uint16_t g_hudCmdPanelWidth;
+uint16_t g_hudCmdPanelWidth = 0;
 // GLOBAL: XWA 0x68C8C0
-uint16_t g_hudCmdPanelHeight;
+uint16_t g_hudCmdPanelHeight = 0;
 // GLOBAL: XWA 0x68C914
 void* g_hudCmdTexPixels;
 // GLOBAL: XWA 0x68BD48
@@ -637,15 +583,15 @@ char g_hudTargetNameText[HUD_TARGET_TEXT_SIZE];
 // GLOBAL: XWA 0x68C1C0
 char g_hudTargetStatusText[HUD_TARGET_TEXT_SIZE];
 // GLOBAL: XWA 0x68C844
-unsigned int g_hudTargetShieldDisplayPct;
+uint16_t g_hudTargetShieldDisplayPct = 0;
 // GLOBAL: XWA 0x68C848
-unsigned int g_hudTargetSystemDisplayPct;
+uint16_t g_hudTargetSystemDisplayPct = 0;
 // GLOBAL: XWA 0x68C84C
-unsigned int g_hudTargetHullDisplayPct;
+uint16_t g_hudTargetHullDisplayPct = 0;
 // GLOBAL: XWA 0x68C850
-unsigned int g_hudTargetDistanceWhole;
+uint16_t g_hudTargetDistanceWhole = 0;
 // GLOBAL: XWA 0x68C854
-unsigned int g_hudTargetDistanceFrac;
+uint16_t g_hudTargetDistanceFrac = 0;
 // GLOBAL: XWA 0x5A96B4
 const int g_hudOffscreenTargetTextMargin = 5;
 // GLOBAL: XWA 0x5B12D8
@@ -664,177 +610,177 @@ const unsigned int g_hudFilmRecordingIndicatorSurfaceHeight = 11;
 // GLOBAL: XWA 0x68C5B8
 void* g_hudFilmRecordingIndicatorSurface;
 // GLOBAL: XWA 0x68C644
-uint16_t g_hudFilmRecTextX;
+static uint16_t g_hudFilmRecTextX;
 // GLOBAL: XWA 0x68C648
-uint16_t g_hudFilmRecTextY;
+static uint16_t g_hudFilmRecTextY;
 // GLOBAL: XWA 0x5A9740
-int g_hudMfdSurfaceWidth = 200;
+const int g_hudMfdSurfaceWidth = 200;
 // GLOBAL: XWA 0x5A9744
-int g_hudMfdSurfaceHeight = 11;
+const int g_hudMfdSurfaceHeight = 11;
 // GLOBAL: XWA 0x68C5E4
-int g_hudMfdSurfaceY;
+static uint16_t g_hudMfdSurfaceY;
 // GLOBAL: XWA 0x68C918
-int g_hudMfdTextInsetX;
+uint16_t g_hudMfdTextInsetX = 0;
 // GLOBAL: XWA 0x68C7A4
-int g_hudMfdFrameSideOffsetX;
+static uint16_t g_hudMfdFrameSideOffsetX;
 // GLOBAL: XWA 0x68C7A8
-int g_hudMfdFrameY;
+static uint16_t g_hudMfdFrameY;
 // GLOBAL: XWA 0x68C7B0
-int g_hudLaserChargeSingleY;
+static uint16_t g_hudLaserChargeSingleY;
 // GLOBAL: XWA 0x68C7B4
-int g_hudLaserChargePairLeftOffsetX;
+static uint16_t g_hudLaserChargePairLeftOffsetX;
 // GLOBAL: XWA 0x68C7B8
-int g_hudLaserChargePairRightOffsetX;
+static uint16_t g_hudLaserChargePairRightOffsetX;
 // GLOBAL: XWA 0x68C7BC
-int g_hudLaserChargePairY;
+static uint16_t g_hudLaserChargePairY;
 // GLOBAL: XWA 0x68C7C0
-int g_hudLaserChargeTripleLeftOffsetX;
+static uint16_t g_hudLaserChargeTripleLeftOffsetX;
 // GLOBAL: XWA 0x68C7C4
-int g_hudLaserChargeTripleRightOuterOffsetX;
+static uint16_t g_hudLaserChargeTripleRightOuterOffsetX;
 // GLOBAL: XWA 0x68C7C8
-int g_hudLaserChargeTripleRightInnerOffsetX;
+static uint16_t g_hudLaserChargeTripleRightInnerOffsetX;
 // GLOBAL: XWA 0x68C7CC
-int g_hudLaserChargeTripleY;
+static uint16_t g_hudLaserChargeTripleY;
 // GLOBAL: XWA 0x68C7D0
-int g_hudLaserChargeQuadLeftOffsetX;
+static uint16_t g_hudLaserChargeQuadLeftOffsetX;
 // GLOBAL: XWA 0x68C7D4
-int g_hudLaserChargeQuadRightOffsetX;
+static uint16_t g_hudLaserChargeQuadRightOffsetX;
 // GLOBAL: XWA 0x68C7D8
-int g_hudLaserChargeQuadUpperY;
+static uint16_t g_hudLaserChargeQuadUpperY;
 // GLOBAL: XWA 0x68C7DC
-int g_hudLaserChargeQuadLowerY;
+static uint16_t g_hudLaserChargeQuadLowerY;
 // GLOBAL: XWA 0x68C7E0
-int g_hudLaserChargeFiveLeftOffsetX;
+static uint16_t g_hudLaserChargeFiveLeftOffsetX;
 // GLOBAL: XWA 0x68C7E4
 int g_hudLaserChargeFiveReserved0;
 // GLOBAL: XWA 0x68C7E8
-int g_hudLaserChargeFiveRightOffsetX;
+static uint16_t g_hudLaserChargeFiveRightOffsetX;
 // GLOBAL: XWA 0x68C7EC
-int g_hudLaserChargeFiveUpperY;
+static uint16_t g_hudLaserChargeFiveUpperY;
 // GLOBAL: XWA 0x68C7F0
-int g_hudLaserChargeFiveLowerY;
+static uint16_t g_hudLaserChargeFiveLowerY;
 // GLOBAL: XWA 0x68C7F4
 int g_hudLaserChargeFiveSixReserved0;
 // GLOBAL: XWA 0x68C7F8
 int g_hudLaserChargeFiveSixReserved1;
 // GLOBAL: XWA 0x68C7FC
-int g_hudLaserChargeSixLeftOffsetX;
+static uint16_t g_hudLaserChargeSixLeftOffsetX;
 // GLOBAL: XWA 0x68C800
-int g_hudLaserChargeSixRightOuterOffsetX;
+static uint16_t g_hudLaserChargeSixRightOuterOffsetX;
 // GLOBAL: XWA 0x68C804
-int g_hudLaserChargeSixRightInnerOffsetX;
+static uint16_t g_hudLaserChargeSixRightInnerOffsetX;
 // GLOBAL: XWA 0x68C808
-int g_hudLaserChargeSixUpperY;
+static uint16_t g_hudLaserChargeSixUpperY;
 // GLOBAL: XWA 0x68C80C
-int g_hudLaserChargeSixLowerY;
+static uint16_t g_hudLaserChargeSixLowerY;
 // GLOBAL: XWA 0x68C810
-int g_hudIonChargeYOffsetFromLaser;
+static uint16_t g_hudIonChargeYOffsetFromLaser;
 // GLOBAL: XWA 0x68C814
-int g_hudIonChargeSingleY;
+static uint16_t g_hudIonChargeSingleY;
 // GLOBAL: XWA 0x68C818
-int g_hudIonChargePairLeftOffsetX;
+static uint16_t g_hudIonChargePairLeftOffsetX;
 // GLOBAL: XWA 0x68C81C
-int g_hudIonChargePairRightOffsetX;
+static uint16_t g_hudIonChargePairRightOffsetX;
 // GLOBAL: XWA 0x68C820
-int g_hudIonChargePairY;
+static uint16_t g_hudIonChargePairY;
 // GLOBAL: XWA 0x68C824
-int g_hudIonChargeTripleLeftOffsetX;
+static uint16_t g_hudIonChargeTripleLeftOffsetX;
 // GLOBAL: XWA 0x68C828
-int g_hudIonChargeTripleRightInnerOffsetX;
+static uint16_t g_hudIonChargeTripleRightInnerOffsetX;
 // GLOBAL: XWA 0x68C82C
-int g_hudIonChargeTripleRightOuterOffsetX;
+static uint16_t g_hudIonChargeTripleRightOuterOffsetX;
 // GLOBAL: XWA 0x68C830
-int g_hudIonChargeTripleY;
+static uint16_t g_hudIonChargeTripleY;
 // GLOBAL: XWA 0x68C834
-int g_hudIonChargeQuadLeftOffsetX;
+static uint16_t g_hudIonChargeQuadLeftOffsetX;
 // GLOBAL: XWA 0x68C838
-int g_hudIonChargeQuadRightOffsetX;
+static uint16_t g_hudIonChargeQuadRightOffsetX;
 // GLOBAL: XWA 0x68C83C
-int g_hudIonChargeQuadUpperY;
+static uint16_t g_hudIonChargeQuadUpperY;
 // GLOBAL: XWA 0x68C840
-int g_hudIonChargeQuadLowerY;
+static uint16_t g_hudIonChargeQuadLowerY;
 // GLOBAL: XWA 0x68C76C
-int g_hudBeamGaugeRightOffsetX;
+static uint16_t g_hudBeamGaugeRightOffsetX;
 // GLOBAL: XWA 0x68C770
-int g_hudBeamGaugeBottomOffsetY;
+static uint16_t g_hudBeamGaugeBottomOffsetY;
 // GLOBAL: XWA 0x68C774
-int g_hudBeamIconRightOffsetX;
+static uint16_t g_hudBeamIconRightOffsetX;
 // GLOBAL: XWA 0x68C778
-int g_hudBeamIconBottomOffsetY;
+static uint16_t g_hudBeamIconBottomOffsetY;
 // GLOBAL: XWA 0x68C77C
-int g_hudBeamChargeRightOffsetX;
+static uint16_t g_hudBeamChargeRightOffsetX;
 // GLOBAL: XWA 0x68C780
-int g_hudBeamChargeBottomOffsetY;
+static uint16_t g_hudBeamChargeBottomOffsetY;
 // GLOBAL: XWA 0x68C784
-int g_hudBeamChargeSegmentOffsetY0;
+static uint16_t g_hudBeamChargeSegmentOffsetY0;
 // GLOBAL: XWA 0x68C788
-int g_hudBeamChargeSegmentOffsetY1;
+static uint16_t g_hudBeamChargeSegmentOffsetY1;
 // GLOBAL: XWA 0x68C78C
-int g_hudBeamChargeSegmentOffsetY2;
+static uint16_t g_hudBeamChargeSegmentOffsetY2;
 // GLOBAL: XWA 0x68C790
-int g_hudBeamChargeSegmentOffsetY3;
+static uint16_t g_hudBeamChargeSegmentOffsetY3;
 // GLOBAL: XWA 0x68C794
-int g_hudBeamChargeSegmentOffsetY4;
+static uint16_t g_hudBeamChargeSegmentOffsetY4;
 // GLOBAL: XWA 0x68C798
-int g_hudBeamChargeSegmentOffsetY5;
+static uint16_t g_hudBeamChargeSegmentOffsetY5;
 // GLOBAL: XWA 0x68C79C
-int g_hudBeamChargeSegmentOffsetY6;
+static uint16_t g_hudBeamChargeSegmentOffsetY6;
 // GLOBAL: XWA 0x68C7A0
-int g_hudBeamChargeSegmentOffsetY7;
+static uint16_t g_hudBeamChargeSegmentOffsetY7;
 // GLOBAL: XWA 0x68C73C
-int g_hudShieldGaugeSideOffsetX;
+static uint16_t g_hudShieldGaugeSideOffsetX;
 // GLOBAL: XWA 0x68C740
-int g_hudShieldGaugeBottomOffsetY;
+static uint16_t g_hudShieldGaugeBottomOffsetY;
 // GLOBAL: XWA 0x68C748
-uint16_t g_hudShieldLayoutInitOnlyY;
+static uint16_t g_hudShieldLayoutInitOnlyY;
 // GLOBAL: XWA 0x5A9990
 const double g_hudPowerBeamReserveStep = 3.33;
 // GLOBAL: XWA 0x68C754
-int g_hudShieldHullIconSideOffsetX;
+static uint16_t g_hudShieldHullIconSideOffsetX;
 // GLOBAL: XWA 0x68C750
-int g_hudShieldHullIconBottomOffsetY;
+static uint16_t g_hudShieldHullIconBottomOffsetY;
 // GLOBAL: XWA 0x68C758
-int g_hudShieldBarSideOffsetX;
+static uint16_t g_hudShieldBarSideOffsetX;
 // GLOBAL: XWA 0x68C75C
-int g_hudShieldFrontUpperBarY;
+static uint16_t g_hudShieldFrontUpperBarY;
 // GLOBAL: XWA 0x68C760
-int g_hudShieldFrontLowerBarY;
+static uint16_t g_hudShieldFrontLowerBarY;
 // GLOBAL: XWA 0x68C764
-int g_hudShieldRearUpperBarY;
+static uint16_t g_hudShieldRearUpperBarY;
 // GLOBAL: XWA 0x68C768
-int g_hudShieldRearLowerBarY;
+static uint16_t g_hudShieldRearLowerBarY;
 // GLOBAL: XWA 0x68C710
-int g_hudPowerLaserPipX;
+static uint16_t g_hudPowerLaserPipX;
 // GLOBAL: XWA 0x68C714
-int g_hudPowerLaserPipTopY;
+static uint16_t g_hudPowerLaserPipTopY;
 // GLOBAL: XWA 0x68C718
-int g_hudPowerShieldPipX;
+static uint16_t g_hudPowerShieldPipX;
 // GLOBAL: XWA 0x68C71C
-int g_hudPowerShieldPipTopY;
+static uint16_t g_hudPowerShieldPipTopY;
 // GLOBAL: XWA 0x68C720
-int g_hudPowerBeamPipRightOffsetX;
+static uint16_t g_hudPowerBeamPipRightOffsetX;
 // GLOBAL: XWA 0x68C724
-int g_hudPowerBeamPipTopY;
+static uint16_t g_hudPowerBeamPipTopY;
 // GLOBAL: XWA 0x68C728
-int g_hudPowerReservePipRightOffsetX;
+static uint16_t g_hudPowerReservePipRightOffsetX;
 // GLOBAL: XWA 0x68C72C
-int g_hudPowerBeamReserveTopY;
+static uint16_t g_hudPowerBeamReserveTopY;
 // GLOBAL: XWA 0x68C730
-int g_hudPowerUnallocatedPipTopY;
+static uint16_t g_hudPowerUnallocatedPipTopY;
 // GLOBAL: XWA 0x68C734
-int g_hudPowerPipSpacingY;
+static uint16_t g_hudPowerPipSpacingY;
 // GLOBAL: XWA 0x68C738
-int g_hudPowerReservePipSpacingY;
+static uint16_t g_hudPowerReservePipSpacingY;
 // GLOBAL: XWA 0x68C8B4
 uint16_t g_hudMfdPaneWidth;
 // GLOBAL: XWA 0x68C8B8
 uint16_t g_hudMfdPaneHeight;
 // GLOBAL: XWA 0x68C8A8
-uint16_t g_mfdCommandMenuNumberX;
+static uint16_t g_mfdCommandMenuNumberX;
 // GLOBAL: XWA 0x68C8AC
-uint16_t g_mfdCommandMenuTextX;
+static uint16_t g_mfdCommandMenuTextX;
 // GLOBAL: XWA 0x68C8B0
-uint16_t g_mfdCommandMenuLineExtraSpacingY;
+static uint16_t g_mfdCommandMenuLineExtraSpacingY;
 // GLOBAL: XWA 0x68C90C
 void* g_hudMfdLeftTexPixels;
 // GLOBAL: XWA 0x68C910
@@ -939,32 +885,32 @@ const char g_mfdCraftListStatusLetters[11] = "CJNRFCJNRF";
 // GLOBAL: XWA 0x5BA32C
 int16_t g_mfdFriendlyCraftSelectedRowCache = -1;
 // GLOBAL: XWA 0x68C8C8
-uint16_t g_mfdFriendlyCraftShieldHullHeaderX;
+static int16_t g_mfdFriendlyCraftShieldHullHeaderX;
 // GLOBAL: XWA 0x68C8C4
-uint16_t g_mfdFriendlyCraftLayoutInitOnlyX;
+static uint16_t g_mfdFriendlyCraftLayoutInitOnlyX;
 // GLOBAL: XWA 0x68C8CC
-uint16_t g_mfdFriendlyCraftNameColumnWidth;
+static uint16_t g_mfdFriendlyCraftNameColumnWidth;
 // GLOBAL: XWA 0x68C8D0
-uint16_t g_mfdFriendlyCraftTargetColumnWidth;
+static uint16_t g_mfdFriendlyCraftTargetColumnWidth;
 typedef MfdFriendlyCraftPageState MfdFlightGroupsPageState;
 // GLOBAL: XWA 0x749B08
 MfdFlightGroupsPageState g_mfdFlightGroupsPageState;
 // GLOBAL: XWA 0x5BA330
 int16_t g_mfdFlightGroupsSelectedRowCache = -1;
 // GLOBAL: XWA 0x68C8D4
-uint16_t g_mfdFlightGroupsNameColumnWidth;
+static uint16_t g_mfdFlightGroupsNameColumnWidth;
 // GLOBAL: XWA 0x68C8D8
-uint16_t g_mfdFlightGroupsShieldHullHeaderX;
+static int16_t g_mfdFlightGroupsShieldHullHeaderX;
 // GLOBAL: XWA 0x68C8DC
-uint16_t g_mfdFlightGroupsShieldHullValueX;
+static int16_t g_mfdFlightGroupsShieldHullValueX;
 // GLOBAL: XWA 0x68C8E0
-uint16_t g_mfdFlightGroupsTargetColumnX;
+static uint16_t g_mfdFlightGroupsTargetColumnX;
 // GLOBAL: XWA 0x68C8E4
-uint16_t g_mfdFlightGroupsTargetColumnWidth;
+static uint16_t g_mfdFlightGroupsTargetColumnWidth;
 // GLOBAL: XWA 0x68C8E8
-uint16_t g_mfdFlightGroupsStatusColumnX;
+static int16_t g_mfdFlightGroupsStatusColumnX;
 // GLOBAL: XWA 0x68C8EC
-uint16_t g_mfdFlightGroupsStatusColumnWidth;
+static uint16_t g_mfdFlightGroupsStatusColumnWidth;
 // GLOBAL: XWA 0x5B4A48
 const uint16_t g_mfdGoalsDisplayStateBySectionType[4][3] = {
 	{ 2, 1, 1 },
@@ -1021,10 +967,7 @@ uint8_t* g_cockpitMaskBitmap;
 // GLOBAL: XWA 0x68C89C
 uint8_t* g_cockpitMaskRle;
 // GLOBAL: XWA 0x68BD20
-HudCockpitMaskSprite g_hudCockpitMaskSprites[6] = {
-	{ 0x4ee8, 0, 0 },           { 0x4e84, 0x0213, 0 }, { 0x4fb0, 0x005e, 0 },
-	{ 0x50dc, 0x00c2, 0x0167 }, { 0x5014, 0x014f, 0 }, { 0x5078, 0x01b9, 0x014f },
-};
+static HudCockpitMaskSprite g_hudCockpitMaskSprites[6];
 // GLOBAL: XWA 0x5B6720
 uint8_t g_radarEllipseClampTable[74];
 // GLOBAL: XWA 0x68C8F0
@@ -1050,13 +993,13 @@ RadarBlip g_radarAftBlipBufferA[48];
 RadarBlip g_radarAftBlipBufferB[48];
 #endif
 // GLOBAL: XWA 0x68C858
-RadarBlipCount g_radarForeBlipCount;
+static uint16_t g_radarForeBlipCount;
 // GLOBAL: XWA 0x68C85C
-RadarBlipCount g_radarAftBlipCount;
+static uint16_t g_radarAftBlipCount;
 // GLOBAL: XWA 0x68C860
-uint16_t g_radarForePrevBlipCount;
+uint16_t g_radarForePrevBlipCount = 0;
 // GLOBAL: XWA 0x68C864
-uint16_t g_radarAftPrevBlipCount;
+uint16_t g_radarAftPrevBlipCount = 0;
 // GLOBAL: XWA 0x68C868
 RadarBlip* g_radarForeEraseBlips;
 // GLOBAL: XWA 0x68C86C
@@ -1078,13 +1021,13 @@ int16_t radarx;
 // GLOBAL: XWA 0x68C8F8
 int16_t radary;
 // GLOBAL: XWA 0x68C8FC
-uint16_t g_radarTargetMarkerDrawX;
+uint16_t g_radarTargetMarkerDrawX = 0;
 // GLOBAL: XWA 0x68C900
-uint16_t g_radarTargetMarkerDrawY;
+uint16_t g_radarTargetMarkerDrawY = 0;
 // GLOBAL: XWA 0x68C904
-int16_t g_radarTargetMarkerRestoreX;
+int16_t g_radarTargetMarkerRestoreX = 0;
 // GLOBAL: XWA 0x68C908
-int16_t g_radarTargetMarkerRestoreY;
+int16_t g_radarTargetMarkerRestoreY = 0;
 
 // ---- file-local data/type declarations hoisted for address-order layout ----
 
@@ -1097,7 +1040,9 @@ static const unsigned int g_mfdCommandSubMenuRowByItem[6] = { 0, 10, 20, 30, 40,
 
 // HUD message id / voice-variant tables for the attack command, indexed by the
 // command-menu item. XWA 0x5A97F0 and 0x5A9800.
+// GLOBAL: XWA 0x5A97F0
 static const uint16_t g_mfdAttackRadioMsgId[8] = { 162, 164, 165, 166, 167, 160, 161, 157 };
+// GLOBAL: XWA 0x5A9800
 static const uint16_t g_mfdAttackRadioMsgArg[8] = { 6, 6, 6, 6, 11, 4, 5, 3 };
 
 // GLOBAL: XWA 0x5B4B10
@@ -1126,130 +1071,65 @@ enum {
 	GOALS_AMOUNT_ALL_EXCEPT_PLAYER = 8
 };
 
-typedef struct HudOffscreenTargetMarker {
-	int x;
-	int y;
-	uint16_t spriteId;
-	uint8_t drawText;
-	uint8_t targetBehind;
-} HudOffscreenTargetMarker;
-
 // ---- forward declarations for functions used before their definition ----
 static int16_t goals_ExtraLineIfWouldWrap(const char* text);
 static const char* goals_GetObjectTypeDisplayName(uint16_t objectType, int plural);
-static __inline int Hud_AbsLookDegreesFromOffset(int16_t offset);
 void Hud_DrawRadarBlips(void);
-static inline CraftData* Hud_GetCraftPointerInlined(void);
-static __inline CraftData*
-Hud_GetCraftPointerInlinedWithDebug(void(XWA_HUD_STDCALL* debugOutput)(const char*));
-static __inline void Hud_ClearSoftwareTextPane(void* surface, int width, int height);
-static int16_t Hud_EmitBoxOverlayQuadHW(float left, float top, float right, float bottom, float depthZ,
-										uint32_t color);
-static void Hud_FlushBoxOverlayBatchHW(void);
-static void Hud_FlushBoxOverlayBatchIfNeededHW(int neededVertices, int neededTriangles);
-static int Hud_EmitClippedBoxOverlayQuadHW(int left, int top, int right, int bottom, float depthZ,
-										   uint32_t color, int16_t* result);
-static __inline void Mfd_SetupPaneRenderTarget(int mfdSide, void* mfdSurface);
-
-static __inline int16_t Hud_EmitBoxOverlayQuadHW(float left, float top, float right, float bottom,
-												 float depthZ, uint32_t color) {
-	int baseVertex;
-	int triIndex;
-	int i;
-
-	baseVertex = g_d3dVertexCount;
-
-	g_flightVertexBuffer[baseVertex].sx = g_flightVpOriginX + left;
-	g_flightVertexBuffer[baseVertex].sy = g_flightVpOriginY + top;
-	g_flightVertexBuffer[baseVertex + 1].sx = g_flightVpOriginX + right;
-	g_flightVertexBuffer[baseVertex + 1].sy = g_flightVpOriginY + top;
-	g_flightVertexBuffer[baseVertex + 2].sx = g_flightVpOriginX + right;
-	g_flightVertexBuffer[baseVertex + 2].sy = g_flightVpOriginY + bottom;
-	g_flightVertexBuffer[baseVertex + 3].sx = g_flightVpOriginX + left;
-	g_flightVertexBuffer[baseVertex + 3].sy = g_flightVpOriginY + bottom;
-
-	for (i = 0; i < 4; ++i) {
-		D3DTLVERTEX* vert;
-
-		vert = &g_flightVertexBuffer[baseVertex + i];
-		vert->sz = depthZ;
-		vert->rhw = depthZ;
-		vert->tu = 0.0f;
-		vert->tv = 0.0f;
-		vert->color = color;
-		vert->specular = 0;
-	}
-
-	triIndex = g_d3dIndexCount;
-	g_triBuffer[triIndex].v0 = baseVertex;
-	g_triBuffer[triIndex].v1 = baseVertex + 1;
-	g_triBuffer[triIndex].v2 = baseVertex + 2;
-	g_triBuffer[triIndex].texture = NULL;
-	g_triBuffer[triIndex].flags = 0x8000;
-	g_triBuffer[triIndex + 1].v0 = baseVertex;
-	g_triBuffer[triIndex + 1].v1 = baseVertex + 2;
-	g_triBuffer[triIndex + 1].v2 = baseVertex + 3;
-	g_triBuffer[triIndex + 1].texture = NULL;
-	g_triBuffer[triIndex + 1].flags = 0x8000;
-
-	g_d3dIndexCount += 2;
-	g_d3dVertexCount += 4;
-	return (int16_t)g_d3dVertexCount;
-}
+static __inline void Hud_ClearTextBox(void* surface, int width, int height);
 
 // FUNCTION: XWA 0x448BE0
-int16_t Hud_DrawBoxOverlayHW(int x, int y, int width, int height, int colorIdx, int depth) {
-	const RgbTriplet* rgb;
+void Hud_DrawBoxOverlayHW(int x, int y, int width, int height, int colorIdx, int depth) {
 	uint32_t color;
 	float depthZ;
 	int right;
 	int bottom;
 	int cornerWidth;
 	int cornerHeight;
-	int16_t result = 0;
+	int start;
+	int end;
+	int i;
 
 	if (depth == 1 && width == 4 && height == 4) {
-		int left;
-		int top;
-		int markerRight;
-		int markerBottom;
+#ifdef XWA_MODERN
+		XwaHudTargetMarker_Draw(x, y, colorIdx);
+#else
+		uint8_t savedBgColor;
+		uint16_t left;
+		uint16_t top;
 
-		left = x;
-		top = y;
-		markerRight = x + 4;
-		markerBottom = y + 4;
-
-		rgb = &g_swPalette[colorIdx];
-		color = 4u * ((uint32_t)rgb->b + (((((uint32_t)rgb->r - 64u) << 8) + (uint32_t)rgb->g) << 8));
-		Hud_FlushBoxOverlayBatchIfNeededHW(16, 8);
-		result = (int16_t)g_d3dVertexCount;
-		Hud_EmitClippedBoxOverlayQuadHW(left, top, markerRight, top + 1, 1.0f, color, &result);
-		Hud_EmitClippedBoxOverlayQuadHW(left, markerBottom - 1, markerRight, markerBottom, 1.0f, color,
-										&result);
-		Hud_EmitClippedBoxOverlayQuadHW(left, top + 1, left + 1, markerBottom - 1, 1.0f, color, &result);
-		Hud_EmitClippedBoxOverlayQuadHW(markerRight - 1, top + 1, markerRight, markerBottom - 1, 1.0f, color,
-										&result);
-		Hud_FlushBoxOverlayBatchHW();
-		return result;
+		FlightSurface_Lock();
+		savedBgColor = g_flightTextBgColor;
+		g_flightTextBgColor = (uint8_t)colorIdx;
+		left = (uint16_t)(g_flightVpX + x);
+		top = (uint16_t)(g_flightVpY + y);
+		FlightText_SetClipRect(g_flightVpX, g_flightVpY, g_flightVpX + g_flightVpWidth,
+							   g_flightVpY + g_flightVpHeight);
+		g_flightFillRectClippedFn(left, top, left + 4, top + 4, 1);
+		g_flightTextBgColor = savedBgColor;
+		FlightSurface_Unlock();
+#endif
+		return;
 	}
 
-	if ((g_players[g_localPlayer].mfd.enabled[0] || HUD_EXTERIOR_HIDES_HUD() ||
+	if ((g_players[g_localPlayer].mfd.enabled[0] || XwaExteriorHud_HidesHud(g_localPlayer) ||
 		 (g_filmPlaybackMode && g_filmOverlayActive == 1)) &&
-		!g_inHangarReady && colorIdx == 59) {
-		int centerX;
-		int centerY;
-
-		centerX = x + width / 2;
-		if (centerX > 0 && centerX < (int16_t)g_screenWidth) {
-			centerY = y + height / 2;
-			if (centerY > 0 && centerY < (int16_t)g_screenHeight) {
-				Hud_DrawTargetBoxReadout((int16_t)x, (int16_t)y, width, (int16_t)height);
-			}
-		}
+		!g_inHangarReady && colorIdx == 59 && x + width / 2 > 0 && x + width / 2 < (int16_t)g_screenWidth &&
+		y + height / 2 > 0 && y + height / 2 < (int16_t)g_screenHeight) {
+		Hud_DrawTargetBoxReadout(x, y, width, height);
 	}
 
-	Hud_FlushBoxOverlayBatchIfNeededHW(32, 16);
+	if (g_d3dVertexCount + 32 > g_maxBatchVerts || g_d3dIndexCount + 16 > g_maxBatchTris) {
+		std3D_LockExecuteBuffer();
+		std3D_AddVertices(g_flightVertexBuffer, g_d3dVertexCount);
+		std3D_BeginInstructions();
+		std3D_AddTriangles(g_triBuffer, (unsigned int)g_d3dIndexCount);
+		std3D_ExecuteBuffer();
+		g_d3dIndexCount = 0;
+		g_d3dVertexCount = 0;
+	}
 
+	color = 0xFF000000 | ((g_swPalette[colorIdx].r << 2) << 16) | ((g_swPalette[colorIdx].g << 2) << 8) |
+			(g_swPalette[colorIdx].b << 2);
 	right = x + width;
 	bottom = y + height;
 	cornerWidth = width >> 3;
@@ -1267,280 +1147,472 @@ int16_t Hud_DrawBoxOverlayHW(int x, int y, int width, int height, int colorIdx, 
 		cornerHeight = height;
 	}
 
-	rgb = &g_swPalette[colorIdx];
-	color = 4u * ((uint32_t)rgb->b + (((((uint32_t)rgb->r - 64u) << 8) + (uint32_t)rgb->g) << 8));
-
-	depthZ = g_depthProjScale / (g_depthProjScale + 1.0f);
-	if (depthZ < 0.000015259022f) {
-		depthZ = 0.000015259022f;
+	depthZ = g_depthProjScale / (g_depthProjScale - g_renderNegUnitFloat);
+	if (depthZ < g_renderMinD3DDepth) {
+		depthZ = g_renderMinD3DDepth;
 	}
 	if (g_std3DZCmpMode == 2) {
-		depthZ = 1.0f - depthZ;
+		depthZ = g_renderUnitFloat - depthZ;
 	}
 
-	result = (int16_t)y;
 	if (y >= 0 && y < g_flightVpHeight) {
-		int leftStart;
-		int leftEnd;
-		int rightStart;
-		int rightEnd;
-
-		leftStart = x;
-		leftEnd = x + cornerWidth;
-		if (leftStart < 0) {
-			leftStart = 0;
+		start = x;
+		end = x + cornerWidth;
+		if (start < 0) {
+			start = 0;
 		}
-		if (leftEnd >= g_flightVpWidth) {
-			leftEnd = g_flightVpWidth - 1;
+		if (end >= g_flightVpWidth) {
+			end = g_flightVpWidth - 1;
 		}
-		if (leftStart < leftEnd) {
-			result = Hud_EmitBoxOverlayQuadHW((float)leftStart, (float)y, (float)leftEnd, (float)(y + 1),
-											  depthZ, color);
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)y;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)y;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)(y + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)(y + 1);
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
+			}
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
 		}
-
-		rightStart = right - cornerWidth;
-		rightEnd = right;
-		if (rightStart < 0) {
-			rightStart = 0;
+		start = right - cornerWidth;
+		end = right;
+		if (start < 0) {
+			start = 0;
 		}
-		if (rightEnd >= g_flightVpWidth) {
-			rightEnd = g_flightVpWidth - 1;
+		if (end >= g_flightVpWidth) {
+			end = g_flightVpWidth - 1;
 		}
-		if (rightStart < rightEnd) {
-			result = Hud_EmitBoxOverlayQuadHW((float)rightStart, (float)y, (float)rightEnd, (float)(y + 1),
-											  depthZ, color);
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)y;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)y;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)(y + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)(y + 1);
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
+			}
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
 		}
 	}
 
-	if (bottom >= 0) {
-		result = (int16_t)g_flightVpHeight;
-		if (bottom < g_flightVpHeight) {
-			int leftStart;
-			int leftEnd;
-			int rightStart;
-			int rightEnd;
-
-			leftStart = x;
-			leftEnd = x + cornerWidth;
-			if (leftStart < 0) {
-				leftStart = 0;
+	if (bottom >= 0 && bottom < g_flightVpHeight) {
+		start = x;
+		end = x + cornerWidth;
+		if (start < 0) {
+			start = 0;
+		}
+		if (end >= g_flightVpWidth) {
+			end = g_flightVpWidth - 1;
+		}
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)bottom;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)bottom;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)(bottom + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)(bottom + 1);
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
 			}
-			if (leftEnd >= g_flightVpWidth) {
-				leftEnd = g_flightVpWidth - 1;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
+		}
+		start = right - cornerWidth;
+		end = right + 1;
+		if (start < 0) {
+			start = 0;
+		}
+		if (end >= g_flightVpWidth) {
+			end = g_flightVpWidth - 1;
+		}
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)bottom;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)bottom;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)(bottom + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)(bottom + 1);
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
 			}
-			if (leftStart < leftEnd) {
-				result = Hud_EmitBoxOverlayQuadHW((float)leftStart, (float)bottom, (float)leftEnd,
-												  (float)(bottom + 1), depthZ, color);
-			}
-
-			rightStart = right - cornerWidth;
-			rightEnd = right + 1;
-			if (rightStart < 0) {
-				rightStart = 0;
-			}
-			if (rightEnd >= g_flightVpWidth) {
-				rightEnd = g_flightVpWidth - 1;
-			}
-			if (rightStart < rightEnd) {
-				result = Hud_EmitBoxOverlayQuadHW((float)rightStart, (float)bottom, (float)rightEnd,
-												  (float)(bottom + 1), depthZ, color);
-			}
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
 		}
 	}
 
 	if (x >= 0 && x < g_flightVpWidth) {
-		int topStart;
-		int topEnd;
-		int bottomStart;
-		int bottomEnd;
-
-		topStart = y;
-		topEnd = y + cornerHeight;
-		if (topStart < 0) {
-			topStart = 0;
+		start = y;
+		end = y + cornerHeight;
+		if (start < 0) {
+			start = 0;
 		}
-		if (topEnd >= g_flightVpHeight) {
-			topEnd = g_flightVpHeight - 1;
+		if (end >= g_flightVpHeight) {
+			end = g_flightVpHeight - 1;
 		}
-		if (topStart < topEnd) {
-			result = Hud_EmitBoxOverlayQuadHW((float)x, (float)topStart, (float)(x + 1), (float)topEnd,
-											  depthZ, color);
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)x;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)x;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)(x + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)(x + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)start;
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
+			}
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
 		}
-
-		bottomStart = bottom - cornerHeight;
-		bottomEnd = bottom;
-		if (bottomStart < 0) {
-			bottomStart = 0;
+		start = bottom - cornerHeight;
+		end = bottom;
+		if (start < 0) {
+			start = 0;
 		}
-		if (bottomEnd >= g_flightVpHeight) {
-			bottomEnd = g_flightVpHeight - 1;
+		if (end >= g_flightVpHeight) {
+			end = g_flightVpHeight - 1;
 		}
-		if (bottomStart < bottomEnd) {
-			result = Hud_EmitBoxOverlayQuadHW((float)x, (float)bottomStart, (float)(x + 1), (float)bottomEnd,
-											  depthZ, color);
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)x;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)x;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)(x + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)(x + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)start;
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
+			}
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
 		}
 	}
 
-	if (right >= 0) {
-		result = (int16_t)g_flightVpWidth;
-		if (right < g_flightVpWidth) {
-			int topStart;
-			int topEnd;
-			int bottomStart;
-			int bottomEnd;
-
-			topStart = y;
-			topEnd = y + cornerHeight;
-			if (topStart < 0) {
-				topStart = 0;
+	if (right >= 0 && right < g_flightVpWidth) {
+		start = y;
+		end = y + cornerHeight;
+		if (start < 0) {
+			start = 0;
+		}
+		if (end >= g_flightVpHeight) {
+			end = g_flightVpHeight - 1;
+		}
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)right;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)right;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)(right + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)(right + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)start;
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
 			}
-			if (topEnd >= g_flightVpHeight) {
-				topEnd = g_flightVpHeight - 1;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
+		}
+		start = bottom - cornerHeight;
+		end = bottom;
+		if (start < 0) {
+			start = 0;
+		}
+		if (end >= g_flightVpHeight) {
+			end = g_flightVpHeight - 1;
+		}
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)right;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)right;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)(right + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)(right + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)start;
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
 			}
-			if (topStart < topEnd) {
-				result = Hud_EmitBoxOverlayQuadHW((float)right, (float)topStart, (float)(right + 1),
-												  (float)topEnd, depthZ, color);
-			}
-
-			bottomStart = bottom - cornerHeight;
-			bottomEnd = bottom;
-			if (bottomStart < 0) {
-				bottomStart = 0;
-			}
-			if (bottomEnd >= g_flightVpHeight) {
-				bottomEnd = g_flightVpHeight - 1;
-			}
-			if (bottomStart < bottomEnd) {
-				result = Hud_EmitBoxOverlayQuadHW((float)right, (float)bottomStart, (float)(right + 1),
-												  (float)bottomEnd, depthZ, color);
-			}
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
 		}
 	}
-
-	return result;
 }
 
-static __inline int Mfd_GoalsShouldSkipSection(int sectionIdx, uint16_t playerIff) {
-	return sectionIdx == 1 && !g_inHangarReady &&
-		   (g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_SECONDARY] == 1 ||
-			g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_PRIMARY] == 2);
-}
+// FUNCTION: XWA 0x4531F0
+void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
+	uint16_t playerIff;
+	uint16_t paneWidth;
+	int16_t paneHeight;
+	int16_t lineStep;
+	int visibleLineCount;
+	int16_t lastVisibleLine;
+	uint16_t cursorY;
+	int lineIndex;
+	char buffer[80];
+	int16_t sectionIdx;
+	uint16_t goalKind;
+	int16_t pairIdx;
+	int16_t triggerIdx;
+	int16_t goalIdx;
+	int16_t fgIdx;
+	int16_t cachedLineIdx;
 
-static __inline int Mfd_GoalsTriggerCanShowPercent(uint16_t condition) {
-	return condition != 6 && condition != 7 && condition != 30 && condition != 31 && condition != 32 &&
-		   condition != 33;
-}
+	paneHeight = g_hudMfdPaneHeight;
+	paneWidth = g_hudMfdPaneWidth;
+	visibleLineCount = 0;
 
-static __inline uint8_t Mfd_GoalsEvaluateTriggerForSection(const XwaTrigger* trigger,
-														   const XwaTriggerPair* pair, int triggerIdx,
-														   uint16_t playerIff, int16_t sectionIdx,
-														   uint16_t goalKind, uint8_t activeSequence) {
-	uint16_t teamOrVariable;
-	uint8_t result;
-
-	if (trigger->condition == 0 || trigger->condition == 10 || trigger->condition == 39) {
-		return 0;
+	FlightText_SetFontTier(0);
+	lineStep = (uint8_t)g_flightFontLineHeight + 2;
+	if (mfdSide == 2 && g_mfdGoalsBothSidesShowingPage) {
+		g_mfdGoalsRedrawNeeded = 1;
 	}
-
-	teamOrVariable = playerIff;
-	if (triggerIdx == 0 && pair->triggers[1].condition == 39 &&
-		pair->triggers[1].variableType == TRIGVAR_TEAM) {
-		teamOrVariable = pair->triggers[1].variable;
-	}
-
-	result = Mission_EvaluateCondition(trigger, 0, teamOrVariable);
-	if ((result & g_mfdGoalsConditionMaskBySectionType[sectionIdx][goalKind]) == 0) {
-		return 0;
-	}
-	if (result == 4 && activeSequence != 0 &&
-		activeSequence != g_missionFlightRuntimeState.teamActiveGoalSequence[playerIff]) {
-		return 0;
-	}
-	return result;
-}
-
-static __inline void Mfd_GoalsDrawSectionTitleIfNeeded(int sectionIdx, uint8_t* titlePending, int* lineIndex,
-													   int* cursorY, int lineStep, int lastVisibleLine) {
-	if (*titlePending) {
-		if (*lineIndex >= g_mfdGoalsCurrentScrollTop && *lineIndex < lastVisibleLine) {
-			FlightText_SetCursor(0, (int16_t)*cursorY);
-			FlightText_DrawStringCentered(g_strGoalTitles[sectionIdx]);
-			*cursorY += lineStep;
-		}
-		*titlePending = 0;
-		++*lineIndex;
-	}
-}
-
-static __inline int Mfd_GoalsAdvanceLineIndex(int lineIndex, int16_t extraHeight, int lineStep) {
-	if ((uint16_t)extraHeight > 2 * lineStep) {
-		return lineIndex + (uint16_t)extraHeight / lineStep;
-	}
-	return lineIndex + (extraHeight != 0 ? 2 : 1);
-}
-
-static __inline int16_t Mfd_GoalsDrawOverrideText(const char* text, uint16_t condition, uint16_t totalCount,
-												  uint16_t currentCount, int sectionIdx, int* cursorY,
-												  int includePercent, char* buffer) {
-	int16_t savedX;
-	int16_t extraHeight;
-
-	savedX = g_flightCursorX;
-	extraHeight = 0;
-	FlightText_DrawString(text);
-	if (!includePercent || totalCount <= 1 || !Mfd_GoalsTriggerCanShowPercent(condition)) {
-		g_flightDrawCharFn('\n');
-		g_flightCursorX = savedX;
-		if ((int)g_flightCursorX + (int)FlightText_MeasureStringWidth(text) >
-			(int)g_flightClipRight - (uint16_t)g_hudMfdTextInsetX) {
-			extraHeight = (uint16_t)g_flightFontLineHeight + 1;
-		}
-		*cursorY += (uint8_t)g_flightFontLineHeight + extraHeight + 2;
-		return extraHeight;
-	}
-
-	sprintf(buffer, " (%ld%%)", (long)(100 * currentCount / totalCount));
-	if (sectionIdx == 0 || sectionIdx == 3) {
-		FlightText_SetColor(0x4au);
-	} else if (sectionIdx == 2 || sectionIdx == 1) {
-		FlightText_SetColor(0x52u);
+	if (mfdSide == 1) {
+		g_mfdGoalsCurrentTotalLines = g_mfdGoalsLeftTotalLines;
 	} else {
-		FlightText_SetColor(0x43u);
+		g_mfdGoalsCurrentTotalLines = g_mfdGoalsRightTotalLines;
 	}
-	FlightText_SetScratch(text);
-	FlightText_AppendScratchString(buffer);
-	FlightText_DrawString(buffer);
-	FlightText_SetColor(g_goalTitleColorByIndex[sectionIdx]);
-	g_flightDrawCharFn('\n');
-	g_flightCursorX = savedX;
-	if ((int)g_flightCursorX + (int)FlightText_MeasureStringWidth(g_flightTextScratchBuffer) >
-		(int)g_flightClipRight - (uint16_t)g_hudMfdTextInsetX) {
-		extraHeight = (uint16_t)g_flightFontLineHeight + 1;
+	if (mfdSide == 1) {
+		g_mfdGoalsCurrentScrollTop = g_mfdGoalsLeftScrollTop;
+	} else {
+		g_mfdGoalsCurrentScrollTop = g_mfdGoalsRightScrollTop;
 	}
-	*cursorY += (uint8_t)g_flightFontLineHeight + extraHeight + 2;
-	return extraHeight;
-}
 
-static __inline int16_t Mfd_GoalsDrawGeneratedGoal(uint16_t targetId, uint16_t condition, uint16_t targetType,
-												   uint16_t goalStatus, uint16_t amountOp,
-												   uint16_t timeLimit5SecUnits, int percentComplete,
-												   int sectionIdx, int* cursorY, int lineStep) {
-	int16_t height;
+	playerIff = (uint16_t)g_players[g_localPlayer].playerIff;
+	for (sectionIdx = 0; sectionIdx < 4; ++sectionIdx) {
+		g_mfdGoalsLineCounts[sectionIdx] = 0;
+		if (sectionIdx == 1 && !g_inHangarReady &&
+			(g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_SECONDARY] == 1 ||
+			 g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_PRIMARY] == 2)) {
+			continue;
+		}
 
-	height = goals_outputgoal(targetId, condition, targetType, goalStatus, amountOp, timeLimit5SecUnits, NULL,
-							  percentComplete, sectionIdx);
-	*cursorY += height;
-	if ((uint16_t)height <= lineStep) {
-		height = 0;
+		for (goalKind = 0; goalKind <= 2u; ++goalKind) {
+			uint16_t globalState;
+			uint16_t displayState;
+
+			globalState = g_missionFlightRuntimeState.teamGlobalGoalState[playerIff][goalKind];
+			if (globalState != 0 &&
+				(globalState == g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] ||
+				 globalState == g_mfdGoalsCountAltStateBySectionType[sectionIdx][goalKind])) {
+				for (pairIdx = 0; pairIdx < 2; ++pairIdx) {
+					int teamOrVariable;
+
+					teamOrVariable = playerIff;
+					for (triggerIdx = 0; triggerIdx < 2; ++triggerIdx) {
+						uint16_t condition;
+						const XwaTrigger* trigger;
+						uint8_t result;
+
+						/* For the second trigger of a pair, trigger[1] is the end of the pair. */
+						trigger = &g_missionGlobalGoals[playerIff][goalKind]
+									   .triggerPairs[pairIdx]
+									   .triggers[triggerIdx];
+						condition = trigger->condition;
+						if (condition == 39 || condition == 10 || condition == 0) {
+							continue;
+						}
+						if (trigger[1].condition == 39 && trigger[1].variableType == TRIGVAR_TEAM) {
+							teamOrVariable = trigger[1].variable;
+						}
+						result = Mission_EvaluateCondition(trigger, 0, teamOrVariable);
+						if ((result & g_mfdGoalsConditionMaskBySectionType[sectionIdx][goalKind]) != 0 &&
+							(result != 4 || g_missionGlobalGoals[playerIff][goalKind].activeSequence == 0 ||
+							 g_missionGlobalGoals[playerIff][goalKind].activeSequence ==
+								 g_missionFlightRuntimeState.teamActiveGoalSequence[playerIff])) {
+							++g_mfdGoalsLineCounts[sectionIdx];
+							if (goalKind == 2) {
+								++g_mfdGoalsLineCounts[sectionIdx];
+							}
+						}
+					}
+				}
+			}
+
+			displayState = g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind];
+			for (goalIdx = 0; goalIdx < 8; ++goalIdx) {
+				for (fgIdx = 0; fgIdx < (int16_t)g_missionHeader.numFlightGroups; ++fgIdx) {
+					if (g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.enabledForTeam[playerIff] ==
+							0 ||
+						!g_missionFgStats[fgIdx].arrivalEnabled ||
+						g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.argument != goalKind ||
+						g_missionFgStats[fgIdx].goalState[8u * playerIff + goalIdx] != displayState) {
+						continue;
+					}
+
+					if (g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.activeSequence >= 7u) {
+						if (displayState == 2 || displayState == 1) {
+							++g_mfdGoalsLineCounts[sectionIdx];
+						}
+					} else {
+						if (goalKind == 2) {
+							if (sectionIdx == 0 &&
+								250 * g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.points < 0) {
+								g_mfdGoalsLineCounts[0] += 2;
+							} else if (sectionIdx == 2 && 250 * g_missionFlightGroups[fgIdx]
+																	  .fg.fgGoals[goalIdx]
+																	  .payload.points >=
+															  0) {
+								g_mfdGoalsLineCounts[2] += 2;
+							}
+						} else if (displayState == 2 || displayState == 1 ||
+								   g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.activeSequence ==
+									   0 ||
+								   g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.activeSequence ==
+									   g_missionFlightRuntimeState.teamActiveGoalSequence[playerIff]) {
+							++g_mfdGoalsLineCounts[sectionIdx];
+						}
+					}
+				}
+			}
+
+			if (g_mfdGoalsLineCounts[sectionIdx] != 0) {
+				++g_mfdGoalsLineCounts[sectionIdx];
+			}
+			visibleLineCount += g_mfdGoalsLineCounts[sectionIdx];
+		}
 	}
-	return height;
-}
-
-static __inline void Mfd_GoalsUpdateScrollAndCaches(int mfdSide, int visibleLineCount, int paneHeight,
-													int lineStep) {
-	int playerIdx;
-	int16_t i;
-
 	if ((mfdSide == 1 && g_mfdLeftNeedsRedraw) || (mfdSide == 2 && g_mfdRightNeedsRedraw)) {
 		if (mfdSide == 1) {
 			g_mfdGoalsLeftScrollTop = 0;
@@ -1567,8 +1639,7 @@ static __inline void Mfd_GoalsUpdateScrollAndCaches(int mfdSide, int visibleLine
 			g_mfdRightNeedsRedraw = 0;
 		}
 	} else {
-		playerIdx = g_localPlayer;
-		if (mfdSide == g_players[playerIdx].mfd.activeIndex) {
+		if (mfdSide == g_players[g_localPlayer].mfd.activeIndex) {
 			switch (g_currentActionKey) {
 				case 0x00a6:
 					if (g_mfdGoalsCurrentScrollTop > 0) {
@@ -1582,14 +1653,13 @@ static __inline void Mfd_GoalsUpdateScrollAndCaches(int mfdSide, int visibleLine
 					break;
 
 				case 0x00a7:
-					if (g_mfdGoalsCurrentScrollTop <=
-						g_mfdGoalsCurrentTotalLines - (int16_t)paneHeight / (int16_t)lineStep) {
+					if (g_mfdGoalsCurrentScrollTop <= g_mfdGoalsCurrentTotalLines - paneHeight / lineStep) {
 						if (mfdSide == 1) {
+							++g_mfdGoalsCurrentScrollTop;
 							++g_mfdGoalsLeftScrollTop;
-							++g_mfdGoalsCurrentScrollTop;
 						} else if (mfdSide == 2) {
-							++g_mfdGoalsRightScrollTop;
 							++g_mfdGoalsCurrentScrollTop;
+							++g_mfdGoalsRightScrollTop;
 						}
 						g_mfdGoalsRedrawNeeded = 1;
 					}
@@ -1601,172 +1671,36 @@ static __inline void Mfd_GoalsUpdateScrollAndCaches(int mfdSide, int visibleLine
 			g_mfdGoalsCachedVisibleGoalCount = visibleLineCount;
 			g_mfdGoalsRedrawNeeded = 1;
 		}
-		for (i = 0; i < 8; ++i) {
-			if (g_mfdGoalsCachedLineCounts[i] != g_mfdGoalsLineCounts[i]) {
+		for (cachedLineIdx = 0; cachedLineIdx < 8; ++cachedLineIdx) {
+			if (g_mfdGoalsCachedLineCounts[cachedLineIdx] != g_mfdGoalsLineCounts[cachedLineIdx]) {
 				g_mfdGoalsRedrawNeeded = 1;
 				break;
 			}
 		}
 		if (g_mfdGoalsCachedPrimaryStatus !=
 				g_missionFlightRuntimeState
-					.teamGoalStatus[(uint16_t)g_players[playerIdx].playerIff][TEAM_GOAL_PRIMARY] ||
+					.teamGoalStatus[(uint16_t)g_players[g_localPlayer].playerIff][TEAM_GOAL_PRIMARY] ||
 			g_mfdGoalsCachedSecondaryStatus !=
 				g_missionFlightRuntimeState
-					.teamGoalStatus[(uint16_t)g_players[playerIdx].playerIff][TEAM_GOAL_SECONDARY]) {
+					.teamGoalStatus[(uint16_t)g_players[g_localPlayer].playerIff][TEAM_GOAL_SECONDARY]) {
 			g_mfdGoalsRedrawNeeded = 1;
 		}
-		if (g_mfdGoalsCachedMissionScore != g_players[playerIdx].missionStats.missionScore ||
+		if (g_mfdGoalsCachedMissionScore != g_players[g_localPlayer].missionStats.missionScore ||
 			g_mfdGoalsCachedBonusScore !=
-				(g_players[playerIdx].missionStats.missionBonusScoreTenths +
+				(g_players[g_localPlayer].missionStats.missionBonusScoreTenths +
 				 g_missionFlightRuntimeState
-					 .teamScores[TEAM_SCORE_BONUS_TENTHS][(uint16_t)g_players[playerIdx].playerIff]) /
+					 .teamScores[TEAM_SCORE_BONUS_TENTHS][(uint16_t)g_players[g_localPlayer].playerIff]) /
 					10) {
 			g_mfdGoalsRedrawNeeded = 1;
 		}
 	}
-}
-
-// FUNCTION: XWA 0x4531F0
-void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
-	uint16_t playerIff;
-	uint16_t paneWidth;
-	int16_t paneHeight;
-	int lineStep;
-	int visibleLineCount;
-	int lastVisibleLine;
-	int cursorY;
-	int lineIndex;
-	char buffer[80];
-	int16_t sectionIdx;
-	uint16_t goalKind;
-	int pairIdx;
-	int triggerIdx;
-	uint16_t goalIdx;
-	int16_t fgIdx;
-
-	paneWidth = g_hudMfdPaneWidth;
-	paneHeight = g_hudMfdPaneHeight;
-	visibleLineCount = 0;
-
-	FlightText_SetFontTier(0);
-	lineStep = (uint8_t)g_flightFontLineHeight + 2;
-	if (mfdSide == 2 && g_mfdGoalsBothSidesShowingPage) {
-		g_mfdGoalsRedrawNeeded = 1;
-	}
-	if (mfdSide == 1) {
-		g_mfdGoalsCurrentTotalLines = g_mfdGoalsLeftTotalLines;
-	} else {
-		g_mfdGoalsCurrentTotalLines = g_mfdGoalsRightTotalLines;
-	}
-	if (mfdSide == 1) {
-		g_mfdGoalsCurrentScrollTop = g_mfdGoalsLeftScrollTop;
-	} else {
-		g_mfdGoalsCurrentScrollTop = g_mfdGoalsRightScrollTop;
-	}
-
-	playerIff = (uint16_t)g_players[g_localPlayer].playerIff;
-	for (sectionIdx = 0; sectionIdx < 4; ++sectionIdx) {
-		g_mfdGoalsLineCounts[sectionIdx] = 0;
-		if (Mfd_GoalsShouldSkipSection(sectionIdx, playerIff)) {
-			continue;
-		}
-
-		for (goalKind = 0; goalKind <= 2u; ++goalKind) {
-			uint16_t globalState;
-			uint16_t displayState;
-
-			globalState = g_missionFlightRuntimeState.teamGlobalGoalState[playerIff][goalKind];
-			if (globalState != 0 &&
-				(globalState == g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] ||
-				 globalState == g_mfdGoalsCountAltStateBySectionType[sectionIdx][goalKind])) {
-				XwaGlobalGoal* goal;
-				const XwaTriggerPair* pair;
-
-				goal = &g_missionGlobalGoals[playerIff][goalKind];
-				pair = &goal->triggerPairs[0];
-				for (pairIdx = 0; pairIdx < 2; ++pairIdx) {
-					const XwaTrigger* trigger;
-
-					trigger = &pair->triggers[0];
-					for (triggerIdx = 0; triggerIdx < 2; ++triggerIdx, ++trigger) {
-						uint16_t teamOrVariable;
-						uint8_t result;
-
-						if (trigger->condition == 39 || trigger->condition == 10 || trigger->condition == 0) {
-							continue;
-						}
-						teamOrVariable = playerIff;
-						if (triggerIdx == 0 && pair->triggers[1].condition == 39 &&
-							pair->triggers[1].variableType == TRIGVAR_TEAM) {
-							teamOrVariable = pair->triggers[1].variable;
-						}
-						result = Mission_EvaluateCondition(trigger, 0, teamOrVariable);
-						if ((result & g_mfdGoalsConditionMaskBySectionType[sectionIdx][goalKind]) != 0 &&
-							(result != 4 || goal->activeSequence == 0 ||
-							 goal->activeSequence ==
-								 g_missionFlightRuntimeState.teamActiveGoalSequence[playerIff])) {
-							++g_mfdGoalsLineCounts[sectionIdx];
-							if (goalKind == 2) {
-								++g_mfdGoalsLineCounts[sectionIdx];
-							}
-						}
-					}
-					pair = &goal->triggerPairs[1];
-				}
-			}
-
-			displayState = g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind];
-			for (goalIdx = 0; goalIdx < 8u; ++goalIdx) {
-				int countFgIdx;
-
-				for (countFgIdx = 0; countFgIdx < (int16_t)g_missionHeader.numFlightGroups; ++countFgIdx) {
-					const XwaFlightGroupGoalPayload* goal;
-					uint8_t activeSequence;
-
-					goal = &g_missionFlightGroups[countFgIdx].fg.fgGoals[goalIdx].payload;
-					if (goal->enabledForTeam[playerIff] == 0 ||
-						!g_missionFgStats[countFgIdx].arrivalEnabled || goal->argument != goalKind ||
-						g_missionFgStats[countFgIdx].goalState[8u * playerIff + goalIdx] != displayState) {
-						continue;
-					}
-
-					activeSequence = goal->activeSequence;
-					if (activeSequence >= 7u) {
-						if (displayState == 2 || displayState == 1) {
-							++g_mfdGoalsLineCounts[sectionIdx];
-						}
-					} else {
-						if (goalKind == 2) {
-							if (sectionIdx != 0 || 250 * (int)goal->points >= 0) {
-								if (sectionIdx == 2 && 250 * (int)goal->points >= 0) {
-									g_mfdGoalsLineCounts[2] += 2;
-								}
-							} else {
-								g_mfdGoalsLineCounts[0] += 2;
-							}
-						} else if (displayState == 2 || displayState == 1 || activeSequence == 0 ||
-								   activeSequence ==
-									   g_missionFlightRuntimeState.teamActiveGoalSequence[playerIff]) {
-							++g_mfdGoalsLineCounts[sectionIdx];
-						}
-					}
-				}
-			}
-
-			if (g_mfdGoalsLineCounts[sectionIdx] != 0) {
-				++g_mfdGoalsLineCounts[sectionIdx];
-			}
-			visibleLineCount += g_mfdGoalsLineCounts[sectionIdx];
-		}
-	}
-	Mfd_GoalsUpdateScrollAndCaches(mfdSide, visibleLineCount, paneHeight, lineStep);
 
 	if ((int16_t)g_playerFlightTransientTimers[g_localPlayer].field_0E <= 0) {
 		g_playerFlightTransientTimers[g_localPlayer].field_0E = 472;
 		g_mfdGoalsRedrawNeeded = 1;
 	}
 
-	lastVisibleLine = paneHeight / (int16_t)lineStep + g_mfdGoalsCurrentScrollTop - 2;
+	lastVisibleLine = paneHeight / lineStep + g_mfdGoalsCurrentScrollTop - 2;
 
 	if (g_mfdGoalsRedrawNeeded || g_useHardware3D) {
 		if (g_useHardware3D) {
@@ -1785,26 +1719,23 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 		if (!g_useHardware3D) {
 			g_flightFillClipRectFn();
 		}
+		lineIndex = 0;
 		FlightText_SetWordWrap(1);
 		FlightText_SetClearLineBackground(1u);
 		FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
 		{
-			int playerIdx;
-			uint16_t headerPlayerIff;
 			int16_t statusTitleIdx;
 			int color;
 			int bonusScoreTenths;
 
 			FlightText_SetScratch(g_strGoalTitles[4]);
-			playerIdx = g_localPlayer;
-			headerPlayerIff = (uint16_t)g_players[playerIdx].playerIff;
 			statusTitleIdx = 4;
-			color = 0x43u;
 
-			switch (g_missionFlightRuntimeState.teamGoalStatus[headerPlayerIff][TEAM_GOAL_PRIMARY]) {
+			switch (g_missionFlightRuntimeState
+						.teamGoalStatus[(uint16_t)g_players[g_localPlayer].playerIff][TEAM_GOAL_PRIMARY]) {
 				case 0:
-					switch (
-						g_missionFlightRuntimeState.teamGoalStatus[headerPlayerIff][TEAM_GOAL_SECONDARY]) {
+					switch (g_missionFlightRuntimeState.teamGoalStatus[(uint16_t)g_players[g_localPlayer]
+																		   .playerIff][TEAM_GOAL_SECONDARY]) {
 						case 0:
 						case 2:
 							color = 0x4eu;
@@ -1818,8 +1749,8 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 					break;
 
 				case 1:
-					switch (
-						g_missionFlightRuntimeState.teamGoalStatus[headerPlayerIff][TEAM_GOAL_SECONDARY]) {
+					switch (g_missionFlightRuntimeState.teamGoalStatus[(uint16_t)g_players[g_localPlayer]
+																		   .playerIff][TEAM_GOAL_SECONDARY]) {
 						case 0:
 						case 2:
 							color = 0x52u;
@@ -1840,7 +1771,8 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 
 			FlightText_AppendScratchChar(' ');
 			FlightText_AppendScratchString(g_strGoalTitles[statusTitleIdx]);
-			FlightText_SetCursor(0, 0);
+			cursorY = 0;
+			FlightText_SetCursor(0, cursorY);
 			FlightText_SetColor(color);
 			FlightText_DrawStringCentered(g_flightTextScratchBuffer);
 
@@ -1852,17 +1784,19 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 			g_mfdGoalsCachedBonusScore = bonusScoreTenths / 10;
 			sprintf(buffer, "%s: %ld   %s %ld", g_strOverlayStrings[11], (long)g_mfdGoalsCachedMissionScore,
 					g_strOverlayStrings[22], (long)g_mfdGoalsCachedBonusScore);
-			FlightText_SetCursor(0, (int16_t)lineStep);
+			cursorY += lineStep;
+			FlightText_SetCursor(0, cursorY);
 			FlightText_SetColor(color);
 			FlightText_DrawStringCentered(buffer);
-			cursorY = 2 * lineStep;
+			cursorY += lineStep;
 		}
 
-		lineIndex = 0;
 		for (sectionIdx = 0; sectionIdx < 4; ++sectionIdx) {
 			uint8_t titlePending;
 
-			if (Mfd_GoalsShouldSkipSection(sectionIdx, playerIff)) {
+			if (sectionIdx == 1 && !g_inHangarReady &&
+				(g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_SECONDARY] == 1 ||
+				 g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_PRIMARY] == 2)) {
 				continue;
 			}
 
@@ -1871,114 +1805,193 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 			for (goalKind = 0; goalKind <= 2u; ++goalKind) {
 				uint16_t globalState;
 				uint16_t displayState;
+				uint8_t bonusPrefixWidth;
 
 				if (g_mfdGoalsLineCounts[sectionIdx] == 0) {
 					continue;
 				}
 
+				bonusPrefixWidth = 0;
 				globalState = g_missionFlightRuntimeState.teamGlobalGoalState[playerIff][goalKind];
 				if (globalState != 0 &&
 					(globalState == g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] ||
 					 globalState == g_mfdGoalsCountAltStateBySectionType[sectionIdx][goalKind])) {
-					XwaGlobalGoal* goal;
-					const XwaTriggerPair* pair;
 					int16_t triggerOrdinal;
-					uint8_t bonusPrefixWidth;
 
-					goal = &g_missionGlobalGoals[playerIff][goalKind];
-					pair = &goal->triggerPairs[0];
 					triggerOrdinal = 0;
-					bonusPrefixWidth = 0;
 					for (pairIdx = 0; pairIdx < 2; ++pairIdx) {
-						const XwaTrigger* trigger;
+						int teamOrVariable;
 
-						trigger = &pair->triggers[0];
-						for (triggerIdx = 0; triggerIdx < 2; ++triggerIdx, ++triggerOrdinal, ++trigger) {
+						teamOrVariable = playerIff;
+						for (triggerIdx = 0; triggerIdx < 2; ++triggerIdx, ++triggerOrdinal) {
 							uint16_t condition;
 							uint16_t targetType;
 							uint16_t targetId;
 							uint16_t amountOp;
+							const XwaTrigger* trigger;
+							uint8_t result;
+							int16_t extraHeight;
 
+							trigger = &g_missionGlobalGoals[playerIff][goalKind]
+										   .triggerPairs[pairIdx]
+										   .triggers[triggerIdx];
 							condition = trigger->condition;
 							targetType = trigger->variableType;
 							targetId = trigger->variable;
 							amountOp = trigger->amount;
-							if (!Mfd_GoalsEvaluateTriggerForSection(trigger, pair, triggerIdx, playerIff,
-																	sectionIdx, goalKind,
-																	goal->activeSequence)) {
+							if (condition == 39 || condition == 10 || condition == 0) {
+								continue;
+							}
+							if (trigger[1].condition == 39 && trigger[1].variableType == TRIGVAR_TEAM) {
+								teamOrVariable = trigger[1].variable;
+							}
+							result = Mission_EvaluateCondition(trigger, 0, teamOrVariable);
+							if ((result & g_mfdGoalsConditionMaskBySectionType[sectionIdx][goalKind]) == 0 ||
+								(result == 4 &&
+								 g_missionGlobalGoals[playerIff][goalKind].activeSequence != 0 &&
+								 g_missionGlobalGoals[playerIff][goalKind].activeSequence !=
+									 g_missionFlightRuntimeState.teamActiveGoalSequence[playerIff])) {
 								continue;
 							}
 
 							if (goalKind == 2 && bonusPrefixWidth == 0) {
 								int points;
 
-								points = 250 * (int)g_missionGlobalGoals[playerIff][2].rawPoints;
+								points = 250 * g_missionGlobalGoals[playerIff][goalKind].rawPoints;
 								if ((sectionIdx == 0 && points >= 0) || (sectionIdx == 2 && points < 0)) {
 									goto draw_flight_group_goals;
 								}
-								Mfd_GoalsDrawSectionTitleIfNeeded(sectionIdx, &titlePending, &lineIndex,
-																  &cursorY, lineStep, lastVisibleLine);
-								FlightText_SetCursor(0, (int16_t)cursorY);
-								sprintf(buffer, "(%s %ld) ", g_strOverlayStrings[(points < 0) + 22],
+								if (titlePending) {
+									if (lineIndex >= g_mfdGoalsCurrentScrollTop &&
+										lineIndex < lastVisibleLine) {
+										FlightText_SetCursor(0, cursorY);
+										FlightText_DrawStringCentered(g_strGoalTitles[sectionIdx]);
+										cursorY += lineStep;
+									}
+									titlePending = 0;
+									++lineIndex;
+								}
+								FlightText_SetCursor(0, cursorY);
+								sprintf(buffer, "(%s %ld) ", g_strOverlayStrings[points < 0 ? 23 : 22],
 										(long)(points / 10));
-								FlightText_SetColor(points >= 0 ? 0x52u : 0x4au);
+								FlightText_SetColor(points < 0 ? 0x4a : 0x52);
 								FlightText_DrawString(buffer);
 								FlightText_SetColor(g_goalTitleColorByIndex[sectionIdx]);
 								bonusPrefixWidth = FlightText_MeasureStringWidth(buffer);
 							}
 
-							Mfd_GoalsDrawSectionTitleIfNeeded(sectionIdx, &titlePending, &lineIndex, &cursorY,
-															  lineStep, lastVisibleLine);
+							if (titlePending) {
+								if (lineIndex >= g_mfdGoalsCurrentScrollTop && lineIndex < lastVisibleLine) {
+									FlightText_SetCursor(0, cursorY);
+									FlightText_DrawStringCentered(g_strGoalTitles[sectionIdx]);
+									cursorY += lineStep;
+								}
+								titlePending = 0;
+								++lineIndex;
+							}
+							extraHeight = 0;
 							if (lineIndex >= g_mfdGoalsCurrentScrollTop && lineIndex <= lastVisibleLine) {
-								MemoryHandle handle;
 								const char* overrideText;
 								uint16_t goalStatus;
-								int extraHeight;
+								int16_t savedX;
 								int percentComplete;
-								int countIndex;
 
-								handle = g_globalGoalOverrideStringHandles
-									[playerIff][goalKind][triggerOrdinal]
-									[g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] & 3u];
-								overrideText = handle != 0 ? (const char*)Memory_LockHandle(handle) : NULL;
-								FlightText_SetCursor(0, (int16_t)cursorY);
+								overrideText = NULL;
+								if (g_globalGoalOverrideStringHandles
+										[playerIff][goalKind][triggerOrdinal]
+										[g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] & 3] !=
+									0) {
+									overrideText = (const char*)Memory_LockHandle(
+										g_globalGoalOverrideStringHandles
+											[playerIff][goalKind][triggerOrdinal]
+											[g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] & 3]);
+								}
+								FlightText_SetCursor(0, cursorY);
 								goalStatus = (sectionIdx == 2 && goalKind == 1)
 												 ? 5u
 												 : g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind];
 								if (goalKind == 2) {
 									g_flightCursorX += bonusPrefixWidth;
 								}
-								countIndex = triggerOrdinal;
 								if (overrideText != NULL) {
-									extraHeight = Mfd_GoalsDrawOverrideText(
-										overrideText, condition,
-										g_missionFlightRuntimeState
-											.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL][playerIff]
-																	[goalKind][countIndex],
-										g_missionFlightRuntimeState
-											.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT][playerIff]
-																	[goalKind][countIndex],
-										sectionIdx, &cursorY, 1, buffer);
+									savedX = g_flightCursorX;
+									FlightText_DrawString(overrideText);
+									if (g_missionFlightRuntimeState
+												.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL]
+																		[playerIff][goalKind]
+																		[triggerOrdinal] <= 1 ||
+										condition == 6 || condition == 7 || condition == 30 ||
+										condition == 31 || condition == 32 || condition == 33) {
+										g_flightDrawCharFn('\n');
+										g_flightCursorX = savedX;
+										if (g_flightCursorX + FlightText_MeasureStringWidth(overrideText) >
+											g_flightClipRight - g_hudMfdTextInsetX) {
+											extraHeight = g_flightFontLineHeight + 1;
+										} else {
+											extraHeight = 0;
+										}
+										cursorY += g_flightFontLineHeight + extraHeight + 2;
+									} else {
+										sprintf(
+											buffer, " (%ld%%)",
+											(long)(100 *
+												   g_missionFlightRuntimeState
+													   .globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT]
+																			   [playerIff][goalKind]
+																			   [triggerOrdinal] /
+												   g_missionFlightRuntimeState
+													   .globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL]
+																			   [playerIff][goalKind]
+																			   [triggerOrdinal]));
+										if (sectionIdx == 0 || sectionIdx == 3) {
+											FlightText_SetColor(0x4au);
+										} else if (sectionIdx == 2 || sectionIdx == 1) {
+											FlightText_SetColor(0x52u);
+										} else {
+											FlightText_SetColor(0x43u);
+										}
+										FlightText_SetScratch(overrideText);
+										FlightText_AppendScratchString(buffer);
+										FlightText_DrawString(buffer);
+										FlightText_SetColor(g_goalTitleColorByIndex[sectionIdx]);
+										g_flightDrawCharFn('\n');
+										g_flightCursorX = savedX;
+										if (g_flightTextScratchBuffer != NULL &&
+											g_flightCursorX +
+													FlightText_MeasureStringWidth(g_flightTextScratchBuffer) >
+												g_flightClipRight - g_hudMfdTextInsetX) {
+											extraHeight = g_flightFontLineHeight + 1;
+										} else {
+											extraHeight = 0;
+										}
+										cursorY += g_flightFontLineHeight + extraHeight + 2;
+									}
 								} else {
 									if (g_missionFlightRuntimeState
 												.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL]
-																		[playerIff][goalKind][countIndex] >
-											1u &&
-										Mfd_GoalsTriggerCanShowPercent(condition)) {
+																		[playerIff][goalKind]
+																		[triggerOrdinal] <= 1 ||
+										condition == 6 || condition == 7 || condition == 30 ||
+										condition == 31 || condition == 32 || condition == 33) {
+										percentComplete = -1;
+									} else {
 										percentComplete =
 											100 *
 											g_missionFlightRuntimeState
 												.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT]
-																		[playerIff][goalKind][countIndex] /
+																		[playerIff][goalKind]
+																		[triggerOrdinal] /
 											g_missionFlightRuntimeState
 												.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL]
-																		[playerIff][goalKind][countIndex];
-									} else {
-										percentComplete = -1;
+																		[playerIff][goalKind][triggerOrdinal];
 									}
-									extraHeight = Mfd_GoalsDrawGeneratedGoal(
-										targetId, condition, targetType, goalStatus, amountOp, 0,
-										percentComplete, sectionIdx, &cursorY, lineStep);
+									extraHeight =
+										goals_outputgoal(targetId, condition, targetType, goalStatus,
+														 amountOp, 0, NULL, percentComplete, sectionIdx);
+									cursorY += extraHeight;
+									if ((uint16_t)extraHeight <= lineStep) {
+										extraHeight = 0;
+									}
 								}
 								if (overrideText != NULL) {
 									Memory_UnlockHandle(
@@ -1986,78 +1999,128 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 											[playerIff][goalKind][triggerOrdinal]
 											[g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] & 3u]);
 								}
-								lineIndex = Mfd_GoalsAdvanceLineIndex(lineIndex, extraHeight, lineStep);
+							}
+							if ((uint16_t)extraHeight > 2 * lineStep) {
+								lineIndex += (uint16_t)extraHeight / lineStep;
+							} else if (extraHeight != 0) {
+								lineIndex += 2;
 							} else {
 								++lineIndex;
 							}
 						}
-						pair = &goal->triggerPairs[1];
 					}
 				}
 
 			draw_flight_group_goals:
 				displayState = g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind];
-				for (goalIdx = 0; goalIdx < 8u; ++goalIdx) {
+				for (goalIdx = 0; goalIdx < 8; ++goalIdx) {
 					for (fgIdx = 0; fgIdx < (int16_t)g_missionHeader.numFlightGroups; ++fgIdx) {
-						const XwaFlightGroupGoalPayload* goal;
+						uint16_t condition;
+						uint16_t parameter;
+						uint16_t amount;
 						uint8_t activeSequence;
 						int points;
+						int16_t extraHeight;
 
-						goal = &g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload;
-						if (goal->enabledForTeam[playerIff] == 0 || !g_missionFgStats[fgIdx].arrivalEnabled ||
-							goal->argument != goalKind ||
-							g_missionFgStats[fgIdx].goalState[8u * playerIff + goalIdx] != displayState ||
-							goal->condition == 10 || goal->condition == 0) {
+						if (g_missionFlightGroups[fgIdx]
+									.fg.fgGoals[goalIdx]
+									.payload.enabledForTeam[playerIff] == 0 ||
+							!g_missionFgStats[fgIdx].arrivalEnabled ||
+							g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.argument != goalKind ||
+							g_missionFgStats[fgIdx].goalState[8u * playerIff + goalIdx] != displayState) {
+							continue;
+						}
+						condition = g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.condition;
+						if (condition == 10 || condition == 0) {
 							continue;
 						}
 
-						activeSequence = goal->activeSequence;
+						activeSequence =
+							g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.activeSequence;
 						if (activeSequence >= 7u && displayState != 2 && displayState != 1) {
 							continue;
 						}
-						points = 250 * (int)goal->points;
-						if (goalKind == 2 &&
-							((sectionIdx == 0 && points >= 0) || (sectionIdx == 2 && points < 0))) {
-							continue;
+						if (goalKind == 2) {
+							points = 250 * g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.points;
+							if ((sectionIdx == 0 && points >= 0) || (sectionIdx == 2 && points < 0)) {
+								continue;
+							}
 						}
 						if (displayState != 2 && displayState != 1 && activeSequence != 0 &&
 							activeSequence != g_missionFlightRuntimeState.teamActiveGoalSequence[playerIff]) {
 							continue;
 						}
 
-						Mfd_GoalsDrawSectionTitleIfNeeded(sectionIdx, &titlePending, &lineIndex, &cursorY,
-														  lineStep, lastVisibleLine);
+						if (titlePending) {
+							if (lineIndex >= g_mfdGoalsCurrentScrollTop && lineIndex < lastVisibleLine) {
+								FlightText_SetCursor(0, cursorY);
+								FlightText_DrawStringCentered(g_strGoalTitles[sectionIdx]);
+								cursorY += lineStep;
+							}
+							titlePending = 0;
+							++lineIndex;
+						}
+						amount = g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.amount;
+						parameter = g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.parameter;
+						extraHeight = 0;
 						if (lineIndex >= g_mfdGoalsCurrentScrollTop && lineIndex <= lastVisibleLine) {
-							MemoryHandle handle;
 							const char* overrideText;
 							uint16_t goalStatus;
-							int extraHeight;
+							int16_t savedX;
 
-							handle = g_missionFgOverrideStringHandles[fgIdx][goalIdx][displayState & 3u];
-							overrideText = handle != 0 ? (const char*)Memory_LockHandle(handle) : NULL;
-							FlightText_SetCursor(0, (int16_t)cursorY);
-							goalStatus = (sectionIdx == 2 && goalKind == 1) ? 5u : displayState;
+							overrideText = NULL;
+							if (g_missionFgOverrideStringHandles
+									[fgIdx][goalIdx]
+									[g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] & 3] != 0) {
+								overrideText = (const char*)Memory_LockHandle(
+									g_missionFgOverrideStringHandles
+										[fgIdx][goalIdx]
+										[g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] & 3]);
+							}
+							FlightText_SetCursor(0, cursorY);
+							goalStatus = (sectionIdx == 2 && goalKind == 1)
+											 ? 5
+											 : g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind];
 							if (goalKind == 2) {
-								points = 250 * (int)goal->points;
-								sprintf(buffer, "(%s %ld) ", g_strOverlayStrings[(points < 0) + 22],
+								points =
+									250 * g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.points;
+								sprintf(buffer, "(%s %ld) ", g_strOverlayStrings[points < 0 ? 23 : 22],
 										(long)(points / 10));
-								FlightText_SetColor(points >= 0 ? 0x52u : 0x4au);
+								FlightText_SetColor(points < 0 ? 0x4a : 0x52);
 								FlightText_DrawString(buffer);
 								FlightText_SetColor(g_goalTitleColorByIndex[sectionIdx]);
 							}
 							if (overrideText != NULL) {
-								extraHeight = Mfd_GoalsDrawOverrideText(overrideText, goal->condition, 0, 0,
-																		sectionIdx, &cursorY, 0, buffer);
+								savedX = g_flightCursorX;
+								FlightText_DrawString(overrideText);
+								g_flightDrawCharFn('\n');
+								g_flightCursorX = savedX;
+								if (g_flightCursorX + FlightText_MeasureStringWidth(overrideText) >
+									g_flightClipRight - g_hudMfdTextInsetX) {
+									extraHeight = g_flightFontLineHeight + 1;
+								} else {
+									extraHeight = 0;
+								}
+								cursorY += g_flightFontLineHeight + extraHeight + 2;
 							} else {
-								extraHeight = Mfd_GoalsDrawGeneratedGoal(
-									(uint16_t)fgIdx, goal->condition, 1u, goalStatus, goal->amount,
-									goal->parameter, -1, sectionIdx, &cursorY, lineStep);
+								extraHeight = goals_outputgoal((uint16_t)fgIdx, condition, 1, goalStatus,
+															   amount, parameter, NULL, -1, sectionIdx);
+								cursorY += extraHeight;
+								if ((uint16_t)extraHeight <= lineStep) {
+									extraHeight = 0;
+								}
 							}
 							if (overrideText != NULL) {
 								Memory_UnlockHandle(
-									g_missionFgOverrideStringHandles[fgIdx][goalIdx][displayState & 3u]);
+									g_missionFgOverrideStringHandles
+										[fgIdx][goalIdx]
+										[g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] & 3]);
 							}
-							lineIndex = Mfd_GoalsAdvanceLineIndex(lineIndex, extraHeight, lineStep);
+						}
+						if ((uint16_t)extraHeight > 2 * lineStep) {
+							lineIndex += (uint16_t)extraHeight / lineStep;
+						} else if (extraHeight != 0) {
+							lineIndex += 2;
 						} else {
 							++lineIndex;
 						}
@@ -2096,13 +2159,13 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 			Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
 								  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
 								  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
-								  (uint16_t)(g_flight16bppBytesPerPixel * g_hudMfdPaneWidth));
+								  (uint16_t)(g_hudMfdPaneWidth * g_flight16bppBytesPerPixel));
 		} else {
 			Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
 								  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
 								  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
 								  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
-								  (uint16_t)(g_flight16bppBytesPerPixel * g_hudMfdPaneWidth));
+								  (uint16_t)(g_hudMfdPaneWidth * g_flight16bppBytesPerPixel));
 		}
 	}
 }
@@ -2130,9 +2193,7 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 			objectType =
 				g_objectTypeTables.craftTypeToObjectType[g_missionFlightGroups[targetId].fg.craftType];
 			text = goals_GetObjectTypeDisplayName(objectType, 0);
-			if (text != NULL) {
-				(void)FlightText_MeasureStringWidth(text);
-			}
+			(void)goals_ExtraLineIfWouldWrap(text);
 			FlightText_DrawString(text);
 			g_flightDrawCharFn(' ');
 			FlightText_DrawString(g_missionFlightGroups[targetId].fg.name);
@@ -2158,9 +2219,7 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 			objectType =
 				g_objectTypeTables.craftTypeToObjectType[g_missionFlightGroups[targetId].fg.craftType];
 			text = goals_GetObjectTypeDisplayName(objectType, 0);
-			if (text != NULL) {
-				(void)FlightText_MeasureStringWidth(text);
-			}
+			(void)goals_ExtraLineIfWouldWrap(text);
 			FlightText_DrawString(text);
 			g_flightDrawCharFn(' ');
 			FlightText_DrawString(g_missionFlightGroups[targetId].fg.name);
@@ -2189,9 +2248,7 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 			objectType =
 				g_objectTypeTables.craftTypeToObjectType[g_missionFlightGroups[targetId].fg.craftType];
 			text = goals_GetObjectTypeDisplayName(objectType, usePlural);
-			if (text != NULL) {
-				(void)FlightText_MeasureStringWidth(text);
-			}
+			(void)goals_ExtraLineIfWouldWrap(text);
 			FlightText_DrawString(text);
 			g_flightDrawCharFn(' ');
 			FlightText_DrawString(g_missionFlightGroups[targetId].fg.name);
@@ -2212,24 +2269,14 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 			objectType =
 				g_objectTypeTables.craftTypeToObjectType[g_missionFlightGroups[targetId].fg.craftType];
 			text = goals_GetObjectTypeDisplayName(objectType, 0);
-			if (text != NULL && (int)g_flightCursorX + (int)FlightText_MeasureStringWidth(text) >
-									(int)g_flightClipRight - (uint16_t)g_hudMfdTextInsetX) {
-				extraHeight = (int16_t)((uint16_t)g_flightFontLineHeight + 1u);
-			} else {
-				extraHeight = 0;
-			}
+			extraHeight = goals_ExtraLineIfWouldWrap(text);
 			FlightText_DrawString(text);
 			consumedHeight = (int16_t)(consumedHeight + extraHeight);
 			g_flightDrawCharFn(' ');
 			FlightText_DrawString(g_missionFlightGroups[targetId].fg.name);
 			FlightText_DrawString(": ");
 			if (conditionTextOverride != NULL) {
-				if ((int)g_flightCursorX + (int)FlightText_MeasureStringWidth(conditionTextOverride) >
-					(int)g_flightClipRight - (uint16_t)g_hudMfdTextInsetX) {
-					extraHeight = (int16_t)((uint16_t)g_flightFontLineHeight + 1u);
-				} else {
-					extraHeight = 0;
-				}
+				extraHeight = goals_ExtraLineIfWouldWrap(conditionTextOverride);
 				consumedHeight = (int16_t)(consumedHeight + extraHeight);
 				FlightText_DrawString(conditionTextOverride);
 			} else {
@@ -2272,12 +2319,7 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 			consumedHeight = (int16_t)(consumedHeight + extraHeight);
 			FlightText_DrawString(g_missionFlightGroups[targetId].fg.name);
 			FlightText_DrawString(": ");
-			if ((int)g_flightCursorX + (int)FlightText_MeasureStringWidth(conditionTextOverride) >
-				(int)g_flightClipRight - (uint16_t)g_hudMfdTextInsetX) {
-				extraHeight = (int16_t)((uint16_t)g_flightFontLineHeight + 1u);
-			} else {
-				extraHeight = 0;
-			}
+			extraHeight = goals_ExtraLineIfWouldWrap(conditionTextOverride);
 			consumedHeight = (int16_t)(consumedHeight + extraHeight);
 			FlightText_DrawString(conditionTextOverride);
 		} else {
@@ -2295,12 +2337,7 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 
 				objectType = g_objectTypeTables.craftTypeToObjectType[(uint16_t)(targetId + 1u)];
 				text = goals_GetObjectTypeDisplayName(objectType, 1);
-				if (text != NULL && (int)g_flightCursorX + (int)FlightText_MeasureStringWidth(text) >
-										(int)g_flightClipRight - (uint16_t)g_hudMfdTextInsetX) {
-					extraHeight = (int16_t)((uint16_t)g_flightFontLineHeight + 1u);
-				} else {
-					extraHeight = 0;
-				}
+				extraHeight = goals_ExtraLineIfWouldWrap(text);
 				FlightText_DrawString(text);
 				consumedHeight = (int16_t)(lineHeight + extraHeight);
 				FlightText_DrawString(": ");
@@ -2339,18 +2376,14 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 
 			case GOALS_TARGET_AI_LEVEL:
 #ifdef XWA_MODERN
-				text = targetId == 1u ? g_strPressSpaceBar : NULL;
+				/* The original doesn't check the number. */
+				text = targetId == 1u ? g_strGoalEscape[0] : NULL;
 				consumedHeight = (int16_t)(consumedHeight + goals_ExtraLineIfWouldWrap(text));
 				FlightText_DrawString(text);
 #else
-				if (g_goalAiLevelString_BiasedBase[targetId] != NULL &&
-					(int)g_flightCursorX +
-							(int)FlightText_MeasureStringWidth(g_goalAiLevelString_BiasedBase[targetId]) >
-						(int)g_flightClipRight - (uint16_t)g_hudMfdTextInsetX) {
-					consumedHeight =
-						(int16_t)(consumedHeight + (int16_t)((uint16_t)g_flightFontLineHeight + 1u));
-				}
-				FlightText_DrawString(g_goalAiLevelString_BiasedBase[targetId]);
+				consumedHeight =
+					(int16_t)(consumedHeight + goals_ExtraLineIfWouldWrap(g_strGoalEscape[targetId - 1]));
+				FlightText_DrawString(g_strGoalEscape[targetId - 1]);
 #endif
 				break;
 
@@ -2381,6 +2414,8 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 	return consumedHeight;
 }
 
+/* Inlined in the exe too: it compares the address of the local text buffers of
+   goals_outputgoal with NULL, which only happens when a function is inlined. */
 static __inline int16_t goals_ExtraLineIfWouldWrap(const char* text) {
 	uint16_t width;
 	uint16_t inset;
@@ -2401,17 +2436,26 @@ static __inline int16_t goals_ExtraLineIfWouldWrap(const char* text) {
 	return 0;
 }
 
+/* Inlined in the exe too: goals_outputgoal contains this code six times, and
+   reads the same unset variable when the object type has no name. */
 static __inline const char* goals_GetObjectTypeDisplayName(uint16_t objectType, int plural) {
 	ModelDefIndex modelIdx;
+	const char* name;
 
+#ifdef XWA_MODERN
+	name = NULL;
+#endif
 	modelIdx = GetModelDefIndexFromType(objectType);
 	if (modelIdx != (ModelDefIndex)0xffff) {
-		return plural ? g_strSpeciesNamesPlural[modelIdx] : g_modelDefs[modelIdx].shortName;
+		if (plural) {
+			name = g_strSpeciesNamesPlural[modelIdx];
+		} else {
+			name = g_modelDefs[modelIdx].shortName;
+		}
+	} else if (objectType >= OBJ_CommSat1 && objectType <= OBJ_NavBuoy2) {
+		name = g_strBuoyNames[objectType - OBJ_CommSat1];
 	}
-	if ((uint16_t)objectType >= (uint16_t)OBJ_CommSat1 && (uint16_t)objectType <= (uint16_t)OBJ_NavBuoy2) {
-		return g_strBuoyNames[(uint16_t)objectType - (uint16_t)OBJ_CommSat1];
-	}
-	return NULL;
+	return name;
 }
 
 // FUNCTION: XWA 0x455330
@@ -2465,405 +2509,229 @@ int16_t goals_DrawConditionText(uint16_t craftType, uint16_t condition, uint16_t
 	return 0;
 }
 
-static void Hud_FreeTaggedResource(const char* tag, void** resource) {
-	if (*resource != NULL) {
-		Memory_FreeTagged(tag, *resource);
-		*resource = NULL;
-	}
-}
-
-static __inline int Hud_Scaled(double value) { return (int)value; }
-
-static __inline size_t Hud_SurfaceBytes(uint32_t width, uint32_t height) {
-	return (uint16_t)width * (uint16_t)height * g_flight16bppBytesPerPixel;
-}
-
-static __inline void* Hud_AllocSurface(const char* tag, uint32_t width, uint32_t height) {
-	return Memory_AllocTagged(tag, Hud_SurfaceBytes(width, height));
-}
-
-static __inline void Hud_InitPlayerDisplayState(void) {
-	uint8_t goalsUnimportant;
-	uint8_t missionType;
-	PlayerData* player;
-	uint8_t* mfdEnabled;
-
-	goalsUnimportant = g_missionHeader.body.goalsUnimportant;
-	missionType = g_missionHeader.body.missionType;
-
-	for (mfdEnabled = &g_players[0].mfd.enabled[1];
-		 mfdEnabled < &g_players[XWA_PLAYER_COUNT - 1].mfd.enabled[1] + sizeof(PlayerData);
-		 mfdEnabled += sizeof(PlayerData)) {
-		player = (PlayerData*)(mfdEnabled - offsetof(PlayerData, mfd.enabled[1]));
-		player->hudEnabled = 1;
-		player->savedHudEnabled = 1;
-		player->mfd.enabled[1] = 1;
-		player->mfd.enabled[2] = 1;
-		player->mfd.savedSideEnabled[0] = 1;
-		player->mfd.savedSideEnabled[1] = 1;
-		player->mfd.activeIndex = 1;
-		player->mfd.savedActiveIndex = 1;
-		player->mfdCommandMenuItemCount[0] = 9;
-		player->mfdCommandMenuItemCount[1] = 4;
-		player->mfdCommandMenuItemCount[2] = 4;
-		player->mfdCommandMenuItemCount[3] = 4;
-		player->mfdCommandMenuItemCount[4] = 4;
-		player->mfdCommandMenuItemCount[5] = 4;
-		player->mfdCommandMenuItemCount[6] = 4;
-		player->mfdCommandMenuItemCount[7] = 4;
-		player->mfdCommandMenuItemCount[8] = 2;
-		player->cockpitVisible = 1;
-
-		if (missionType == XWA_MISSION_TYPE_SKIRMISH) {
-			player->mfd.page[1] = 4;
-			if (goalsUnimportant) {
-				player->mfd.page[2] = 0;
-				player->mfd.savedPage[1] = 4;
-				player->mfd.savedPage[2] = 0;
-			} else {
-				player->mfd.page[2] = 1;
-				player->mfd.savedPage[1] = 4;
-				player->mfd.savedPage[2] = 1;
-			}
-		} else if (goalsUnimportant) {
-			player->mfd.page[1] = 4;
-			player->mfd.page[2] = 5;
-			player->mfd.savedPage[1] = 4;
-			player->mfd.savedPage[2] = 5;
-		} else {
-			player->mfd.page[1] = 2;
-			player->mfd.page[2] = 1;
-			player->mfd.savedPage[1] = 2;
-			player->mfd.savedPage[2] = 1;
-			player->savedHudEnabled = 1;
-		}
-	}
-}
-
-static __inline void Hud_InitBlendLut(void) {
-	uint16_t* blendLut;
-	int color;
-	int alpha;
-
-	if (!g_hudUseAlphaSpriteAtlas10100) {
-		return;
-	}
-
-	g_curImageBlendLut = (uint16_t*)Memory_CallocTagged("HUDOPTABLE", 1u, 0x100000u);
-	blendLut = g_curImageBlendLut;
-	if (blendLut == NULL) {
-		return;
-	}
-
-	if (Display_IsPixelFormat555()) {
-		for (color = 0; color < 0x10000; ++color) {
-			for (alpha = 0; alpha <= 224; alpha += 32) {
-				*blendLut++ = (uint16_t)((((alpha * (color & 0x001f)) & 0x001f00) |
-										  ((alpha * (color & 0x03e0)) & 0x03e000) |
-										  ((alpha * (color & 0x7c00)) & 0x7c0000)) >>
-										 8);
-			}
-		}
-	} else {
-		for (color = 0; color < 0x10000; ++color) {
-			for (alpha = 0; alpha <= 224; alpha += 32) {
-				*blendLut++ = (uint16_t)((((alpha * (color & 0x001f)) & 0x001f00) |
-										  ((alpha * (color & 0x07e0)) & 0x07e000) |
-										  ((alpha * (color & 0xf800)) & 0xf80000)) >>
-										 8);
-			}
-		}
-	}
-}
-
-static __inline void Hud_InitSoftwareDrawTarget(void) {
-	g_drawTarget->flags = 0;
-	g_drawTarget->pixels = g_surfacePixels;
-	g_drawTarget->width = g_screenWidth;
-	g_drawTarget->width2 = g_screenWidth;
-	g_drawTarget->maxX = g_screenWidth - 1;
-	g_drawTarget->height = g_screenHeight;
-	g_drawTarget->height2 = g_screenHeight;
-	g_drawTarget->maxY = g_screenHeight - 1;
-	g_drawTarget->bpp = 16;
-	g_drawTarget->bytesPerPixel = 2;
-	g_drawTarget->pitch = g_surfacePitch;
-	g_drawTarget->flipY = 1;
-	g_drawTarget->field78 = 0;
-	g_drawTarget->field82 = 1;
-	g_drawTarget->clipX0 = 0;
-	g_drawTarget->clipY0 = 0;
-	g_drawTarget->clipX1 = g_screenWidth;
-	g_drawTarget->clipY1 = g_screenHeight;
-	g_drawTarget->viewX0 = 0;
-	g_drawTarget->viewY0 = 0;
-	g_drawTarget->viewX1 = g_screenWidth - 1;
-	g_drawTarget->viewY1 = g_screenHeight - 1;
-}
-
-static __inline void Hud_InitCockpitMaskSprite(int maskIndex) {
-	HudCockpitMaskSprite* maskSprite;
-	uint8_t* maskCursor;
-	uint8_t* rowData;
-	int row;
-
-	maskSprite = &g_hudCockpitMaskSprites[maskIndex];
-	Hud_SetupResourceData(10000, maskSprite->spriteId);
-	if (g_curImage == NULL) {
-		return;
-	}
-
-	rowData = SpriteResource_GetRowData(g_curImage);
-	maskCursor = &g_cockpitMaskBitmap[g_screenWidth * maskSprite->y];
-	for (row = 0; row < SpriteResource_GetSpriteHeight(g_curImage); ++row) {
-		int x;
-		uint8_t runCount;
-
-		x = maskSprite->x;
-		runCount = *rowData++;
-		maskCursor += x;
-		while (runCount != 0) {
-			uint8_t control;
-			uint8_t runLength;
-
-			control = *rowData++;
-			runLength = (uint8_t)(control & 0x7fu);
-			if ((int)runLength + x > (int)g_screenWidth) {
-				runLength = (uint8_t)(g_screenWidth - x);
-			}
-
-			if ((control & 0x80u) != 0) {
-				maskCursor += runLength;
-				x += runLength;
-			} else {
-				memset(maskCursor, 1, runLength);
-				maskCursor += runLength;
-				x += runLength;
-				rowData += runLength;
-			}
-			--runCount;
-		}
-
-		if (x < (int)g_screenWidth) {
-			maskCursor += g_screenWidth - x;
-		}
-	}
-}
-
-static __inline void Hud_InitCockpitMask(void) {
-	const CraftData* craft;
-	int i;
-
-	craft = Hud_GetCraftPointer();
-	if (craft == NULL) {
-		OutputDebugStringA("NULL craft pointer in InitHUDMask()\n");
-		return;
-	}
-
-	g_cockpitMaskBitmap =
-		(uint8_t*)Memory_CallocTagged("HUDPMASKBUF", 1u, (size_t)g_screenWidth * (size_t)g_screenHeight);
-	g_cockpitMaskRle = (uint8_t*)Memory_CallocTagged("HUDPMASKDATA", 1u, 0x1f40u);
-	if (g_cockpitMaskBitmap == NULL || g_cockpitMaskRle == NULL) {
-		return;
-	}
-
-	g_hudCockpitMaskSprites[0].spriteId = 20200;
-	g_hudCockpitMaskSprites[0].x = 0;
-	g_hudCockpitMaskSprites[0].y = 0;
-	g_hudCockpitMaskSprites[1].spriteId = (craft->systemFlags & 0x100u) != 0 ? 20300 : 20100;
-	g_hudCockpitMaskSprites[1].x = 531;
-	g_hudCockpitMaskSprites[1].y = 0;
-	g_hudCockpitMaskSprites[2].spriteId = 20400;
-	g_hudCockpitMaskSprites[2].x = 94;
-	g_hudCockpitMaskSprites[2].y = 0;
-	g_hudCockpitMaskSprites[3].spriteId = 20700;
-	g_hudCockpitMaskSprites[3].x = 194;
-	g_hudCockpitMaskSprites[3].y = 359;
-	g_hudCockpitMaskSprites[4].spriteId = 20500;
-	g_hudCockpitMaskSprites[4].x = 0;
-	g_hudCockpitMaskSprites[4].y = 335;
-	g_hudCockpitMaskSprites[5].spriteId = 20600;
-	g_hudCockpitMaskSprites[5].x = 441;
-	g_hudCockpitMaskSprites[5].y = 335;
-
-	for (i = 0; i < 6; ++i) {
-		Hud_InitCockpitMaskSprite(i);
-	}
-	Hud_CompressMask();
-}
-
 // FUNCTION: XWA 0x462BE0
 void Hud_InitHUD(void) {
 	int statusColumnWidth;
 	int mfdGap;
+	uint8_t goalsUnimportant;
+	uint8_t missionType;
+	unsigned int i;
 
-	Hud_InitPlayerDisplayState();
+	missionType = g_missionHeader.body.missionType;
+	goalsUnimportant = g_missionHeader.body.goalsUnimportant;
+
+	for (i = 0; i < XWA_PLAYER_COUNT; ++i) {
+		g_players[i].hudEnabled = 1;
+		g_players[i].savedHudEnabled = 1;
+		g_players[i].mfd.enabled[1] = 1;
+		g_players[i].mfd.enabled[2] = 1;
+		g_players[i].mfd.savedSideEnabled[0] = 1;
+		g_players[i].mfd.savedSideEnabled[1] = 1;
+		g_players[i].mfd.activeIndex = 1;
+		g_players[i].mfd.savedActiveIndex = 1;
+		g_players[i].mfdCommandMenuItemCount[0] = 9;
+		g_players[i].mfdCommandMenuItemCount[1] = 4;
+		g_players[i].mfdCommandMenuItemCount[2] = 4;
+		g_players[i].mfdCommandMenuItemCount[3] = 4;
+		g_players[i].mfdCommandMenuItemCount[4] = 4;
+		g_players[i].mfdCommandMenuItemCount[5] = 4;
+		g_players[i].mfdCommandMenuItemCount[6] = 4;
+		g_players[i].mfdCommandMenuItemCount[7] = 4;
+		g_players[i].mfdCommandMenuItemCount[8] = 2;
+		g_players[i].cockpitVisible = 1;
+
+		if (missionType == XWA_MISSION_TYPE_SKIRMISH) {
+			g_players[i].mfd.page[1] = 4;
+			if (goalsUnimportant) {
+				g_players[i].mfd.page[2] = 0;
+				g_players[i].mfd.savedPage[1] = 4;
+				g_players[i].mfd.savedPage[2] = 0;
+			} else {
+				g_players[i].mfd.page[2] = 1;
+				g_players[i].mfd.savedPage[1] = 4;
+				g_players[i].mfd.savedPage[2] = 1;
+			}
+		} else if (goalsUnimportant) {
+			g_players[i].mfd.page[1] = 4;
+			g_players[i].mfd.page[2] = 5;
+			g_players[i].mfd.savedPage[1] = 4;
+			g_players[i].mfd.savedPage[2] = 5;
+		} else {
+			g_players[i].mfd.page[1] = 2;
+			g_players[i].mfd.page[2] = 1;
+			g_players[i].mfd.savedPage[1] = 2;
+			g_players[i].mfd.savedPage[2] = 1;
+			g_players[i].savedHudEnabled = 1;
+		}
+	}
 	g_hudCenterX = g_screenWidth >> 1;
 	g_savedHudCmdPanelEnabled = 1;
 	g_hudCenterY = g_screenHeight >> 1;
 
 	{
-		volatile float centerXf;
+		float scaled45;
+		float centerXf;
 
 		g_hudColors[0] = (uint32_t)FrontendColor_GetIndexed(g_gameConfig.hudColor[g_flightPlayerCount > 1]);
 		g_hudColors[1] = g_hudColors[g_gameConfig.hudColor[g_flightPlayerCount > 1] + 2];
 
-		g_radarEllipseClampRadius = Hud_Scaled(g_flightHudScaleFactor * 42.0f);
-		g_hudRadarCenterOffsetX = Hud_Scaled(g_flightHudScaleFactor * 61.0f);
-		g_hudRadarCenterY = Hud_Scaled(g_flightHudScaleFactor * 45.0f);
-		g_hudMfdPaneWidth = (uint16_t)Hud_Scaled(g_flightHudScaleFactor * 177.0f);
-		g_hudMfdPaneHeight = (uint16_t)Hud_Scaled(g_flightHudScaleFactor * 120.0f);
-		g_hudCmdPanelWidth = Hud_Scaled(g_flightHudScaleFactor * 240.0f);
-		g_hudCmdPanelHeight = Hud_Scaled(g_flightHudScaleFactor * 125.0f);
-		g_hudTargetInsetWidth = Hud_Scaled(g_flightHudScaleFactor * 140.0f);
-		g_hudTargetInsetHeight = Hud_Scaled(g_flightHudScaleFactor * 114.0f);
-		g_hudSystemMessagePaneY = (int16_t)Hud_Scaled((double)g_screenHeight * 0.1333333333333333);
+		g_radarEllipseClampRadius = (int)(g_flightHudScaleFactor * 42.0f);
+		g_hudRadarCenterOffsetX = (int)(g_flightHudScaleFactor * 61.0f);
+		scaled45 = g_flightHudScaleFactor * 45.0f;
+		g_hudRadarCenterY = (int)scaled45;
+		g_hudMfdPaneWidth = (uint16_t)(int)(g_flightHudScaleFactor * 177.0f);
+		g_hudMfdPaneHeight = (uint16_t)(int)(g_flightHudScaleFactor * 120.0f);
+		g_hudCmdPanelWidth = (int)(g_flightHudScaleFactor * 240.0f);
+		g_hudCmdPanelHeight = (int)(g_flightHudScaleFactor * 125.0f);
+		g_hudTargetInsetWidth = (int)(g_flightHudScaleFactor * 140.0f);
+		g_hudTargetInsetHeight = (int)(g_flightHudScaleFactor * 114.0f);
+		g_hudSystemMessagePaneY = (int16_t)(int)((double)g_screenHeight * 0.1333333333333333);
 		g_hudSystemMessagePaneX =
 			(int16_t)((g_screenWidth - (uint16_t)g_hudSystemMessagePaneSurfaceWidth) >> 1);
-		g_hudFlightGroupMessagePaneY = (int16_t)Hud_Scaled((double)g_screenHeight * 0.6666666666666666);
+		g_hudFlightGroupMessagePaneY = (int16_t)(int)((double)g_screenHeight * 0.6666666666666666);
 		g_hudFlightGroupMessagePaneX =
 			(int16_t)((g_screenWidth - (uint16_t)g_hudFlightGroupMessagePaneSurfaceWidth) >> 1);
-		g_hudReadyMessagePaneY = (int16_t)Hud_Scaled((double)g_screenHeight * 0.07299270072992702);
+		g_hudReadyMessagePaneY = (int16_t)(int)((double)g_screenHeight * 0.07299270072992702);
 		g_hudReadyMessagePaneX =
 			(int16_t)((g_screenWidth - (uint16_t)g_hudReadyMessagePaneSurfaceWidth) >> 1);
 		g_hudCmdPanelOriginX = (uint16_t)((g_screenWidth - g_hudCmdPanelWidth) >> 1);
 		g_hudCmdPanelOriginY = (uint16_t)(g_screenHeight - g_hudCmdPanelHeight);
-		g_hudSpeedTextY = Hud_Scaled(g_flightHudScaleFactor + g_flightHudScaleFactor);
+		g_hudSpeedTextY = (int)(g_flightHudScaleFactor + g_flightHudScaleFactor);
 		centerXf = (float)g_hudCenterX;
-		g_hudSpeedTextX = Hud_Scaled(centerXf - g_flightHudScaleFactor * 160.0f);
+		g_hudSpeedTextX = (int)(centerXf - g_flightHudScaleFactor * 160.0f);
 		g_hudCraftNameTextY = g_hudSpeedTextY;
-		g_hudCraftNameTextX = Hud_Scaled(g_flightHudScaleFactor * 100.0f + centerXf);
-		g_hudThrottleTextY = Hud_Scaled(g_flightHudScaleFactor * 11.0f);
+		g_hudCraftNameTextX = (int)(g_flightHudScaleFactor * 100.0f + centerXf);
+		g_hudThrottleTextY = (int)(g_flightHudScaleFactor * 11.0f);
 		g_hudThrottleTextX = g_hudSpeedTextX;
 		g_hudMissionClockTextY = g_hudThrottleTextY;
 		g_hudMissionClockTextX = g_hudCraftNameTextX;
 		g_hudWarheadCountTextY = g_hudThrottleTextY;
-		g_hudWarheadCountTextX = Hud_Scaled(centerXf - g_flightHudScaleFactor * 25.0f);
-		g_hudDualWarheadCountTextX = Hud_Scaled(centerXf - g_flightHudScaleFactor * 35.0f);
+		g_hudWarheadCountTextX = (int)(centerXf - g_flightHudScaleFactor * 25.0f);
+		g_hudDualWarheadCountTextX = (int)(centerXf - g_flightHudScaleFactor * 35.0f);
 		g_hudCountermeasureCountTextY = g_hudThrottleTextY;
-		g_hudCountermeasureCountTextX = Hud_Scaled(centerXf + g_flightHudScaleFactor * 45.0f);
+		g_hudCountermeasureCountTextX = (int)(centerXf + scaled45);
 		g_hudProvingGroundStatusTextX = g_hudDualWarheadCountTextX;
 		g_hudProvingGroundStatusTextY = g_hudThrottleTextY;
-		g_hudFilmRecTextX = Hud_Scaled(centerXf - g_flightHudScaleFactor * 200.0f);
+		g_hudFilmRecTextX = (int)(centerXf - g_flightHudScaleFactor * 200.0f);
 		g_hudFilmRecTextY = g_hudThrottleTextY;
-		g_hudCmdTargetNameTextY = Hud_Scaled((double)g_hudCmdPanelHeight * 0.115473441108545);
-		g_hudCmdOrderLineY = (int)g_flightFontLineHeight + g_hudCmdTargetNameTextY -
-							 Hud_Scaled(g_flightHudScaleFactor * -2.0f);
+		g_hudCmdTargetNameTextY = (int)((double)g_hudCmdPanelHeight * 0.115473441108545);
+		g_hudCmdOrderLineY =
+			(int)g_flightFontLineHeight + g_hudCmdTargetNameTextY - (int)(g_flightHudScaleFactor * -2.0f);
 		g_hudCmdShieldLabelX = (int16_t)g_hudCmdPanelWidth / 20;
-		g_hudCmdShieldLabelY = Hud_Scaled((double)g_hudCmdPanelHeight * 0.4694835680751174);
+		g_hudCmdShieldLabelY = (int)((double)g_hudCmdPanelHeight * 0.4694835680751174);
 		g_hudCmdShieldPercentX = (int16_t)g_hudCmdPanelWidth / 15;
 		g_hudCmdShieldPercentY = (int)g_flightFontLineHeight + g_hudCmdShieldLabelY;
 		g_hudCmdHullLabelX = g_hudCmdPanelWidth >> 4;
-		g_hudCmdHullLabelY = Hud_Scaled((double)g_hudCmdPanelHeight * 0.6944444444444444);
-		g_hudCmdHullPercentX = Hud_Scaled((double)g_hudCmdPanelWidth * 0.07501875468867217);
+		g_hudCmdHullLabelY = (int)((double)g_hudCmdPanelHeight * 0.6944444444444444);
+		g_hudCmdHullPercentX = (int)((double)g_hudCmdPanelWidth * 0.07501875468867217);
 		g_hudCmdHullPercentY = (int)g_flightFontLineHeight + g_hudCmdHullLabelY;
-		g_hudCmdSystemLabelX = g_hudCmdPanelWidth - Hud_Scaled(g_flightHudScaleFactor * 36.0f);
+		g_hudCmdSystemLabelX = g_hudCmdPanelWidth - (int)(g_flightHudScaleFactor * 36.0f);
 		g_hudCmdSystemLabelY = g_hudCmdShieldLabelY;
 		g_hudCmdSystemPercentX = g_hudCmdSystemLabelX + FlightText_MeasureStringWidth(" ");
 		g_hudCmdSystemPercentY = (int)g_flightFontLineHeight + g_hudCmdSystemLabelY;
-		g_hudCmdDistanceLabelX = g_hudCmdPanelWidth - Hud_Scaled(g_flightHudScaleFactor * 10.0f) -
+		g_hudCmdDistanceLabelX = g_hudCmdPanelWidth - (int)(g_flightHudScaleFactor * 10.0f) -
 								 FlightText_MeasureStringWidth(g_strPanelStrings[PANEL_STRING_DIST]);
-		g_hudCmdDistanceLabelY = Hud_Scaled((double)g_hudCmdPanelHeight * 0.6944444444444444);
-		g_hudCmdDistanceValueX = g_hudCmdPanelWidth - Hud_Scaled(g_flightHudScaleFactor * 32.0f);
+		g_hudCmdDistanceLabelY = (int)((double)g_hudCmdPanelHeight * 0.6944444444444444);
+		g_hudCmdDistanceValueX = g_hudCmdPanelWidth - (int)(g_flightHudScaleFactor * 32.0f);
 		g_hudCmdDistanceValueY = (int)g_flightFontLineHeight + g_hudCmdDistanceLabelY;
 		g_hudCmdTargetStatusX = g_hudCmdPanelWidth >> 4;
 		g_hudCmdTargetStatusY = g_hudCmdPanelHeight - (g_flightFontLineHeight >> 1) - g_flightFontLineHeight;
 		g_hudCmdComponentLineY = g_hudCmdTargetStatusY;
 		g_hudMfdSurfaceY = (uint16_t)(g_screenHeight - g_hudMfdPaneHeight - g_flightFontLineHeight -
-									  Hud_Scaled(g_flightHudScaleFactor * 5.0f));
-		g_hudMfdTextInsetX = Hud_Scaled(g_flightHudScaleFactor * 3.0f);
-		g_hudFrontShieldPercentTextX = Hud_Scaled(g_flightHudScaleFactor * 7.0f);
-		g_hudFrontShieldPercentTextY = Hud_Scaled(g_flightHudScaleFactor * 91.0f);
+									  (int)(g_flightHudScaleFactor * 5.0f));
+		g_hudMfdTextInsetX = (int)(g_flightHudScaleFactor * 3.0f);
+		g_hudFrontShieldPercentTextX = (int)(g_flightHudScaleFactor * 7.0f);
+		g_hudFrontShieldPercentTextY = (int)(g_flightHudScaleFactor * 91.0f);
 		g_hudRearShieldPercentTextX = g_hudFrontShieldPercentTextX;
-		g_hudRearShieldPercentTextY = Hud_Scaled(g_flightHudScaleFactor * 179.0f);
-		g_hudSubsystemLabelLaserX = Hud_Scaled(g_flightHudScaleFactor * 9.0f);
-		g_hudSubsystemLabelLaserY = Hud_Scaled(g_flightHudScaleFactor * 6.0f);
+		g_hudRearShieldPercentTextY = (int)(g_flightHudScaleFactor * 179.0f);
+		g_hudSubsystemLabelLaserX = (int)(g_flightHudScaleFactor * 9.0f);
+		g_hudSubsystemLabelLaserY = (int)(g_flightHudScaleFactor * 6.0f);
 		g_hudSubsystemLabelShieldX = g_hudSubsystemLabelLaserX;
-		g_hudSubsystemLabelShieldY = Hud_Scaled(g_flightHudScaleFactor * 80.0f);
+		g_hudSubsystemLabelShieldY = (int)(g_flightHudScaleFactor * 80.0f);
 		g_hudSubsystemLabelEngineY = g_hudSubsystemLabelLaserY;
-		g_hudSubsystemLabelEngineX = g_screenWidth - Hud_Scaled(g_flightHudScaleFactor * 14.0f);
+		g_hudSubsystemLabelEngineX = g_screenWidth - (int)(g_flightHudScaleFactor * 14.0f);
 		g_hudSubsystemLabelBeamX = g_hudSubsystemLabelEngineX;
 		g_hudSubsystemLabelBeamY = g_hudSubsystemLabelShieldY;
-		g_hudWarheadCountLeftReticleOffsetX = Hud_Scaled(g_flightHudScaleFactor * 20.0f);
-		g_hudWarheadCountRightReticleOffsetX = Hud_Scaled(g_flightHudScaleFactor * 15.0f);
-		g_hudWarheadCountReticleOffsetY = Hud_Scaled(g_flightHudScaleFactor * 30.0f);
-		g_hudRadarScopeOffsetX = Hud_Scaled(g_flightHudScaleFactor * 55.0f);
-		g_hudRadarScopeOffsetY = Hud_Scaled(g_flightHudScaleFactor * 47.0f);
-		g_hudLaserThreatSlot0OffsetX = Hud_Scaled(g_flightHudScaleFactor * 18.0f);
-		g_hudLaserThreatSlot0OffsetY = Hud_Scaled(g_flightHudScaleFactor * 28.0f);
-		g_hudWarheadThreatSlot0OffsetX = Hud_Scaled(g_flightHudScaleFactor * 19.0f);
-		g_hudWarheadThreatSlot0OffsetY = Hud_Scaled(g_flightHudScaleFactor * 34.0f);
-		g_hudLaserThreatSlot1OffsetX = Hud_Scaled(g_flightHudScaleFactor * 8.0f);
-		g_hudLaserThreatSlot1OffsetY = Hud_Scaled(g_flightHudScaleFactor * 33.0f);
+		g_hudWarheadCountLeftReticleOffsetX = (int)(g_flightHudScaleFactor * 20.0f);
+		g_hudWarheadCountRightReticleOffsetX = (int)(g_flightHudScaleFactor * 15.0f);
+		g_hudWarheadCountReticleOffsetY = (int)(g_flightHudScaleFactor * 30.0f);
+		g_hudRadarScopeOffsetX = (int)(g_flightHudScaleFactor * 55.0f);
+		g_hudRadarScopeOffsetY = (int)(g_flightHudScaleFactor * 47.0f);
+		g_hudLaserThreatSlot0OffsetX = (int)(g_flightHudScaleFactor * 18.0f);
+		g_hudLaserThreatSlot0OffsetY = (int)(g_flightHudScaleFactor * 28.0f);
+		g_hudWarheadThreatSlot0OffsetX = (int)(g_flightHudScaleFactor * 19.0f);
+		g_hudWarheadThreatSlot0OffsetY = (int)(g_flightHudScaleFactor * 34.0f);
+		g_hudLaserThreatSlot1OffsetX = (int)(g_flightHudScaleFactor * 8.0f);
+		g_hudLaserThreatSlot1OffsetY = (int)(g_flightHudScaleFactor * 33.0f);
 		g_hudLaserThreatSlot2OffsetY = g_hudLaserThreatSlot1OffsetY;
 		g_hudWarheadThreatSlot1OffsetX = g_hudSubsystemLabelLaserY;
 		g_hudLaserThreatSlot3OffsetX = g_hudWarheadThreatSlot0OffsetX;
 		g_hudWarheadThreatSlot3OffsetX = g_hudWarheadThreatSlot0OffsetX;
-		g_hudWarheadThreatSlot1OffsetY = Hud_Scaled(g_flightHudScaleFactor * 32.0f);
+		g_hudWarheadThreatSlot1OffsetY = (int)(g_flightHudScaleFactor * 32.0f);
 		g_hudLaserThreatSlot2OffsetX = g_hudSubsystemLabelLaserX;
 		g_hudWarheadThreatSlot2OffsetX = g_hudFrontShieldPercentTextX;
 		g_hudWarheadThreatSlot2OffsetY = g_hudWarheadThreatSlot1OffsetY;
 		g_hudLaserThreatSlot3OffsetY = g_hudLaserThreatSlot0OffsetY;
 		g_hudWarheadThreatSlot3OffsetY = g_hudWarheadThreatSlot0OffsetY;
-		g_hudRadarFrameLeftOffsetX = Hud_Scaled(g_flightHudScaleFactor * 114.0f);
+		g_hudRadarFrameLeftOffsetX = (int)(g_flightHudScaleFactor * 114.0f);
 		g_hudRadarFrameRightOffsetX = g_hudRadarFrameLeftOffsetX;
 		if (g_flightHudScaleFactor > 1.0) {
-			g_hudRadarFrameRightOffsetX = Hud_Scaled(g_flightHudScaleFactor * 113.0f);
+			g_hudRadarFrameRightOffsetX = (int)(g_flightHudScaleFactor * 113.0f);
 		}
-		g_hudRadarFrameOffsetY = Hud_Scaled(g_flightHudScaleFactor * 16.0f);
-		g_hudPowerLaserPipX = Hud_Scaled(0.5f - g_flightHudScaleFactor * -3.0f);
-		g_hudPowerLaserPipTopY = Hud_Scaled(0.5f - g_flightHudScaleFactor * -38.0f);
+		g_hudRadarFrameOffsetY = (int)(g_flightHudScaleFactor * 16.0f);
+		g_hudPowerLaserPipX = (int)(0.5f - g_flightHudScaleFactor * -3.0f);
+		g_hudPowerLaserPipTopY = (int)(0.5f - g_flightHudScaleFactor * -38.0f);
 		g_hudPowerShieldPipX = g_hudPowerLaserPipX;
-		g_hudPowerShieldPipTopY = Hud_Scaled(0.5f - g_flightHudScaleFactor * -83.0f);
+		g_hudPowerShieldPipTopY = (int)(0.5f - g_flightHudScaleFactor * -83.0f);
 		g_hudPowerBeamPipRightOffsetX = g_hudPowerLaserPipX;
 		g_hudPowerBeamPipTopY = g_hudPowerShieldPipTopY;
 		g_hudPowerReservePipRightOffsetX = g_hudPowerLaserPipX;
-		g_hudPowerBeamReserveTopY = Hud_Scaled(0.5f - g_flightHudScaleFactor * -42.0f);
-		g_hudPowerUnallocatedPipTopY = Hud_Scaled(0.5f - g_flightHudScaleFactor * -41.0f);
-		g_hudPowerPipSpacingY = Hud_Scaled(0.5f - g_flightHudScaleFactor * -10.0f);
-		g_hudPowerReservePipSpacingY = Hud_Scaled(0.5f - g_flightHudScaleFactor * -5.0f);
-		g_hudShieldGaugeSideOffsetX = Hud_Scaled(g_flightHudScaleFactor * 38.0f);
-		g_hudShieldGaugeBottomOffsetY = Hud_Scaled(g_flightHudScaleFactor * 142.0f);
-		g_hudShieldHullIconSideOffsetX = Hud_Scaled(g_flightHudScaleFactor * 43.0f);
-		g_hudShieldBarSideOffsetX = Hud_Scaled(g_flightHudScaleFactor * 44.0f);
-		g_hudShieldLayoutInitOnlyY = Hud_Scaled(g_flightHudScaleFactor * 132.0f);
-		g_hudShieldHullIconBottomOffsetY = Hud_Scaled(g_flightHudScaleFactor * 140.0f);
-		g_hudShieldFrontUpperBarY = Hud_Scaled(g_flightHudScaleFactor * 125.0f);
-		g_hudShieldFrontLowerBarY = Hud_Scaled(g_flightHudScaleFactor * 127.0f);
-		g_hudShieldRearUpperBarY = Hud_Scaled(g_flightHudScaleFactor * 157.0f);
-		g_hudShieldRearLowerBarY = Hud_Scaled(g_flightHudScaleFactor * 155.0f);
+		g_hudPowerBeamReserveTopY = (int)(0.5f - g_flightHudScaleFactor * -42.0f);
+		g_hudPowerUnallocatedPipTopY = (int)(0.5f - g_flightHudScaleFactor * -41.0f);
+		g_hudPowerPipSpacingY = (int)(0.5f - g_flightHudScaleFactor * -10.0f);
+		g_hudPowerReservePipSpacingY = (int)(0.5f - g_flightHudScaleFactor * -5.0f);
+		g_hudShieldGaugeSideOffsetX = (int)(g_flightHudScaleFactor * 38.0f);
+		g_hudShieldGaugeBottomOffsetY = (int)(g_flightHudScaleFactor * 142.0f);
+		g_hudShieldHullIconSideOffsetX = (int)(g_flightHudScaleFactor * 43.0f);
+		g_hudShieldBarSideOffsetX = (int)(g_flightHudScaleFactor * 44.0f);
+		g_hudShieldLayoutInitOnlyY = (int)(g_flightHudScaleFactor * 132.0f);
+		g_hudShieldHullIconBottomOffsetY = (int)(g_flightHudScaleFactor * 140.0f);
+		g_hudShieldFrontUpperBarY = (int)(g_flightHudScaleFactor * 125.0f);
+		g_hudShieldFrontLowerBarY = (int)(g_flightHudScaleFactor * 127.0f);
+		g_hudShieldRearUpperBarY = (int)(g_flightHudScaleFactor * 157.0f);
+		g_hudShieldRearLowerBarY = (int)(g_flightHudScaleFactor * 155.0f);
 		g_hudBeamGaugeRightOffsetX = g_hudShieldGaugeSideOffsetX;
 		g_hudBeamGaugeBottomOffsetY = g_hudShieldGaugeBottomOffsetY;
 		g_hudBeamChargeRightOffsetX = g_hudShieldHullIconSideOffsetX;
-		g_hudBeamChargeBottomOffsetY = Hud_Scaled(g_flightHudScaleFactor * 163.0f);
+		g_hudBeamChargeBottomOffsetY = (int)(g_flightHudScaleFactor * 163.0f);
 		g_hudBeamIconRightOffsetX = g_hudShieldHullIconSideOffsetX;
-		g_hudBeamIconBottomOffsetY = Hud_Scaled(g_flightHudScaleFactor * 141.0f);
-		g_hudBeamChargeSegmentOffsetY0 = Hud_Scaled(g_flightHudScaleFactor * 3.0f);
-		g_hudBeamChargeSegmentOffsetY1 = Hud_Scaled(g_flightHudScaleFactor * 4.0f);
-		g_hudBeamChargeSegmentOffsetY2 = Hud_Scaled(g_flightHudScaleFactor + g_flightHudScaleFactor);
+		g_hudBeamIconBottomOffsetY = (int)(g_flightHudScaleFactor * 141.0f);
+		g_hudBeamChargeSegmentOffsetY0 = (int)(g_flightHudScaleFactor * 3.0f);
+		g_hudBeamChargeSegmentOffsetY1 = (int)(g_flightHudScaleFactor * 4.0f);
+		g_hudBeamChargeSegmentOffsetY2 = (int)(g_flightHudScaleFactor + g_flightHudScaleFactor);
 		g_hudBeamChargeSegmentOffsetY3 = g_hudBeamChargeSegmentOffsetY0;
-		g_hudBeamChargeSegmentOffsetY4 = Hud_Scaled(g_flightHudScaleFactor * 5.0f);
+		g_hudBeamChargeSegmentOffsetY4 = (int)(g_flightHudScaleFactor * 5.0f);
 		g_hudBeamChargeSegmentOffsetY5 = g_hudBeamChargeSegmentOffsetY4;
-		g_hudBeamChargeSegmentOffsetY6 = Hud_Scaled(g_flightHudScaleFactor * 6.0f);
-		g_hudBeamChargeSegmentOffsetY7 = Hud_Scaled(g_flightHudScaleFactor * 7.0f);
-		g_hudMfdFrameSideOffsetX = Hud_Scaled(g_flightHudScaleFactor * 100.0f);
-		g_hudMfdFrameY = Hud_Scaled(g_flightHudScaleFactor * 74.0f);
-		g_hudCmdFrameY = Hud_Scaled(g_flightHudScaleFactor * 62.0f);
-		g_hudLaserChargeSingleY = Hud_Scaled(g_flightHudScaleFactor * 126.0f);
-		g_hudLaserChargePairLeftOffsetX = Hud_Scaled(g_flightHudScaleFactor * 36.0f);
+		g_hudBeamChargeSegmentOffsetY6 = (int)(g_flightHudScaleFactor * 6.0f);
+		g_hudBeamChargeSegmentOffsetY7 = (int)(g_flightHudScaleFactor * 7.0f);
+		g_hudMfdFrameSideOffsetX = (int)(g_flightHudScaleFactor * 100.0f);
+		g_hudMfdFrameY = (int)(g_flightHudScaleFactor * 74.0f);
+		g_hudCmdFrameY = (int)(g_flightHudScaleFactor * 62.0f);
+		g_hudLaserChargeSingleY = (int)(g_flightHudScaleFactor * 126.0f);
+		g_hudLaserChargePairLeftOffsetX = (int)(g_flightHudScaleFactor * 36.0f);
 		g_hudLaserChargePairRightOffsetX = g_hudShieldGaugeSideOffsetX;
 		g_hudLaserChargePairY = g_hudLaserChargeSingleY;
-		g_hudLaserChargeTripleLeftOffsetX = Hud_Scaled(g_flightHudScaleFactor * 49.0f);
-		g_hudLaserChargeTripleRightOuterOffsetX = Hud_Scaled(g_flightHudScaleFactor * 50.0f);
-		g_hudLaserChargeTripleRightInnerOffsetX = Hud_Scaled(g_flightHudScaleFactor);
+		g_hudLaserChargeTripleLeftOffsetX = (int)(g_flightHudScaleFactor * 49.0f);
+		g_hudLaserChargeTripleRightOuterOffsetX = (int)(g_flightHudScaleFactor * 50.0f);
+		g_hudLaserChargeTripleRightInnerOffsetX = (int)g_flightHudScaleFactor;
 		g_hudLaserChargeTripleY = g_hudLaserChargeSingleY;
 		g_hudLaserChargeQuadLeftOffsetX = g_hudLaserChargePairLeftOffsetX;
 		g_hudLaserChargeQuadRightOffsetX = g_hudShieldGaugeSideOffsetX;
 		g_hudIonChargeTripleLeftOffsetX = g_hudLaserChargeTripleLeftOffsetX;
 		g_hudIonChargePairLeftOffsetX = g_hudLaserChargePairLeftOffsetX;
-		g_hudIonChargeTripleRightInnerOffsetX = Hud_Scaled(g_flightHudScaleFactor);
+		g_hudIonChargeTripleRightInnerOffsetX = (int)g_flightHudScaleFactor;
 		g_hudIonChargeQuadLeftOffsetX = g_hudLaserChargePairLeftOffsetX;
-		g_hudLaserChargeQuadUpperY = Hud_Scaled(g_flightHudScaleFactor * 133.0f);
+		g_hudLaserChargeQuadUpperY = (int)(g_flightHudScaleFactor * 133.0f);
 		g_hudLaserChargeQuadLowerY = g_hudLaserChargeSingleY;
 		g_hudIonChargeYOffsetFromLaser = g_hudBeamChargeSegmentOffsetY7;
 		g_hudIonChargeSingleY = g_hudLaserChargeQuadUpperY;
@@ -2875,11 +2743,11 @@ void Hud_InitHUD(void) {
 		g_hudIonChargeQuadUpperY = g_hudShieldHullIconBottomOffsetY;
 		g_hudIonChargeQuadLowerY = g_hudLaserChargeQuadUpperY;
 		g_hudEnergyChargeTripleSegmentStepX = g_hudBeamChargeSegmentOffsetY7;
-		g_hudEnergyChargeTripleInitialBackstepX = Hud_Scaled(g_flightHudScaleFactor * 17.0f);
-		g_hudEnergyChargeNonTripleSegmentStepX = Hud_Scaled(g_flightHudScaleFactor * 10.0f);
-		g_hudEnergyChargeNonTripleInitialBackstepX = Hud_Scaled(g_flightHudScaleFactor * 24.0f);
-		g_mfdCommandMenuNumberX = Hud_Scaled(g_flightHudScaleFactor * 30.0f);
-		g_mfdCommandMenuTextX = Hud_Scaled(g_flightHudScaleFactor * 60.0f);
+		g_hudEnergyChargeTripleInitialBackstepX = (int)(g_flightHudScaleFactor * 17.0f);
+		g_hudEnergyChargeNonTripleSegmentStepX = (int)(g_flightHudScaleFactor * 10.0f);
+		g_hudEnergyChargeNonTripleInitialBackstepX = (int)(g_flightHudScaleFactor * 24.0f);
+		g_mfdCommandMenuNumberX = (int)(g_flightHudScaleFactor * 30.0f);
+		g_mfdCommandMenuTextX = (int)(g_flightHudScaleFactor * 60.0f);
 		g_mfdCommandMenuLineExtraSpacingY = g_hudBeamChargeSegmentOffsetY2;
 	}
 
@@ -2897,71 +2765,222 @@ void Hud_InitHUD(void) {
 		FlightText_SetClipRect(0, 0, (uint16_t)g_screenWidth, (uint16_t)g_screenHeight);
 		FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
 		g_flightFillClipRectFn();
-		Hud_InitBlendLut();
-		Hud_InitSoftwareDrawTarget();
+		if (g_hudUseAlphaSpriteAtlas10100) {
+			g_curImageBlendLut = (uint16_t*)Memory_CallocTagged("HUDOPTABLE", 1u, 0x100000u);
+			if (g_curImageBlendLut != NULL) {
+				uint16_t* blendLut;
+				int color;
+				int alpha;
+
+				if (Display_IsPixelFormat555()) {
+					blendLut = g_curImageBlendLut;
+					for (color = 0; color < 0x10000; ++color) {
+						for (alpha = 0; alpha <= 224; alpha += 32) {
+							*blendLut++ = (uint16_t)((((alpha * (color & 0x001f)) & 0x001f00) |
+													  ((alpha * (color & 0x03e0)) & 0x03e000) |
+													  ((alpha * (color & 0x7c00)) & 0x7c0000)) >>
+													 8);
+						}
+					}
+				} else {
+					blendLut = g_curImageBlendLut;
+					for (color = 0; color < 0x10000; ++color) {
+						for (alpha = 0; alpha <= 224; alpha += 32) {
+							*blendLut++ = (uint16_t)((((alpha * (color & 0x001f)) & 0x001f00) |
+													  ((alpha * (color & 0x07e0)) & 0x07e000) |
+													  ((alpha * (color & 0xf800)) & 0xf80000)) >>
+													 8);
+						}
+					}
+				}
+			}
+		}
+		g_drawTarget->flags = 0;
+		g_drawTarget->pixels = g_surfacePixels;
+		g_drawTarget->width = g_screenWidth;
+		g_drawTarget->width2 = g_screenWidth;
+		g_drawTarget->maxX = g_screenWidth - 1;
+		g_drawTarget->height = g_screenHeight;
+		g_drawTarget->height2 = g_screenHeight;
+		g_drawTarget->maxY = g_screenHeight - 1;
+		g_drawTarget->bpp = 16;
+		g_drawTarget->bytesPerPixel = 2;
+		g_drawTarget->pitch = g_surfacePitch;
+		g_drawTarget->flipY = 1;
+		g_drawTarget->field78 = 0;
+		g_drawTarget->field82 = 1;
+		g_drawTarget->clipY0 = 0;
+		g_drawTarget->clipX0 = 0;
+		g_drawTarget->clipY1 = g_screenHeight;
+		g_drawTarget->clipX1 = g_screenWidth;
+		g_drawTarget->viewY0 = 0;
+		g_drawTarget->viewX0 = 0;
+		g_drawTarget->viewY1 = g_screenHeight - 1;
+		g_drawTarget->viewX1 = g_screenWidth - 1;
 		FlightSurface_Unlock();
 		g_flightLockBackBufferForHudDraw = 0;
 
-		Hud_InitCockpitMask();
+		if (!g_useHardware3D) {
+			const CraftData* craft;
 
-		g_hudSystemMessagePaneSurface = Hud_AllocSurface("HUDTEX1", g_hudSystemMessagePaneSurfaceWidth,
-														 g_hudSystemMessagePaneSurfaceHeight);
-		g_hudFlightGroupMessagePaneSurface = Hud_AllocSurface(
-			"HUDTEX2", g_hudFlightGroupMessagePaneSurfaceWidth, g_hudFlightGroupMessagePaneSurfaceHeight);
-		g_hudReadyMessagePaneSurface = Hud_AllocSurface("HUDTEX3", g_hudReadyMessagePaneSurfaceWidth,
-														g_hudReadyMessagePaneSurfaceHeight);
-		hudTex4 = Hud_AllocSurface("HUDTEX4", g_hudReticleWarheadCountSurfaceWidth,
-								   g_hudReticleWarheadCountSurfaceHeight);
-		hudTex5 = Hud_AllocSurface("HUDTEX5", g_hudReticleWarheadCountSurfaceWidth,
-								   g_hudReticleWarheadCountSurfaceHeight);
-		hudTex6 = Hud_AllocSurface("HUDTEX6", g_hudWarheadCountTextSurfaceWidth,
-								   g_hudWarheadCountTextSurfaceHeight);
-		hudTex7 = Hud_AllocSurface("HUDTEX7", g_hudShieldPercentTextSurfaceWidth,
-								   g_hudShieldPercentTextSurfaceHeight);
-		hudTex8 = Hud_AllocSurface("HUDTEX8", g_hudShieldPercentTextSurfaceWidth,
-								   g_hudShieldPercentTextSurfaceHeight);
-		hudTex9 = Hud_AllocSurface("HUDTEX9", g_hudSpeedTextSurfaceWidth, g_hudSpeedTextSurfaceHeight);
-		hudTex10 =
-			Hud_AllocSurface("HUDTEX10", g_hudThrottleTextSurfaceWidth, g_hudThrottleTextSurfaceHeight);
-		hudTex11 =
-			Hud_AllocSurface("HUDTEX11", g_hudCraftNameTextSurfaceWidth, g_hudCraftNameTextSurfaceHeight);
-		hudTex12 = Hud_AllocSurface("HUDTEX12", g_hudMissionClockTextSurfaceWidth,
-									g_hudMissionClockTextSurfaceHeight);
-		hudTex13 = Hud_AllocSurface("HUDTEX13", g_hudCountermeasureCountTextSurfaceWidth,
-									g_hudCountermeasureCountTextSurfaceHeight);
-		g_hudMfdTitleTexPixels = Hud_AllocSurface("HUDTEX14", g_hudMfdSurfaceWidth, g_hudMfdSurfaceHeight);
-		hudTex15 = Hud_AllocSurface("HUDTEX15", g_hudProvingGroundStatusTextSurfaceWidth,
-									g_hudProvingGroundStatusTextSurfaceHeight);
-		hudTex16 = Hud_AllocSurface("HUDTEX16", g_hudSubsystemLaserLabelSurfaceWidth,
-									g_hudSubsystemLaserLabelSurfaceHeight);
-		hudTex17 = Hud_AllocSurface("HUDTEX17", g_hudSubsystemShieldLabelSurfaceWidth,
-									g_hudSubsystemShieldLabelSurfaceHeight);
-		hudTex18 = Hud_AllocSurface("HUDTEX18", g_hudSubsystemEngineLabelSurfaceWidth,
-									g_hudSubsystemEngineLabelSurfaceHeight);
-		hudTex19 = Hud_AllocSurface("HUDTEX19", g_hudSubsystemBeamLabelSurfaceWidth,
-									g_hudSubsystemBeamLabelSurfaceHeight);
-		g_hudFilmRecordingIndicatorSurface = Hud_AllocSurface(
-			"HUDTEXFILM", g_hudFilmRecordingIndicatorSurfaceWidth, g_hudFilmRecordingIndicatorSurfaceHeight);
+			craft = Hud_GetCraftPointer();
+			if (craft == NULL) {
+				OutputDebugStringA("NULL craft pointer in InitHUDMask()\n");
+			} else {
+				g_cockpitMaskBitmap =
+					(uint8_t*)Memory_CallocTagged("HUDPMASKBUF", 1u, g_screenHeight * g_screenWidth);
+				g_cockpitMaskRle =
+					(uint8_t*)Memory_CallocTagged("HUDPMASKDATA", 1u, g_cockpitMaskRleBufferSize);
+				g_hudCockpitMaskSprites[0].spriteId = 20200;
+				g_hudCockpitMaskSprites[0].x = 0;
+				g_hudCockpitMaskSprites[0].y = 0;
+				g_hudCockpitMaskSprites[1].spriteId = (craft->systemFlags & 0x100u) != 0 ? 20300 : 20100;
+				g_hudCockpitMaskSprites[1].x = 531;
+				g_hudCockpitMaskSprites[1].y = 0;
+				g_hudCockpitMaskSprites[2].spriteId = 20400;
+				g_hudCockpitMaskSprites[2].x = 94;
+				g_hudCockpitMaskSprites[2].y = 0;
+				g_hudCockpitMaskSprites[3].spriteId = 20700;
+				g_hudCockpitMaskSprites[3].x = 194;
+				g_hudCockpitMaskSprites[3].y = 359;
+				g_hudCockpitMaskSprites[4].spriteId = 20500;
+				g_hudCockpitMaskSprites[4].x = 0;
+				g_hudCockpitMaskSprites[4].y = 335;
+				g_hudCockpitMaskSprites[5].spriteId = 20600;
+				g_hudCockpitMaskSprites[5].x = 441;
+				g_hudCockpitMaskSprites[5].y = 335;
 
-		Hud_ClearSoftwareTextPane(g_hudMfdTitleTexPixels, g_hudMfdSurfaceWidth, g_hudMfdSurfaceHeight);
-		Hud_ClearSoftwareTextPane(g_hudSystemMessagePaneSurface, g_hudSystemMessagePaneSurfaceWidth,
-								  g_hudSystemMessagePaneSurfaceHeight);
-		Hud_ClearSoftwareTextPane(g_hudFlightGroupMessagePaneSurface, g_hudFlightGroupMessagePaneSurfaceWidth,
-								  g_hudFlightGroupMessagePaneSurfaceHeight);
-		Hud_ClearSoftwareTextPane(g_hudReadyMessagePaneSurface, g_hudReadyMessagePaneSurfaceWidth,
-								  g_hudReadyMessagePaneSurfaceHeight);
+				for (i = 0; i < 6; ++i) {
+					uint8_t* maskCursor;
+					uint8_t* rowData;
+					unsigned int row;
 
-		g_hudCmdTexPixels =
-			Memory_AllocTagged("HUDCMDTEX", Hud_SurfaceBytes(g_hudCmdPanelWidth, g_hudCmdPanelHeight));
-		Hud_ClearSoftwareTextPane(g_hudCmdTexPixels, g_hudCmdPanelWidth, g_hudCmdPanelHeight);
-		g_hudMfdLeftTexPixels =
-			Memory_AllocTagged("HUDMFDTEX1", Hud_SurfaceBytes(g_hudMfdPaneWidth, g_hudMfdPaneHeight));
-		g_hudMfdRightTexPixels =
-			Memory_AllocTagged("HUDMFDTEX2", Hud_SurfaceBytes(g_hudMfdPaneWidth, g_hudMfdPaneHeight));
-		Hud_ClearSoftwareTextPane(g_hudMfdLeftTexPixels, (uint16_t)g_hudMfdPaneWidth,
-								  (uint16_t)g_hudMfdPaneHeight);
-		Hud_ClearSoftwareTextPane(g_hudMfdRightTexPixels, (uint16_t)g_hudMfdPaneWidth,
-								  (uint16_t)g_hudMfdPaneHeight);
+					maskCursor = g_cockpitMaskBitmap;
+					Hud_SetupResourceData(10000, g_hudCockpitMaskSprites[i].spriteId);
+					rowData = SpriteResource_GetRowData(g_curImage);
+					maskCursor += g_hudCockpitMaskSprites[i].y * (int)g_screenWidth;
+
+					for (row = 0; row < g_curImage->height; ++row) {
+						unsigned int x;
+						uint8_t runCount;
+
+						x = g_hudCockpitMaskSprites[i].x;
+						runCount = *rowData++;
+						maskCursor += x;
+						while (runCount-- != 0) {
+							uint8_t control;
+							uint16_t runLength;
+
+							control = *rowData;
+							runLength = (uint16_t)(control & 0x7fu);
+							++rowData;
+							if ((control & 0x80u) != 0) {
+								if (runLength + x > g_screenWidth) {
+									runLength = (uint8_t)(g_screenWidth - x);
+								}
+								maskCursor += (uint8_t)runLength;
+								x += runLength;
+							} else {
+								if (runLength + x > g_screenWidth) {
+									runLength = (uint8_t)(g_screenWidth - x);
+								}
+								memset(maskCursor, 1, runLength);
+								maskCursor += (uint8_t)runLength;
+								x += runLength;
+								rowData += (uint8_t)runLength;
+							}
+						}
+
+						if (x < g_screenWidth) {
+							maskCursor += g_screenWidth - x;
+							x += g_screenWidth - x;
+						}
+						maskCursor += g_screenWidth - x;
+					}
+				}
+				Hud_CompressMask();
+			}
+		}
+
+		g_hudSystemMessagePaneSurface = Memory_AllocTagged(
+			"HUDTEX1", (uint16_t)g_hudSystemMessagePaneSurfaceWidth *
+						   (uint16_t)g_hudSystemMessagePaneSurfaceHeight * g_flight16bppBytesPerPixel);
+		g_hudFlightGroupMessagePaneSurface = Memory_AllocTagged(
+			"HUDTEX2", (uint16_t)g_hudFlightGroupMessagePaneSurfaceWidth *
+						   (uint16_t)g_hudFlightGroupMessagePaneSurfaceHeight * g_flight16bppBytesPerPixel);
+		g_hudReadyMessagePaneSurface = Memory_AllocTagged(
+			"HUDTEX3", (uint16_t)g_hudReadyMessagePaneSurfaceWidth *
+						   (uint16_t)g_hudReadyMessagePaneSurfaceHeight * g_flight16bppBytesPerPixel);
+		hudTex4 = Memory_AllocTagged("HUDTEX4", (uint16_t)g_hudReticleWarheadCountSurfaceWidth *
+													(uint16_t)g_hudReticleWarheadCountSurfaceHeight *
+													g_flight16bppBytesPerPixel);
+		hudTex5 = Memory_AllocTagged("HUDTEX5", (uint16_t)g_hudReticleWarheadCountSurfaceWidth *
+													(uint16_t)g_hudReticleWarheadCountSurfaceHeight *
+													g_flight16bppBytesPerPixel);
+		hudTex6 = Memory_AllocTagged("HUDTEX6", (uint16_t)g_hudWarheadCountTextSurfaceWidth *
+													(uint16_t)g_hudWarheadCountTextSurfaceHeight *
+													g_flight16bppBytesPerPixel);
+		hudTex7 = Memory_AllocTagged("HUDTEX7", (uint16_t)g_hudShieldPercentTextSurfaceWidth *
+													(uint16_t)g_hudShieldPercentTextSurfaceHeight *
+													g_flight16bppBytesPerPixel);
+		hudTex8 = Memory_AllocTagged("HUDTEX8", (uint16_t)g_hudShieldPercentTextSurfaceWidth *
+													(uint16_t)g_hudShieldPercentTextSurfaceHeight *
+													g_flight16bppBytesPerPixel);
+		hudTex9 = Memory_AllocTagged("HUDTEX9", (uint16_t)g_hudSpeedTextSurfaceWidth *
+													(uint16_t)g_hudSpeedTextSurfaceHeight *
+													g_flight16bppBytesPerPixel);
+		hudTex10 = Memory_AllocTagged("HUDTEX10", (uint16_t)g_hudThrottleTextSurfaceWidth *
+													  (uint16_t)g_hudThrottleTextSurfaceHeight *
+													  g_flight16bppBytesPerPixel);
+		hudTex11 = Memory_AllocTagged("HUDTEX11", (uint16_t)g_hudCraftNameTextSurfaceWidth *
+													  (uint16_t)g_hudCraftNameTextSurfaceHeight *
+													  g_flight16bppBytesPerPixel);
+		hudTex12 = Memory_AllocTagged("HUDTEX12", (uint16_t)g_hudMissionClockTextSurfaceWidth *
+													  (uint16_t)g_hudMissionClockTextSurfaceHeight *
+													  g_flight16bppBytesPerPixel);
+		hudTex13 = Memory_AllocTagged("HUDTEX13", (uint16_t)g_hudCountermeasureCountTextSurfaceWidth *
+													  (uint16_t)g_hudCountermeasureCountTextSurfaceHeight *
+													  g_flight16bppBytesPerPixel);
+		g_hudMfdTitleTexPixels =
+			Memory_AllocTagged("HUDTEX14", (uint16_t)g_hudMfdSurfaceWidth * (uint16_t)g_hudMfdSurfaceHeight *
+											   g_flight16bppBytesPerPixel);
+		hudTex15 = Memory_AllocTagged("HUDTEX15", (uint16_t)g_hudProvingGroundStatusTextSurfaceWidth *
+													  (uint16_t)g_hudProvingGroundStatusTextSurfaceHeight *
+													  g_flight16bppBytesPerPixel);
+		hudTex16 = Memory_AllocTagged("HUDTEX16", (uint16_t)g_hudSubsystemLaserLabelSurfaceWidth *
+													  (uint16_t)g_hudSubsystemLaserLabelSurfaceHeight *
+													  g_flight16bppBytesPerPixel);
+		hudTex17 = Memory_AllocTagged("HUDTEX17", (uint16_t)g_hudSubsystemShieldLabelSurfaceWidth *
+													  (uint16_t)g_hudSubsystemShieldLabelSurfaceHeight *
+													  g_flight16bppBytesPerPixel);
+		hudTex18 = Memory_AllocTagged("HUDTEX18", (uint16_t)g_hudSubsystemEngineLabelSurfaceWidth *
+													  (uint16_t)g_hudSubsystemEngineLabelSurfaceHeight *
+													  g_flight16bppBytesPerPixel);
+		hudTex19 = Memory_AllocTagged("HUDTEX19", (uint16_t)g_hudSubsystemBeamLabelSurfaceWidth *
+													  (uint16_t)g_hudSubsystemBeamLabelSurfaceHeight *
+													  g_flight16bppBytesPerPixel);
+		g_hudFilmRecordingIndicatorSurface =
+			Memory_AllocTagged("HUDTEXFILM", (uint16_t)g_hudFilmRecordingIndicatorSurfaceWidth *
+												 (uint16_t)g_hudFilmRecordingIndicatorSurfaceHeight *
+												 g_flight16bppBytesPerPixel);
+
+		Hud_ClearTextBox(g_hudMfdTitleTexPixels, g_hudMfdSurfaceWidth, g_hudMfdSurfaceHeight);
+		Hud_ClearTextBox(g_hudSystemMessagePaneSurface, g_hudSystemMessagePaneSurfaceWidth,
+						 g_hudSystemMessagePaneSurfaceHeight);
+		Hud_ClearTextBox(g_hudFlightGroupMessagePaneSurface, g_hudFlightGroupMessagePaneSurfaceWidth,
+						 g_hudFlightGroupMessagePaneSurfaceHeight);
+		Hud_ClearTextBox(g_hudReadyMessagePaneSurface, g_hudReadyMessagePaneSurfaceWidth,
+						 g_hudReadyMessagePaneSurfaceHeight);
+
+		g_hudCmdTexPixels = Memory_AllocTagged("HUDCMDTEX", g_hudCmdPanelWidth * g_hudCmdPanelHeight *
+																g_flight16bppBytesPerPixel);
+		Hud_ClearTextBox(g_hudCmdTexPixels, g_hudCmdPanelWidth, g_hudCmdPanelHeight);
+		g_hudMfdLeftTexPixels = Memory_AllocTagged("HUDMFDTEX1", g_hudMfdPaneWidth * g_hudMfdPaneHeight *
+																	 g_flight16bppBytesPerPixel);
+		g_hudMfdRightTexPixels = Memory_AllocTagged("HUDMFDTEX2", g_hudMfdPaneWidth * g_hudMfdPaneHeight *
+																	  g_flight16bppBytesPerPixel);
+		Hud_ClearTextBox(g_hudMfdLeftTexPixels, g_hudMfdPaneWidth, g_hudMfdPaneHeight);
+		Hud_ClearTextBox(g_hudMfdRightTexPixels, g_hudMfdPaneWidth, g_hudMfdPaneHeight);
 
 		Hud_UpdateHUDMask(4, 1);
 		Hud_UpdateHUDMask(5, 1);
@@ -2994,33 +3013,33 @@ void Hud_InitHUD(void) {
 	g_mfdFriendlyCraftShieldHullHeaderX -= FlightText_MeasureStringWidth("/") >> 1;
 	g_mfdFriendlyCraftShieldHullHeaderX -=
 		FlightText_MeasureStringWidth(g_strPanelStrings[PANEL_STRING_HUD_H]) >> 1;
-	g_mfdFriendlyCraftShieldHullHeaderX += Hud_Scaled(g_flightHudScaleFactor * -8.0f);
+	g_mfdFriendlyCraftShieldHullHeaderX += (int)(g_flightHudScaleFactor * -8.0f);
 
 	g_mfdFriendlyCraftNameColumnWidth = (uint16_t)g_hudMfdPaneWidth >> 1;
 	g_mfdFriendlyCraftNameColumnWidth -= FlightText_MeasureStringWidth("200/100") >> 1;
-	g_mfdFriendlyCraftNameColumnWidth += Hud_Scaled(g_flightHudScaleFactor * -8.0f);
+	g_mfdFriendlyCraftNameColumnWidth += (int)(g_flightHudScaleFactor * -8.0f);
 	g_mfdFriendlyCraftLayoutInitOnlyX =
-		g_mfdFriendlyCraftNameColumnWidth - Hud_Scaled(g_flightHudScaleFactor + g_flightHudScaleFactor);
+		g_mfdFriendlyCraftNameColumnWidth - (int)(g_flightHudScaleFactor + g_flightHudScaleFactor);
 	g_mfdFriendlyCraftTargetColumnWidth =
 		g_hudMfdPaneWidth - g_mfdFriendlyCraftNameColumnWidth - FlightText_MeasureStringWidth("200/100");
-	g_mfdFriendlyCraftTargetColumnWidth += Hud_Scaled(g_flightHudScaleFactor * -2.0f);
+	g_mfdFriendlyCraftTargetColumnWidth += (int)(g_flightHudScaleFactor * -2.0f);
 
-	g_mfdFlightGroupsNameColumnWidth = Hud_Scaled(g_flightHudScaleFactor * 46.0f);
-	g_mfdFlightGroupsShieldHullHeaderX = Hud_Scaled(g_flightHudScaleFactor * 65.0f);
+	g_mfdFlightGroupsNameColumnWidth = (int)(g_flightHudScaleFactor * 46.0f);
+	g_mfdFlightGroupsShieldHullHeaderX = (int)(g_flightHudScaleFactor * 65.0f);
 	g_mfdFlightGroupsShieldHullHeaderX -=
 		FlightText_MeasureStringWidth(g_strPanelStrings[PANEL_STRING_HUD_S]) >> 1;
 	g_mfdFlightGroupsShieldHullHeaderX -= FlightText_MeasureStringWidth("/") >> 1;
 	g_mfdFlightGroupsShieldHullHeaderX -=
 		FlightText_MeasureStringWidth(g_strPanelStrings[PANEL_STRING_HUD_H]) >> 1;
 	g_mfdFlightGroupsShieldHullValueX = -(FlightText_MeasureStringWidth("200/100") >> 1);
-	g_mfdFlightGroupsShieldHullValueX -= Hud_Scaled(g_flightHudScaleFactor * -65.0f);
-	mfdGap = Hud_Scaled(g_flightHudScaleFactor * -2.0f);
+	g_mfdFlightGroupsShieldHullValueX -= (int)(g_flightHudScaleFactor * -65.0f);
+	mfdGap = (int)(g_flightHudScaleFactor * -2.0f);
 	g_mfdFlightGroupsTargetColumnX =
 		g_mfdFlightGroupsShieldHullValueX - mfdGap + FlightText_MeasureStringWidth("200/100");
-	g_mfdFlightGroupsTargetColumnWidth = Hud_Scaled(g_flightHudScaleFactor * 51.0f);
+	g_mfdFlightGroupsTargetColumnWidth = (int)(g_flightHudScaleFactor * 51.0f);
 	g_mfdFlightGroupsStatusColumnX =
 		g_mfdFlightGroupsTargetColumnX + g_mfdFlightGroupsTargetColumnWidth - mfdGap;
-	statusColumnWidth = Hud_Scaled(g_flightHudScaleFactor * 39.0f);
+	statusColumnWidth = (int)(g_flightHudScaleFactor * 39.0f);
 	g_mfdMessageLogLeftScrollOffset = 0;
 	g_mfdMessageLogRightScrollOffset = 0;
 	g_mfdFlightGroupsStatusColumnWidth = statusColumnWidth;
@@ -3028,33 +3047,114 @@ void Hud_InitHUD(void) {
 
 // FUNCTION: XWA 0x464A20
 void Hud_FreeHUDResources(void) {
-	Hud_FreeTaggedResource("HUDOPTABLE", (void**)&g_curImageBlendLut);
-	Hud_FreeTaggedResource("HUDTEX1", &g_hudSystemMessagePaneSurface);
-	Hud_FreeTaggedResource("HUDTEX2", &g_hudFlightGroupMessagePaneSurface);
-	Hud_FreeTaggedResource("HUDTEX3", &g_hudReadyMessagePaneSurface);
-	Hud_FreeTaggedResource("HUDTEX4", &hudTex4);
-	Hud_FreeTaggedResource("HUDTEX5", &hudTex5);
-	Hud_FreeTaggedResource("HUDTEX6", &hudTex6);
-	Hud_FreeTaggedResource("HUDTEX7", &hudTex7);
-	Hud_FreeTaggedResource("HUDTEX8", &hudTex8);
-	Hud_FreeTaggedResource("HUDTEX9", &hudTex9);
-	Hud_FreeTaggedResource("HUDTEX10", &hudTex10);
-	Hud_FreeTaggedResource("HUDTEX11", &hudTex11);
-	Hud_FreeTaggedResource("HUDTEX12", &hudTex12);
-	Hud_FreeTaggedResource("HUDTEX13", &hudTex13);
-	Hud_FreeTaggedResource("HUDTEX14", &g_hudMfdTitleTexPixels);
-	Hud_FreeTaggedResource("HUDTEX15", &hudTex15);
-	Hud_FreeTaggedResource("HUDTEX16", &hudTex16);
-	Hud_FreeTaggedResource("HUDTEX17", &hudTex17);
-	Hud_FreeTaggedResource("HUDTEX18", &hudTex18);
-	Hud_FreeTaggedResource("HUDTEX19", &hudTex19);
-	Hud_FreeTaggedResource("HUDTEXFILM", &g_hudFilmRecordingIndicatorSurface);
-	Hud_FreeTaggedResource("HUDCMDTEX", &g_hudCmdTexPixels);
-	Hud_FreeTaggedResource("HUDMFDTEX1", &g_hudMfdLeftTexPixels);
-	Hud_FreeTaggedResource("HUDMFDTEX2", &g_hudMfdRightTexPixels);
-	Hud_FreeTaggedResource("HUDFPSCOUNT", &g_hudFpsCountPixels);
-	Hud_FreeTaggedResource("HUDPMASKBUF", (void**)&g_cockpitMaskBitmap);
-	Hud_FreeTaggedResource("HUDPMASKDATA", (void**)&g_cockpitMaskRle);
+	if (g_curImageBlendLut != NULL) {
+		Memory_FreeTagged("HUDOPTABLE", g_curImageBlendLut);
+		g_curImageBlendLut = NULL;
+	}
+	if (g_hudSystemMessagePaneSurface != NULL) {
+		Memory_FreeTagged("HUDTEX1", g_hudSystemMessagePaneSurface);
+		g_hudSystemMessagePaneSurface = NULL;
+	}
+	if (g_hudFlightGroupMessagePaneSurface != NULL) {
+		Memory_FreeTagged("HUDTEX2", g_hudFlightGroupMessagePaneSurface);
+		g_hudFlightGroupMessagePaneSurface = NULL;
+	}
+	if (g_hudReadyMessagePaneSurface != NULL) {
+		Memory_FreeTagged("HUDTEX3", g_hudReadyMessagePaneSurface);
+		g_hudReadyMessagePaneSurface = NULL;
+	}
+	if (hudTex4 != NULL) {
+		Memory_FreeTagged("HUDTEX4", hudTex4);
+		hudTex4 = NULL;
+	}
+	if (hudTex5 != NULL) {
+		Memory_FreeTagged("HUDTEX5", hudTex5);
+		hudTex5 = NULL;
+	}
+	if (hudTex6 != NULL) {
+		Memory_FreeTagged("HUDTEX6", hudTex6);
+		hudTex6 = NULL;
+	}
+	if (hudTex7 != NULL) {
+		Memory_FreeTagged("HUDTEX7", hudTex7);
+		hudTex7 = NULL;
+	}
+	if (hudTex8 != NULL) {
+		Memory_FreeTagged("HUDTEX8", hudTex8);
+		hudTex8 = NULL;
+	}
+	if (hudTex9 != NULL) {
+		Memory_FreeTagged("HUDTEX9", hudTex9);
+		hudTex9 = NULL;
+	}
+	if (hudTex10 != NULL) {
+		Memory_FreeTagged("HUDTEX10", hudTex10);
+		hudTex10 = NULL;
+	}
+	if (hudTex11 != NULL) {
+		Memory_FreeTagged("HUDTEX11", hudTex11);
+		hudTex11 = NULL;
+	}
+	if (hudTex12 != NULL) {
+		Memory_FreeTagged("HUDTEX12", hudTex12);
+		hudTex12 = NULL;
+	}
+	if (hudTex13 != NULL) {
+		Memory_FreeTagged("HUDTEX13", hudTex13);
+		hudTex13 = NULL;
+	}
+	if (g_hudMfdTitleTexPixels != NULL) {
+		Memory_FreeTagged("HUDTEX14", g_hudMfdTitleTexPixels);
+		g_hudMfdTitleTexPixels = NULL;
+	}
+	if (hudTex15 != NULL) {
+		Memory_FreeTagged("HUDTEX15", hudTex15);
+		hudTex15 = NULL;
+	}
+	if (hudTex16 != NULL) {
+		Memory_FreeTagged("HUDTEX16", hudTex16);
+		hudTex16 = NULL;
+	}
+	if (hudTex17 != NULL) {
+		Memory_FreeTagged("HUDTEX17", hudTex17);
+		hudTex17 = NULL;
+	}
+	if (hudTex18 != NULL) {
+		Memory_FreeTagged("HUDTEX18", hudTex18);
+		hudTex18 = NULL;
+	}
+	if (hudTex19 != NULL) {
+		Memory_FreeTagged("HUDTEX19", hudTex19);
+		hudTex19 = NULL;
+	}
+	if (g_hudFilmRecordingIndicatorSurface != NULL) {
+		Memory_FreeTagged("HUDTEXFILM", g_hudFilmRecordingIndicatorSurface);
+		g_hudFilmRecordingIndicatorSurface = NULL;
+	}
+	if (g_hudCmdTexPixels != NULL) {
+		Memory_FreeTagged("HUDCMDTEX", g_hudCmdTexPixels);
+		g_hudCmdTexPixels = NULL;
+	}
+	if (g_hudMfdLeftTexPixels != NULL) {
+		Memory_FreeTagged("HUDMFDTEX1", g_hudMfdLeftTexPixels);
+		g_hudMfdLeftTexPixels = NULL;
+	}
+	if (g_hudMfdRightTexPixels != NULL) {
+		Memory_FreeTagged("HUDMFDTEX2", g_hudMfdRightTexPixels);
+		g_hudMfdRightTexPixels = NULL;
+	}
+	if (g_hudFpsCountPixels != NULL) {
+		Memory_FreeTagged("HUDFPSCOUNT", g_hudFpsCountPixels);
+		g_hudFpsCountPixels = NULL;
+	}
+	if (g_cockpitMaskBitmap != NULL) {
+		Memory_FreeTagged("HUDPMASKBUF", g_cockpitMaskBitmap);
+		g_cockpitMaskBitmap = NULL;
+	}
+	if (g_cockpitMaskRle != NULL) {
+		Memory_FreeTagged("HUDPMASKDATA", g_cockpitMaskRle);
+		g_cockpitMaskRle = NULL;
+	}
 }
 
 // FUNCTION: XWA 0x464D40
@@ -3106,11 +3206,7 @@ void Hud_UpdateHUDMask(int hudMaskIndex, int enabled) {
 			g_curImageWidth = g_curImage->width;
 			g_curImageHeight = g_curImage->height;
 			g_curImageRLE = SpriteResource_GetRowData(g_curImage);
-#ifdef XWA_MODERN
-			payload = SpriteResource_GetMutableSpritePayload(g_curImage);
-#else
 			payload = g_curImage->pixels;
-#endif
 			g_curImagePalette = (uint16_t*)payload;
 			g_curImagePalette = (uint16_t*)(payload + ((SpritePayload*)payload)->palette16Offset);
 		}
@@ -3194,11 +3290,11 @@ void Hud_CompressMask(void) {
 	}
 
 	if (src == NULL) {
-		XWA_HUD_OUTPUT_DEBUG_STRING("NULL pMask in CompressMask()!\n");
+		OutputDebugStringA("NULL pMask in CompressMask()!\n");
 		return;
 	}
 	if (dst == NULL) {
-		XWA_HUD_OUTPUT_DEBUG_STRING("NULL pMaskData in CompressMask()!\n");
+		OutputDebugStringA("NULL pMaskData in CompressMask()!\n");
 		return;
 	}
 
@@ -3347,31 +3443,14 @@ void Hud_RedrawSoftwareHudFrame(void) {
 
 // FUNCTION: XWA 0x4652F0
 void Hud_SetupReticle(void) {
-	void(XWA_HUD_STDCALL * outputDebugString)(const char*);
-	int objectIndex;
-	MobileObject* mobj;
 	CraftData* craft;
 	int hardpointSlot;
 	int reticleSlot;
 	int projOffsetY;
 
-	outputDebugString = XWA_HUD_OUTPUT_DEBUG_STRING;
-	objectIndex = g_players[g_localPlayer].objectIndex;
-	if (objectIndex != 0xffff) {
-		mobj = g_objectTable[objectIndex].mobj;
-		if (mobj != NULL && mobj->pCraft != NULL) {
-			craft = mobj->pCraft;
-		} else {
-			outputDebugString("GetCraftPointer() returned NULL in HUD.c\n");
-			craft = NULL;
-		}
-	} else {
-		outputDebugString("GetCraftPointer() returned NULL in HUD.c\n");
-		craft = NULL;
-	}
-
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		outputDebugString("NULL craft data pointer in SetupReticle()!\n");
+		OutputDebugStringA("NULL craft data pointer in SetupReticle()!\n");
 		return;
 	}
 
@@ -3675,7 +3754,7 @@ void Hud_RenderHud(void) {
 		filmPlaybackMode = g_filmPlaybackMode;
 	}
 
-	if (HUD_VISIBLE()) {
+	if (XwaExteriorHud_HudVisible(g_localPlayer)) {
 		if (g_inHangarReady) {
 			if (g_useHardware3D) {
 				Hud_DrawCMD3D();
@@ -3752,15 +3831,15 @@ void Hud_RenderHud(void) {
 				if (g_systemMessagePaneVisible) {
 					paneType = g_systemMessagePane.paneType;
 					DebugPrintfChannel(0x20, "SYSTEM TEXT: %s\n", g_systemMessagePane.text);
-					HUD_PANE_PUSH(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX,
-								  g_hudSystemMessagePaneY, g_hudSystemMessagePaneSurfaceWidth,
-								  g_hudSystemMessagePaneSurfaceHeight);
+					XwaSnapshotHud_PushPane(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX,
+											g_hudSystemMessagePaneY, g_hudSystemMessagePaneSurfaceWidth,
+											g_hudSystemMessagePaneSurfaceHeight);
 					FlightText_SetRenderOffset(g_hudSystemMessagePaneX, g_hudSystemMessagePaneY);
 					Hud_DrawHudMessageTextPane(
 						g_hudSystemMessagePaneSurface, (uint16_t)g_hudSystemMessagePaneSurfaceWidth,
 						g_hudSystemMessagePaneSurfaceHeight, g_systemMessagePane.text, paneType);
 					FlightText_SetRenderOffset(0, 0);
-					HUD_PANE_POP();
+					XwaSnapshotHud_PopPane();
 				}
 				if (g_flightGroupMessagePaneVisible) {
 					Hud_DrawFlightGroupTextPane(g_flightGroupMessagePane.text,
@@ -3781,7 +3860,7 @@ void Hud_RenderHud(void) {
 				return;
 			}
 
-			if (HUD_EXTERIOR_HIDES_HUD() && !g_players[g_localPlayer].regionSessionId) {
+			if (XwaExteriorHud_HidesHud(g_localPlayer) && !g_players[g_localPlayer].regionSessionId) {
 				if (g_players[g_localPlayer].hyperspacePhase) {
 					return;
 				}
@@ -3850,15 +3929,15 @@ void Hud_RenderHud(void) {
 				if (g_systemMessagePaneVisible) {
 					paneType = g_systemMessagePane.paneType;
 					DebugPrintfChannel(0x20, "SYSTEM TEXT: %s\n", g_systemMessagePane.text);
-					HUD_PANE_PUSH(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX,
-								  g_hudSystemMessagePaneY, g_hudSystemMessagePaneSurfaceWidth,
-								  g_hudSystemMessagePaneSurfaceHeight);
+					XwaSnapshotHud_PushPane(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX,
+											g_hudSystemMessagePaneY, g_hudSystemMessagePaneSurfaceWidth,
+											g_hudSystemMessagePaneSurfaceHeight);
 					FlightText_SetRenderOffset(g_hudSystemMessagePaneX, g_hudSystemMessagePaneY);
 					Hud_DrawHudMessageTextPane(
 						g_hudSystemMessagePaneSurface, (uint16_t)g_hudSystemMessagePaneSurfaceWidth,
 						g_hudSystemMessagePaneSurfaceHeight, g_systemMessagePane.text, paneType);
 					FlightText_SetRenderOffset(0, 0);
-					HUD_PANE_POP();
+					XwaSnapshotHud_PopPane();
 				}
 				if (g_flightGroupMessagePaneVisible) {
 					Hud_DrawFlightGroupTextPane(g_flightGroupMessagePane.text,
@@ -3876,20 +3955,21 @@ void Hud_RenderHud(void) {
 	}
 
 	if (g_useHardware3D) {
-		if ((!filmPlaybackMode || g_filmOverlayActive != 1) && HUD_EXTERIOR_HIDES_HUD()) {
+		if ((!filmPlaybackMode || g_filmOverlayActive != 1) && XwaExteriorHud_HidesHud(g_localPlayer)) {
 			Hud_DrawTargetArrow3D();
 		}
 		if (g_systemMessagePaneVisible) {
 			paneType = g_systemMessagePane.paneType;
 			DebugPrintfChannel(0x20, "SYSTEM TEXT: %s\n", g_systemMessagePane.text);
-			HUD_PANE_PUSH(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX, g_hudSystemMessagePaneY,
-						  g_hudSystemMessagePaneSurfaceWidth, g_hudSystemMessagePaneSurfaceHeight);
+			XwaSnapshotHud_PushPane(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX,
+									g_hudSystemMessagePaneY, g_hudSystemMessagePaneSurfaceWidth,
+									g_hudSystemMessagePaneSurfaceHeight);
 			FlightText_SetRenderOffset(g_hudSystemMessagePaneX, g_hudSystemMessagePaneY);
 			Hud_DrawHudMessageTextPane(
 				g_hudSystemMessagePaneSurface, (uint16_t)g_hudSystemMessagePaneSurfaceWidth,
 				g_hudSystemMessagePaneSurfaceHeight, g_systemMessagePane.text, paneType);
 			FlightText_SetRenderOffset(0, 0);
-			HUD_PANE_POP();
+			XwaSnapshotHud_PopPane();
 		}
 		if (g_flightGroupMessagePaneVisible) {
 			Hud_DrawFlightGroupTextPane(g_flightGroupMessagePane.text, g_flightGroupMessagePane.paneType);
@@ -4254,10 +4334,6 @@ void Hud_EnableHudDrawElements(void) {
 	}
 }
 
-#ifndef XWA_MODERN
-#pragma auto_inline(off)
-#pragma inline_depth(0)
-#endif
 // FUNCTION: XWA 0x466CE0
 void Hud_DrawRadars2D(void) {
 	enum {
@@ -4269,148 +4345,48 @@ void Hud_DrawRadars2D(void) {
 		HUD_RADAR_AFT_MASK_OK_SPRITE = 0x4e84u,
 		HUD_RADAR_AFT_MASK_DOWN_SPRITE = 0x4f4cu,
 		HUD_RADAR_FORE_SYSTEM_DOWN = 0x0001u,
-		HUD_RADAR_AFT_SYSTEM_DOWN = 0x0100u
+		HUD_RADAR_AFT_SYSTEM_DOWN = 0x0100u,
+		HUD_RADAR_FORE_ACTIVE = 0x0080u
 	};
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	CraftData* craft;
-	int objectIndex;
-	MobileObject* mobj;
 
-	debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-	objectIndex = g_players[g_localPlayer].objectIndex;
-	if (objectIndex != 0xffff && (mobj = g_objectTable[objectIndex].mobj) != NULL && mobj->pCraft != NULL) {
-		craft = mobj->pCraft;
-	} else {
-		debugOutput("GetCraftPointer() returned NULL in HUD.c\n");
-		craft = NULL;
-	}
-
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		debugOutput("NULL Craft pointer in DrawRadars2D()!\n");
+		OutputDebugStringA("NULL Craft pointer in DrawRadars2D()!\n");
 		return;
 	}
 
 	if (g_hudElementEnabled[1].enabled) {
 		if (g_hudElementEnabled[4].enabled) {
-			uint8_t* palette;
-
-			if (g_hudUseAlphaSpriteAtlas10100) {
-				g_curImage = SpriteResource_ResolveSprite(10000 + g_hudAlphaSpriteGroupOffset,
-														  HUD_RADAR_FORE_SCOPE_SPRITE);
+			if (craft->activeHudFeatureMask & HUD_RADAR_FORE_ACTIVE) {
+				Hud_SetupResourceData(10000, HUD_RADAR_FORE_SCOPE_SPRITE);
+				Hud_DrawImageToDIB(0, 0);
 			} else {
-				g_curImage = SpriteResource_ResolveSprite(10000, HUD_RADAR_FORE_SCOPE_SPRITE);
-			}
-			if (g_curImage == NULL) {
-				debugOutput("Null pointer to image in SetupResourceData()\n");
-			} else {
-				g_curImageWidth = g_curImage->width;
-				g_curImageHeight = g_curImage->height;
-				g_curImageRLE = SpriteResource_GetRowData(g_curImage);
-#ifdef XWA_MODERN
-				palette = SpriteResource_GetMutableSpritePayload(g_curImage);
-#else
-				palette = g_curImage->pixels;
-#endif
-				g_curImagePalette = (uint16_t*)palette;
-				g_curImagePalette = (uint16_t*)(palette + ((SpritePayload*)palette)->palette16Offset);
-			}
-
-			if (g_curImage == NULL) {
-				debugOutput("Null image pointer in DrawImageToDIB()!\n");
-			} else if (g_drawTarget->clipY1 > 0 && (int16_t)g_curImage->height >= g_drawTarget->clipY0 &&
-					   g_drawTarget->clipX1 > 0 && (int16_t)g_curImage->width >= g_drawTarget->clipX0) {
-				int spriteType;
-
-				spriteType = g_curImage->type;
-				if (spriteType != 7) {
-					if (spriteType == 23) {
-						Hud_BlitSpriteType23(0, 0);
-					}
-				} else {
-					Hud_BlitSpriteType7(0, 0);
-				}
+				Hud_SetupResourceData(10000, HUD_RADAR_FORE_SCOPE_SPRITE);
+				Hud_DrawImageToDIB(0, 0);
 			}
 		}
 	} else if (g_hudElementEnabled[4].enabled) {
 		if ((craft->systemFlags & HUD_RADAR_FORE_SYSTEM_DOWN) != 0) {
-			uint8_t* palette;
-
-			if (g_hudUseAlphaSpriteAtlas10100) {
-				g_curImage = SpriteResource_ResolveSprite(10000 + g_hudAlphaSpriteGroupOffset,
-														  HUD_RADAR_FORE_MASK_DOWN_SPRITE);
-			} else {
-				g_curImage = SpriteResource_ResolveSprite(10000, HUD_RADAR_FORE_MASK_DOWN_SPRITE);
-			}
-			if (g_curImage == NULL) {
-				debugOutput("Null pointer to image in SetupResourceData()\n");
-			} else {
-				g_curImageWidth = g_curImage->width;
-				g_curImageHeight = g_curImage->height;
-				g_curImageRLE = SpriteResource_GetRowData(g_curImage);
-#ifdef XWA_MODERN
-				palette = SpriteResource_GetMutableSpritePayload(g_curImage);
-#else
-				palette = g_curImage->pixels;
-#endif
-				g_curImagePalette = (uint16_t*)palette;
-				g_curImagePalette = (uint16_t*)(palette + ((SpritePayload*)palette)->palette16Offset);
-			}
-
-			if (g_curImage == NULL) {
-				debugOutput("Null image pointer in DrawImageToDIB()!\n");
-			} else if (g_hudCockpitMaskSprites[0].y < g_drawTarget->clipY1 &&
-					   g_hudCockpitMaskSprites[0].y + (int16_t)g_curImage->height >= g_drawTarget->clipY0 &&
-					   g_hudCockpitMaskSprites[0].x < g_drawTarget->clipX1 &&
-					   g_hudCockpitMaskSprites[0].x + (int16_t)g_curImage->width >= g_drawTarget->clipX0) {
-				int spriteType;
-
-				spriteType = g_curImage->type;
-				if (spriteType != 7) {
-					if (spriteType == 23) {
-						Hud_BlitSpriteType23(g_hudCockpitMaskSprites[0].x, g_hudCockpitMaskSprites[0].y);
-					}
-				} else {
-					Hud_BlitSpriteType7(g_hudCockpitMaskSprites[0].x, g_hudCockpitMaskSprites[0].y);
-				}
-			}
+			Hud_SetupResourceData(10000, HUD_RADAR_FORE_MASK_DOWN_SPRITE);
+			Hud_DrawImageToDIB(g_hudCockpitMaskSprites[0].x, g_hudCockpitMaskSprites[0].y);
 		} else {
-			uint8_t* palette;
-
-			if (g_hudUseAlphaSpriteAtlas10100) {
-				g_curImage = SpriteResource_ResolveSprite(10000 + g_hudAlphaSpriteGroupOffset,
-														  HUD_RADAR_FORE_MASK_OK_SPRITE);
-			} else {
-				g_curImage = SpriteResource_ResolveSprite(10000, HUD_RADAR_FORE_MASK_OK_SPRITE);
-			}
-			if (g_curImage == NULL) {
-				debugOutput("Null pointer to image in SetupResourceData()\n");
-			} else {
-				g_curImageWidth = g_curImage->width;
-				g_curImageHeight = g_curImage->height;
-				g_curImageRLE = SpriteResource_GetRowData(g_curImage);
-#ifdef XWA_MODERN
-				palette = SpriteResource_GetMutableSpritePayload(g_curImage);
-#else
-				palette = g_curImage->pixels;
-#endif
-				g_curImagePalette = (uint16_t*)palette;
-				g_curImagePalette = (uint16_t*)(palette + ((SpritePayload*)palette)->palette16Offset);
-			}
+			Hud_SetupResourceData(10000, HUD_RADAR_FORE_MASK_OK_SPRITE);
 			Hud_DrawImageToDIB(g_hudCockpitMaskSprites[0].x, g_hudCockpitMaskSprites[0].y);
 		}
 	}
 
 	if (g_hudElementEnabled[2].enabled) {
 		if (g_hudElementEnabled[5].enabled) {
-			if ((craft->activeHudFeatureMask & HUD_RADAR_AFT_SYSTEM_DOWN) != 0) {
-				if ((craft->systemFlags & HUD_RADAR_AFT_SYSTEM_DOWN) != 0) {
+			if (craft->activeHudFeatureMask & HUD_RADAR_AFT_SYSTEM_DOWN) {
+				if (craft->systemFlags & HUD_RADAR_AFT_SYSTEM_DOWN) {
 					Hud_SetupResourceData(10000, HUD_RADAR_AFT_SCOPE_DOWN_SPRITE);
 				} else {
 					Hud_SetupResourceData(10000, HUD_RADAR_AFT_SCOPE_OK_SPRITE);
 				}
 				Hud_DrawImageToDIB(g_screenWidth - g_curImageWidth, 0);
 			} else {
-				if ((craft->systemFlags & HUD_RADAR_AFT_SYSTEM_DOWN) != 0) {
+				if (craft->systemFlags & HUD_RADAR_AFT_SYSTEM_DOWN) {
 					Hud_SetupResourceData(10000, HUD_RADAR_AFT_SCOPE_DOWN_SPRITE);
 				} else {
 					Hud_SetupResourceData(10000, HUD_RADAR_AFT_SCOPE_OK_SPRITE);
@@ -4435,90 +4411,6 @@ void Hud_DrawRadars2D(void) {
 		g_hudElementEnabled[5].enabled = 0;
 	}
 }
-#ifndef XWA_MODERN
-#pragma inline_depth(255)
-#pragma auto_inline(on)
-#endif
-
-static __inline void Hud_SetupPowerSprite2D(uint16_t spriteId) {
-	uint8_t* palette;
-
-	if (g_hudUseAlphaSpriteAtlas10100) {
-		g_curImage = SpriteResource_ResolveSprite(10000 + g_hudAlphaSpriteGroupOffset, spriteId);
-	} else {
-		g_curImage = SpriteResource_ResolveSprite(10000, spriteId);
-	}
-
-	if (g_curImage == NULL) {
-		XWA_HUD_OUTPUT_DEBUG_STRING("Null pointer to image in SetupResourceData()\n");
-	} else {
-		g_curImageWidth = g_curImage->width;
-		g_curImageHeight = g_curImage->height;
-		g_curImageRLE = SpriteResource_GetRowData(g_curImage);
-#ifdef XWA_MODERN
-		palette = SpriteResource_GetMutableSpritePayload(g_curImage);
-#else
-		palette = g_curImage->pixels;
-#endif
-		g_curImagePalette = (uint16_t*)palette;
-		g_curImagePalette = (uint16_t*)(palette + ((SpritePayload*)palette)->palette16Offset);
-	}
-}
-
-static __inline void Hud_DrawPowerBlank2D(int16_t x, int16_t y) {
-	Hud_SetupPowerSprite2D(0x5140);
-
-	if (g_curImage == NULL) {
-		XWA_HUD_OUTPUT_DEBUG_STRING("Null image pointer in DrawImageToDIB()!\n");
-	} else if (y < g_drawTarget->clipY1 && y + (int16_t)g_curImage->height >= g_drawTarget->clipY0 &&
-			   x < g_drawTarget->clipX1 && x + (int16_t)g_curImage->width >= g_drawTarget->clipX0) {
-		int spriteType;
-
-		spriteType = g_curImage->type;
-		if (spriteType != 7) {
-			if (spriteType == 23) {
-				Hud_BlitSpriteType23(x, y);
-			}
-		} else {
-			Hud_BlitSpriteType7(x, y);
-		}
-	}
-}
-
-static __inline void Hud_DrawPowerPipColumn2D(uint16_t count, int xCenter, int yCenter, int yStep,
-											  int16_t blankX, int16_t blankY) {
-	int drawX;
-	int drawY;
-
-	drawX = xCenter - ((uint16_t)g_curImageWidth >> 1);
-	drawY = yCenter - ((uint16_t)g_curImageHeight >> 1);
-	if (count != 0) {
-		unsigned int i;
-
-		for (i = 0; i < count; ++i) {
-			if (g_curImage == NULL) {
-				XWA_HUD_OUTPUT_DEBUG_STRING("Null image pointer in DrawImageToDIB()!\n");
-			} else if ((int16_t)drawY < g_drawTarget->clipY1 &&
-					   (int16_t)drawY + (int16_t)g_curImage->height >= g_drawTarget->clipY0 &&
-					   (int16_t)drawX < g_drawTarget->clipX1 &&
-					   (int16_t)drawX + (int16_t)g_curImage->width >= g_drawTarget->clipX0) {
-				int spriteType;
-
-				spriteType = g_curImage->type;
-				if (spriteType != 7) {
-					if (spriteType == 23) {
-						Hud_BlitSpriteType23((int16_t)drawX, drawY);
-					}
-				} else {
-					Hud_BlitSpriteType7((int16_t)drawX, drawY);
-				}
-			}
-			drawY += yStep;
-		}
-	} else {
-		Hud_DrawPowerBlank2D(blankX, blankY);
-	}
-}
 
 // FUNCTION: XWA 0x467110
 void Hud_DrawPowerSettings2D(void) {
@@ -4532,94 +4424,68 @@ void Hud_DrawPowerSettings2D(void) {
 		HUD_POWER_2D_BEAM_RESERVE_SPRITE = 0x0578
 	};
 	CraftData* craft;
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	uint8_t hasBeamSystem;
-	unsigned int reserveIdx;
+	int16_t drawX;
+	int16_t drawY;
+	uint16_t count;
+	unsigned int i;
 
 	hasBeamSystem = 0;
-	debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-	craft = Hud_GetCraftPointerInlinedWithDebug(debugOutput);
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		debugOutput("NULL craft data pointer in DrawPowerSettings2D()!\n");
+		OutputDebugStringA("NULL craft data pointer in DrawPowerSettings2D()!\n");
 		return;
 	}
 
 	if (g_hudElementEnabled[1].enabled && g_hudElementEnabled[9].enabled) {
-		if ((craft->activeHudFeatureMask & 0x200u) != 0) {
-			uint16_t laserRedirect;
-
-			laserRedirect = craft->laserRedirect;
+		if (craft->activeHudFeatureMask & 0x200) {
+			count = craft->laserRedirect;
 			if (craft->laserProjectileTypeId[0] == OBJ_LaserRebel) {
-				Hud_SetupPowerSprite2D(HUD_POWER_2D_LASER_REBEL_PIP_SPRITE);
+				Hud_SetupResourceData(10000, HUD_POWER_2D_LASER_REBEL_PIP_SPRITE);
 			} else {
-				Hud_SetupPowerSprite2D(HUD_POWER_2D_LASER_IMPERIAL_PIP_SPRITE);
+				Hud_SetupResourceData(10000, HUD_POWER_2D_LASER_IMPERIAL_PIP_SPRITE);
 			}
-			Hud_DrawPowerPipColumn2D(laserRedirect, 3, 38, -10, 2, 3);
+			drawX = 3 - (g_curImageWidth >> 1);
+			drawY = 38 - (g_curImageHeight >> 1);
+			if (count != 0) {
+				for (i = 0; i < count; ++i) {
+					Hud_DrawImageToDIB(drawX, drawY);
+					drawY -= 10;
+				}
+			} else {
+				Hud_SetupResourceData(10000, HUD_POWER_2D_BLANK_SPRITE);
+				Hud_DrawImageToDIB(2, 3);
+			}
 		}
 
-		if ((craft->systemFlags & 1u) != 0 && (craft->activeHudFeatureMask & 0x800u) != 0) {
-			uint16_t shieldRedirect;
-
-			shieldRedirect = craft->shieldRedirect;
-			Hud_SetupPowerSprite2D(HUD_POWER_2D_SHIELD_PIP_SPRITE);
-			Hud_DrawPowerPipColumn2D(shieldRedirect, 3, 83, -10, 2, 48);
+		if ((craft->systemFlags & 1) && (craft->activeHudFeatureMask & 0x800)) {
+			count = craft->shieldRedirect;
+			Hud_SetupResourceData(10000, HUD_POWER_2D_SHIELD_PIP_SPRITE);
+			drawX = 3 - (g_curImageWidth >> 1);
+			drawY = 83 - (g_curImageHeight >> 1);
+			if (count != 0) {
+				for (i = 0; i < count; ++i) {
+					Hud_DrawImageToDIB(drawX, drawY);
+					drawY -= 10;
+				}
+			} else {
+				Hud_SetupResourceData(10000, HUD_POWER_2D_BLANK_SPRITE);
+				Hud_DrawImageToDIB(2, 48);
+			}
 		}
 	}
 
 	if (g_hudElementEnabled[2].enabled && g_hudElementEnabled[9].enabled) {
-		if ((craft->systemFlags & 0x100u) != 0) {
+		if (craft->systemFlags & 0x100) {
 			hasBeamSystem = 1;
-			if ((craft->activeHudFeatureMask & 0x1000u) != 0) {
-				uint16_t beamLevel;
-				int drawX;
-				int drawY;
-				uint8_t* palette;
-
-				beamLevel = craft->beamLevel;
-				if (g_hudUseAlphaSpriteAtlas10100) {
-					g_curImage = SpriteResource_ResolveSprite(10000 + g_hudAlphaSpriteGroupOffset,
-															  HUD_POWER_2D_BEAM_PIP_SPRITE);
-				} else {
-					g_curImage = SpriteResource_ResolveSprite(10000, HUD_POWER_2D_BEAM_PIP_SPRITE);
-				}
-				if (g_curImage == NULL) {
-					XWA_HUD_OUTPUT_DEBUG_STRING("Null pointer to image in SetupResourceData()\n");
-				} else {
-					g_curImageWidth = g_curImage->width;
-					g_curImageHeight = g_curImage->height;
-					g_curImageRLE = SpriteResource_GetRowData(g_curImage);
-#ifdef XWA_MODERN
-					palette = SpriteResource_GetMutableSpritePayload(g_curImage);
-#else
-					palette = g_curImage->pixels;
-#endif
-					g_curImagePalette = (uint16_t*)palette;
-					g_curImagePalette = (uint16_t*)(palette + ((SpritePayload*)palette)->palette16Offset);
-				}
-
-				drawX = g_screenWidth - ((uint16_t)g_curImageWidth >> 1) - 3;
-				drawY = 83 - ((uint16_t)g_curImageHeight >> 1);
-				if (beamLevel != 0) {
-					unsigned int i;
-
-					for (i = 0; i < beamLevel; ++i) {
-						if (g_curImage == NULL) {
-							XWA_HUD_OUTPUT_DEBUG_STRING("Null image pointer in DrawImageToDIB()!\n");
-						} else if ((int16_t)drawY < g_drawTarget->clipY1 &&
-								   (int16_t)drawY + (int16_t)g_curImage->height >= g_drawTarget->clipY0 &&
-								   (int16_t)drawX < g_drawTarget->clipX1 &&
-								   (int16_t)drawX + (int16_t)g_curImage->width >= g_drawTarget->clipX0) {
-							int spriteType;
-
-							spriteType = g_curImage->type;
-							if (spriteType != 7) {
-								if (spriteType == 23) {
-									Hud_BlitSpriteType23((int16_t)drawX, drawY);
-								}
-							} else {
-								Hud_BlitSpriteType7((int16_t)drawX, drawY);
-							}
-						}
+			if (craft->activeHudFeatureMask & 0x1000) {
+				count = craft->beamLevel;
+				Hud_SetupResourceData(10000, HUD_POWER_2D_BEAM_PIP_SPRITE);
+				drawX = g_screenWidth - (g_curImageWidth >> 1) - 3;
+				drawY = 83 - (g_curImageHeight >> 1);
+				if (count != 0) {
+					for (i = 0; i < count; ++i) {
+						Hud_DrawImageToDIB(drawX, drawY);
 						drawY -= 10;
 					}
 				} else {
@@ -4629,45 +4495,32 @@ void Hud_DrawPowerSettings2D(void) {
 			}
 		}
 
-		if ((craft->activeHudFeatureMask & 0x400u) != 0) {
+		if (craft->activeHudFeatureMask & 0x400) {
 			Hud_SetupResourceData(10000, HUD_POWER_2D_BLANK_SPRITE);
 			Hud_DrawImageToDIB(636, 3);
 			if (hasBeamSystem) {
-				uint16_t reserveCount;
-				int16_t drawX;
-
-				reserveCount = (uint16_t)(8u - craft->laserRedirect);
-				if ((craft->systemFlags & 1u) != 0) {
-					reserveCount = (uint16_t)(reserveCount + 2u - craft->shieldRedirect);
+				count = 8 - craft->laserRedirect;
+				if (craft->systemFlags & 1) {
+					count += 2 - craft->shieldRedirect;
 				}
-				if ((craft->systemFlags & 0x100u) != 0) {
-					reserveCount = (uint16_t)(reserveCount + 2u - craft->beamLevel);
+				if (craft->systemFlags & 0x100) {
+					count += 2 - craft->beamLevel;
 				}
-
 				Hud_SetupResourceData(10000, HUD_POWER_2D_BEAM_RESERVE_SPRITE);
-				drawX = (int16_t)(g_screenWidth - ((uint16_t)g_curImageWidth >> 1) - 3);
-				if (reserveCount != 0) {
-					for (reserveIdx = 0; reserveIdx < reserveCount; ++reserveIdx) {
-						int drawY;
-
-						drawY = (int)((double)(42 - ((uint16_t)g_curImageWidth >> 1)) -
-									  (double)reserveIdx * g_hudPowerBeamReserveStep);
+				drawX = g_screenWidth - (g_curImageWidth >> 1) - 3;
+				if (count != 0) {
+					for (i = 0; i < count; ++i) {
+						drawY = (int16_t)((42 - (g_curImageWidth >> 1)) - i * g_hudPowerBeamReserveStep);
 						Hud_DrawImageToDIB(drawX, drawY);
 					}
 				}
 			} else {
-				int16_t drawX;
-				int16_t drawY;
-				uint16_t reserveCount;
-
-				reserveCount = 8;
-				reserveCount = (uint16_t)(reserveCount - craft->shieldRedirect);
-				reserveCount = (uint16_t)(reserveCount - craft->laserRedirect);
+				count = 8 - craft->shieldRedirect - craft->laserRedirect;
 				Hud_SetupResourceData(10000, HUD_POWER_2D_RESERVE_SPRITE);
-				drawX = (int16_t)(g_screenWidth - ((uint16_t)g_curImageWidth >> 1) - 3);
-				drawY = 41 - ((uint16_t)g_curImageHeight >> 1);
-				if (reserveCount != 0) {
-					for (reserveIdx = 0; reserveIdx < reserveCount; ++reserveIdx) {
+				drawX = g_screenWidth - (g_curImageWidth >> 1) - 3;
+				drawY = 41 - (g_curImageHeight >> 1);
+				if (count != 0) {
+					for (i = 0; i < count; ++i) {
 						Hud_DrawImageToDIB(drawX, drawY);
 						drawY -= 5;
 					}
@@ -4680,181 +4533,172 @@ void Hud_DrawPowerSettings2D(void) {
 	}
 }
 
-static uint16_t Hud_GetShieldHullIconSpriteId(void) {
-	int objectIndex;
-	ObjectTypeId objectType;
-	uint16_t spriteId;
-
-	objectIndex = g_players[g_localPlayer].objectIndex;
-	if (objectIndex == 0xffff) {
-		return 0;
-	}
-
-	objectType = g_objectTable[objectIndex].objectType;
-	if (objectType == OBJ_None || (uint16_t)objectType > (uint16_t)OBJ_ContainerBrick) {
-		return 0;
-	}
-
-	spriteId = g_shieldSilhouetteSpriteIdByObjectType[(uint16_t)objectType];
-	return spriteId != 0 ? spriteId : 0;
-}
-
-static uint16_t Hud_GetHullDamageColorIndex(const CraftData* craft) {
-	uint16_t colorIndex;
-
-	if (g_playerFlightTransientTimers[g_localPlayer].field_04) {
-		return 3;
-	}
-
-	if ((uint32_t)(craft->hullMax / 3u) != 0) {
-		uint32_t damageLevel;
-
-		damageLevel = (uint32_t)craft->hullDamage / (uint32_t)(craft->hullMax / 3u);
-		if ((uint16_t)damageLevel > 2u) {
-			damageLevel = 2;
-		}
-		colorIndex = (uint16_t)(2u - (uint16_t)damageLevel);
-	} else {
-		colorIndex = 2;
-	}
-	return colorIndex;
-}
-
-static int Hud_GetHullDamageSpriteGroup(uint16_t colorIndex) {
-	switch (colorIndex) {
-		case 0:
-			return 25020;
-		case 1:
-			return 25030;
-		case 2:
-			return 25010;
-		case 3:
-			return 25000;
-		default:
-			return 0;
-	}
-}
-
-static void Hud_ComputeShieldBarSegments(int shield, int halfMaxShield, uint16_t* lowerSegments,
-										 uint16_t* upperSegments) {
-	if (shield < 0) {
-		shield = 0;
-	}
-
-	if (shield < halfMaxShield) {
-		uint16_t percent;
-
-		percent = (uint16_t)MATH2_percentage((uint32_t)shield, (uint32_t)halfMaxShield);
-		*lowerSegments = (uint16_t)MATH2_longfraction(9u, percent);
-		*upperSegments = 0;
-	} else {
-		uint16_t percent;
-
-		*lowerSegments = 9;
-		percent = (uint16_t)MATH2_percentage((uint32_t)(shield - halfMaxShield), (uint32_t)halfMaxShield);
-		*upperSegments = (uint16_t)MATH2_longfraction(9u, percent);
-	}
-}
-
 // FUNCTION: XWA 0x467980
 void Hud_DrawShieldStrength2D(void) {
-	int objectIndex;
 	CraftData* craft;
 	int halfMaxShield;
-	uint16_t frontLowerSegments;
-	uint16_t frontUpperSegments;
-	uint16_t rearLowerSegments;
-	uint16_t rearUpperSegments;
+	int shield;
+	uint16_t lowerSegments;
+	uint16_t upperSegments;
+	uint16_t damageLevel;
 	uint16_t hullColorIndex;
 	uint16_t spriteId;
 	int hullGroup;
 
+	hullGroup = 0;
 	if (!g_hudElementEnabled[1].enabled) {
 		return;
 	}
 
-	objectIndex = g_players[g_localPlayer].objectIndex;
-	if (objectIndex == 0xffff || g_objectTable[objectIndex].mobj == NULL ||
-		g_objectTable[objectIndex].mobj->pCraft == NULL) {
-		DebugPrintf("%s", "GetCraftPointer() returned NULL in HUD.c\n");
-		DebugPrintf("%s", "NULL craft pointer in DrawShieldStrength2D()!\n");
+	craft = Hud_GetCraftPointer();
+	if (craft == NULL) {
+		OutputDebugStringA("NULL craft pointer in DrawShieldStrength2D()!\n");
 		return;
 	}
 
-	craft = g_objectTable[objectIndex].mobj->pCraft;
-	if ((craft->installedHudFeatureMask & 0x20u) == 0) {
-		Hud_SetupResourceData(10000, 0x10ccu);
+	if (craft->installedHudFeatureMask & 0x20) {
+		Hud_SetupResourceData(10000, 0x10cc);
 		Hud_DrawImageToDIB(0, 92);
 
-		hullColorIndex = Hud_GetHullDamageColorIndex(craft);
-		hullGroup = Hud_GetHullDamageSpriteGroup(hullColorIndex);
+		halfMaxShield = Craft_GetObjectMaxShield(g_players[g_localPlayer].objectIndex) / 2;
+		craft = g_objectTable[g_players[g_localPlayer].objectIndex].mobj->pCraft;
+		if (craft->activeHudFeatureMask & 0x20) {
+			shield = craft->shieldFront;
+			if (shield < 0) {
+				shield = 0;
+			}
+			if (!(craft->workingSubsystems & 1)) {
+				shield = 0;
+			}
+			if (shield >= halfMaxShield) {
+				lowerSegments = 9;
+				upperSegments =
+					MATH2_longfraction(9, MATH2_percentage(shield - halfMaxShield, halfMaxShield));
+			} else {
+				lowerSegments = MATH2_longfraction(9, MATH2_percentage(shield, halfMaxShield));
+				upperSegments = 0;
+			}
+			if (g_playerFlightTransientTimers[g_localPlayer].field_02 && !g_lastShieldDamageSide) {
+				if (upperSegments == 0) {
+					lowerSegments = 10;
+				} else {
+					upperSegments = 10;
+				}
+			}
+
+			if (g_playerFlightTransientTimers[g_localPlayer].field_04) {
+				hullColorIndex = 3;
+			} else {
+				craft = g_objectTable[g_players[g_localPlayer].objectIndex].mobj->pCraft;
+				if (craft->hullMax / 3u == 0) {
+					hullColorIndex = 2;
+				} else {
+					damageLevel = craft->hullDamage / (craft->hullMax / 3u);
+					if (damageLevel > 2) {
+						damageLevel = 2;
+					}
+					hullColorIndex = 2 - damageLevel;
+				}
+			}
+			switch (hullColorIndex) {
+				case 0:
+					hullGroup = 25020;
+					break;
+				case 1:
+					hullGroup = 25030;
+					break;
+				case 2:
+					hullGroup = 25010;
+					break;
+				case 3:
+					hullGroup = 25000;
+					break;
+			}
+			spriteId = Hud_GetPlayerShieldSilhouetteSpriteId();
+			if (spriteId != 0) {
+				Hud_SetupResourceData(hullGroup, spriteId);
+				Hud_DrawImageToDIB(28, 124);
+			}
+
+			if (lowerSegments != 0) {
+				Hud_SetupResourceData(10000, lowerSegments + 16000);
+				Hud_DrawImageToDIB(23, 115);
+			}
+			if (upperSegments != 0) {
+				Hud_SetupResourceData(10000, upperSegments + 16100);
+				Hud_DrawImageToDIB(21, 110);
+			}
+
+			craft = g_objectTable[g_players[g_localPlayer].objectIndex].mobj->pCraft;
+			shield = craft->shieldRear;
+			if (shield < 0) {
+				shield = 0;
+			}
+			if (!(craft->workingSubsystems & 1)) {
+				shield = 0;
+			}
+			if (shield >= halfMaxShield) {
+				lowerSegments = 9;
+				upperSegments =
+					MATH2_longfraction(9, MATH2_percentage(shield - halfMaxShield, halfMaxShield));
+			} else {
+				lowerSegments = MATH2_longfraction(9, MATH2_percentage(shield, halfMaxShield));
+				upperSegments = 0;
+			}
+			if (g_playerFlightTransientTimers[g_localPlayer].field_02 && !g_lastShieldDamageSide) {
+				if (upperSegments == 0) {
+					lowerSegments = 10;
+				} else {
+					upperSegments = 10;
+				}
+			}
+
+			if (lowerSegments != 0) {
+				Hud_SetupResourceData(10000, lowerSegments + 16200);
+				Hud_DrawImageToDIB(23, 139);
+			}
+			if (upperSegments != 0) {
+				Hud_SetupResourceData(10000, upperSegments + 16300);
+				Hud_DrawImageToDIB(21, 141);
+			}
+		}
+	} else {
+		Hud_SetupResourceData(10000, 0x10cc);
+		Hud_DrawImageToDIB(0, 92);
+
+		if (g_playerFlightTransientTimers[g_localPlayer].field_04) {
+			hullColorIndex = 3;
+		} else {
+			craft = g_objectTable[g_players[g_localPlayer].objectIndex].mobj->pCraft;
+			if (craft->hullMax / 3u == 0) {
+				hullColorIndex = 2;
+			} else {
+				damageLevel = craft->hullDamage / (craft->hullMax / 3u);
+				if (damageLevel > 2) {
+					damageLevel = 2;
+				}
+				hullColorIndex = 2 - damageLevel;
+			}
+		}
+		switch (hullColorIndex) {
+			case 0:
+				hullGroup = 25020;
+				break;
+			case 1:
+				hullGroup = 25030;
+				break;
+			case 2:
+				hullGroup = 25010;
+				break;
+			case 3:
+				hullGroup = 25000;
+				break;
+		}
 		spriteId = Hud_GetPlayerShieldSilhouetteSpriteId();
 		if (spriteId != 0) {
 			Hud_SetupResourceData(hullGroup, spriteId);
 			Hud_DrawImageToDIB(28, 124);
 		}
-		return;
-	}
-
-	Hud_SetupResourceData(10000, 0x10ccu);
-	Hud_DrawImageToDIB(0, 92);
-
-	halfMaxShield = Craft_GetObjectMaxShield((uint16_t)objectIndex) / 2;
-	craft = g_objectTable[g_players[g_localPlayer].objectIndex].mobj->pCraft;
-	if ((craft->activeHudFeatureMask & 0x20u) == 0) {
-		return;
-	}
-	Hud_ComputeShieldBarSegments(craft->shieldFront, halfMaxShield, &frontLowerSegments, &frontUpperSegments);
-	if ((craft->workingSubsystems & 1u) == 0) {
-		frontLowerSegments = 0;
-		frontUpperSegments = 0;
-	}
-	if (g_playerFlightTransientTimers[g_localPlayer].field_02 && !g_lastShieldDamageSide) {
-		if (frontUpperSegments != 0) {
-			frontUpperSegments = 10;
-		} else {
-			frontLowerSegments = 10;
-		}
-	}
-
-	hullColorIndex = Hud_GetHullDamageColorIndex(craft);
-	hullGroup = Hud_GetHullDamageSpriteGroup(hullColorIndex);
-	spriteId = Hud_GetShieldHullIconSpriteId();
-	if (spriteId != 0) {
-		Hud_SetupResourceData(hullGroup, spriteId);
-		Hud_DrawImageToDIB(28, 124);
-	}
-
-	if (frontLowerSegments != 0) {
-		Hud_SetupResourceData(10000, (uint16_t)(16000u + frontLowerSegments));
-		Hud_DrawImageToDIB(23, 115);
-	}
-	if (frontUpperSegments != 0) {
-		Hud_SetupResourceData(10000, (uint16_t)(16100u + frontUpperSegments));
-		Hud_DrawImageToDIB(21, 110);
-	}
-
-	craft = g_objectTable[g_players[g_localPlayer].objectIndex].mobj->pCraft;
-	Hud_ComputeShieldBarSegments(craft->shieldRear, halfMaxShield, &rearLowerSegments, &rearUpperSegments);
-	if ((craft->workingSubsystems & 1u) == 0) {
-		rearLowerSegments = 0;
-		rearUpperSegments = 0;
-	}
-	if (g_playerFlightTransientTimers[g_localPlayer].field_02 && !g_lastShieldDamageSide) {
-		if (rearUpperSegments != 0) {
-			rearUpperSegments = 10;
-		} else {
-			rearLowerSegments = 10;
-		}
-	}
-
-	if (rearLowerSegments != 0) {
-		Hud_SetupResourceData(10000, (uint16_t)(16200u + rearLowerSegments));
-		Hud_DrawImageToDIB(23, 139);
-	}
-	if (rearUpperSegments != 0) {
-		Hud_SetupResourceData(10000, (uint16_t)(16300u + rearUpperSegments));
-		Hud_DrawImageToDIB(21, 141);
 	}
 }
 
@@ -4866,417 +4710,154 @@ void Hud_DrawBeamStrength2D(void) {
 		HUD_BEAM_GAUGE_SPRITE = 0x1130u,
 		HUD_BEAM_ICON_ACTIVE_SPRITE = 13900u,
 		HUD_BEAM_ICON_INACTIVE_SPRITE = 14000u,
-		HUD_BEAM_FIRST_CHARGE_HIGH_SPRITE = 15003u
+		HUD_BEAM_FIRST_CHARGE_SPRITE = 15000
 	};
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	CraftData* craft;
-	Sprite* sprite;
-	HudDrawTarget* target;
-	uint8_t* payload;
-	int objectIndex;
 	int16_t beamPresent;
-	int originalBeamPresent;
+	int16_t totalBeamPresent;
 	uint8_t beamIsActive;
 	int16_t segmentIndex;
 	uint16_t spriteId;
+	int16_t level;
+	int16_t drawX;
+	int16_t drawY;
 
 	if (!g_hudElementEnabled[2].enabled) {
 		return;
 	}
 
-	debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-	craft = Hud_GetCraftPointerInlinedWithDebug(debugOutput);
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		debugOutput("NULL craft pointer in DrawBeamStrength2D()!\n");
+		OutputDebugStringA("NULL craft pointer in DrawBeamStrength2D()!\n");
 		return;
 	}
 
-	if ((craft->installedHudFeatureMask & HUD_BEAM_FEATURE_MASK) == 0) {
-		return;
-	}
-
-	objectIndex = g_players[g_localPlayer].objectIndex;
-	craft = g_objectTable[objectIndex].mobj->pCraft;
-	if ((craft->activeHudFeatureMask & HUD_BEAM_FEATURE_MASK) != 0) {
-
-		beamPresent = (int16_t)craft->beamPresent;
-		if (beamPresent < 0) {
-			beamPresent = 0;
-		}
-		if ((craft->workingSubsystems & HUD_BEAM_SUBSYSTEM_MASK) == 0) {
-			beamPresent = 0;
-		}
-		originalBeamPresent = (int16_t)beamPresent;
-
-		beamIsActive = craft->beamActive != 0;
-		if ((craft->workingSubsystems & HUD_BEAM_SUBSYSTEM_MASK) == 0) {
-			beamIsActive = 0;
-		}
-
-		if (g_hudUseAlphaSpriteAtlas10100) {
-			sprite = SpriteResource_ResolveSprite(g_hudAlphaSpriteGroupOffset + 10000, HUD_BEAM_GAUGE_SPRITE);
-		} else {
-			sprite = SpriteResource_ResolveSprite(10000, HUD_BEAM_GAUGE_SPRITE);
-		}
-		g_curImage = sprite;
-		if (sprite == NULL) {
-			debugOutput("Null pointer to image in SetupResourceData()\n");
-		} else {
-			g_curImageWidth = sprite->width;
-			g_curImageHeight = sprite->height;
-			g_curImageRLE = SpriteResource_GetRowData(sprite);
-			sprite = g_curImage;
-			payload = SpriteResource_GetMutableSpritePayload(sprite);
-			g_curImagePalette = (uint16_t*)payload;
-			g_curImagePalette = (uint16_t*)(payload + ((SpritePayload*)payload)->palette16Offset);
-		}
-
-		{
-			int16_t drawX;
-			int16_t drawY;
-
-			drawX = (int16_t)(g_screenWidth - 75);
-			drawY = (int16_t)(142 - ((uint16_t)g_curImageHeight >> 1));
-			if (g_curImage == NULL) {
-				debugOutput("Null image pointer in DrawImageToDIB()!\n");
-			} else {
-				target = g_drawTarget;
-				if (drawY < target->clipY1 && drawY + (int16_t)g_curImage->height >= target->clipY0 &&
-					drawX < target->clipX1 && drawX + (int16_t)g_curImage->width >= target->clipX0) {
-					int spriteType;
-
-					spriteType = g_curImage->type;
-					if (spriteType != 7) {
-						if (spriteType == 23) {
-							Hud_BlitSpriteType23(drawX, drawY);
-						}
-					} else {
-						Hud_BlitSpriteType7(drawX, drawY);
-					}
-				}
+	if (craft->installedHudFeatureMask & HUD_BEAM_FEATURE_MASK) {
+		craft = g_objectTable[g_players[g_localPlayer].objectIndex].mobj->pCraft;
+		if (craft->activeHudFeatureMask & HUD_BEAM_FEATURE_MASK) {
+			beamPresent = craft->beamPresent;
+			if (beamPresent < 0) {
+				beamPresent = 0;
 			}
-		}
+			if (!(craft->workingSubsystems & HUD_BEAM_SUBSYSTEM_MASK)) {
+				beamPresent = 0;
+			}
+			totalBeamPresent = beamPresent;
 
-		spriteId = beamIsActive ? HUD_BEAM_ICON_ACTIVE_SPRITE : HUD_BEAM_ICON_INACTIVE_SPRITE;
-		if (g_hudUseAlphaSpriteAtlas10100) {
-			sprite = SpriteResource_ResolveSprite(g_hudAlphaSpriteGroupOffset + 10000, spriteId);
-		} else {
-			sprite = SpriteResource_ResolveSprite(10000, spriteId);
-		}
-		g_curImage = sprite;
-		if (sprite == NULL) {
-			XWA_HUD_OUTPUT_DEBUG_STRING("Null pointer to image in SetupResourceData()\n");
-		} else {
-			g_curImageWidth = sprite->width;
-			g_curImageHeight = sprite->height;
-			g_curImageRLE = SpriteResource_GetRowData(sprite);
-			sprite = g_curImage;
-			payload = SpriteResource_GetMutableSpritePayload(sprite);
-			g_curImagePalette = (uint16_t*)payload;
-			g_curImagePalette = (uint16_t*)(payload + ((SpritePayload*)payload)->palette16Offset);
-		}
+			beamIsActive = craft->beamActive != 0;
+			if (!(craft->workingSubsystems & HUD_BEAM_SUBSYSTEM_MASK)) {
+				beamIsActive = 0;
+			}
 
-		{
-			int16_t drawX;
-			int16_t drawY;
+			Hud_SetupResourceData(10000, HUD_BEAM_GAUGE_SPRITE);
+			drawX = g_screenWidth - 75;
+			drawY = 142 - (g_curImageHeight >> 1);
+			Hud_DrawImageToDIB(drawX, drawY);
 
-			drawX = (int16_t)(g_screenWidth - 70);
+			Hud_SetupResourceData(10000,
+								  beamIsActive ? HUD_BEAM_ICON_ACTIVE_SPRITE : HUD_BEAM_ICON_INACTIVE_SPRITE);
+			drawX = g_screenWidth - 70;
 			drawY = 107;
-			if (g_curImage == NULL) {
-				XWA_HUD_OUTPUT_DEBUG_STRING("Null image pointer in DrawImageToDIB()!\n");
-			} else {
-				target = g_drawTarget;
-				if (drawY < target->clipY1 && drawY + (int16_t)g_curImage->height >= target->clipY0 &&
-					drawX < target->clipX1 && drawX + (int16_t)g_curImage->width >= target->clipX0) {
-					int spriteType;
+			Hud_DrawImageToDIB(drawX, drawY);
 
-					spriteType = g_curImage->type;
-					if (spriteType != 7) {
-						if (spriteType == 23) {
-							Hud_BlitSpriteType23(drawX, drawY);
-						}
+			if (beamPresent > 0) {
+				for (segmentIndex = 0; segmentIndex < g_hudBeamChargeSegmentCount; ++segmentIndex) {
+					level = totalBeamPresent;
+					spriteId = HUD_BEAM_FIRST_CHARGE_SPRITE + segmentIndex * 10;
+					if (beamPresent > g_hudBeamChargeUnitsPerSegment * (segmentIndex + 1)) {
+						spriteId = HUD_BEAM_FIRST_CHARGE_SPRITE + segmentIndex * 10 + 3;
 					} else {
-						Hud_BlitSpriteType7(drawX, drawY);
-					}
-				}
-			}
-		}
-
-		if (beamPresent <= 0) {
-			return;
-		}
-
-		for (segmentIndex = 0; segmentIndex < (int16_t)g_hudBeamChargeSegmentCount; ++segmentIndex) {
-			int16_t level;
-			int16_t drawY;
-
-			level = beamPresent;
-			spriteId = (uint16_t)(HUD_BEAM_FIRST_CHARGE_HIGH_SPRITE + segmentIndex * 10);
-			if (originalBeamPresent <= (int16_t)g_hudBeamChargeUnitsPerSegment * (segmentIndex + 1)) {
-				int16_t segmentUnits;
-
-				segmentUnits =
-					(int16_t)(beamPresent - (int16_t)g_hudBeamChargeUnitsPerSegment * segmentIndex);
-				if (segmentUnits > (int16_t)g_hudBeamChargeUnitsPerSegment) {
-					segmentUnits = (int16_t)g_hudBeamChargeUnitsPerSegment;
-				}
-				level = (int16_t)(segmentUnits / (int16_t)g_hudBeamChargeColorBandUnits);
-				switch (level) {
-					case 1:
-						spriteId = (uint16_t)(HUD_BEAM_FIRST_CHARGE_HIGH_SPRITE + segmentIndex * 10 - 2);
-						break;
-					case 2:
-						spriteId = (uint16_t)(HUD_BEAM_FIRST_CHARGE_HIGH_SPRITE + segmentIndex * 10 - 1);
-						break;
-					case 3:
-						spriteId = (uint16_t)(HUD_BEAM_FIRST_CHARGE_HIGH_SPRITE + segmentIndex * 10);
-						break;
-					default:
-						spriteId = (uint16_t)(HUD_BEAM_FIRST_CHARGE_HIGH_SPRITE + segmentIndex * 10 - 3);
-						break;
-				}
-			}
-
-			if (level <= 0) {
-				continue;
-			}
-
-			if (g_hudUseAlphaSpriteAtlas10100) {
-				sprite = SpriteResource_ResolveSprite(g_hudAlphaSpriteGroupOffset + 10000, spriteId);
-			} else {
-				sprite = SpriteResource_ResolveSprite(10000, spriteId);
-			}
-			g_curImage = sprite;
-			if (sprite == NULL) {
-				XWA_HUD_OUTPUT_DEBUG_STRING("Null pointer to image in SetupResourceData()\n");
-			} else {
-				g_curImageWidth = sprite->width;
-				g_curImageHeight = sprite->height;
-				g_curImageRLE = SpriteResource_GetRowData(sprite);
-				sprite = g_curImage;
-				payload = SpriteResource_GetMutableSpritePayload(sprite);
-				g_curImagePalette = (uint16_t*)payload;
-				g_curImagePalette = (uint16_t*)(payload + ((SpritePayload*)payload)->palette16Offset);
-			}
-
-			switch (segmentIndex) {
-				case 0:
-					drawY = 159;
-					break;
-				case 1:
-					drawY = 156;
-					break;
-				case 2:
-					drawY = 152;
-					break;
-				case 3:
-					drawY = 148;
-					break;
-				case 4:
-					drawY = 143;
-					break;
-				case 5:
-					drawY = 137;
-					break;
-				case 6:
-					drawY = 130;
-					break;
-				case 7:
-					drawY = 122;
-					break;
-				case 8:
-				default:
-					drawY = 112;
-					break;
-			}
-
-			{
-				int16_t drawX;
-
-				drawX = (int16_t)(g_screenWidth - ((uint16_t)g_curImageWidth >> 1) - 43);
-				if (g_curImage == NULL) {
-					XWA_HUD_OUTPUT_DEBUG_STRING("Null image pointer in DrawImageToDIB()!\n");
-				} else {
-					target = g_drawTarget;
-					if (drawY < target->clipY1 && drawY + (int16_t)g_curImage->height >= target->clipY0 &&
-						drawX < target->clipX1 && drawX + (int16_t)g_curImage->width >= target->clipX0) {
-						int spriteType;
-
-						spriteType = g_curImage->type;
-						if (spriteType != 7) {
-							if (spriteType == 23) {
-								Hud_BlitSpriteType23(drawX, drawY);
-							}
-						} else {
-							Hud_BlitSpriteType7(drawX, drawY);
+						level = totalBeamPresent - g_hudBeamChargeUnitsPerSegment * segmentIndex;
+						if (level > g_hudBeamChargeUnitsPerSegment) {
+							level = g_hudBeamChargeUnitsPerSegment;
+						}
+						level /= g_hudBeamChargeColorBandUnits;
+						switch (level) {
+							case 1:
+								spriteId = HUD_BEAM_FIRST_CHARGE_SPRITE + segmentIndex * 10 + 1;
+								break;
+							case 2:
+								spriteId = HUD_BEAM_FIRST_CHARGE_SPRITE + segmentIndex * 10 + 2;
+								break;
+							case 3:
+								spriteId = HUD_BEAM_FIRST_CHARGE_SPRITE + segmentIndex * 10 + 3;
+								break;
 						}
 					}
-				}
-			}
-		}
-		return;
-	}
 
-	if (g_hudUseAlphaSpriteAtlas10100) {
-		sprite = SpriteResource_ResolveSprite(g_hudAlphaSpriteGroupOffset + 10000, HUD_BEAM_GAUGE_SPRITE);
-	} else {
-		sprite = SpriteResource_ResolveSprite(10000, HUD_BEAM_GAUGE_SPRITE);
-	}
-	g_curImage = sprite;
-	if (sprite == NULL) {
-		debugOutput("Null pointer to image in SetupResourceData()\n");
-	} else {
-		g_curImageWidth = sprite->width;
-		g_curImageHeight = sprite->height;
-		g_curImageRLE = SpriteResource_GetRowData(sprite);
-		sprite = g_curImage;
-		payload = SpriteResource_GetMutableSpritePayload(sprite);
-		g_curImagePalette = (uint16_t*)payload;
-		g_curImagePalette = (uint16_t*)(payload + ((SpritePayload*)payload)->palette16Offset);
-	}
-
-	{
-		int16_t drawX;
-		int16_t drawY;
-
-		drawX = (int16_t)(g_screenWidth - 75);
-		drawY = (int16_t)(142 - ((uint16_t)g_curImageHeight >> 1));
-		if (g_curImage == NULL) {
-			debugOutput("Null image pointer in DrawImageToDIB()!\n");
-		} else {
-			target = g_drawTarget;
-			if (drawY < target->clipY1 && drawY + (int16_t)g_curImage->height >= target->clipY0 &&
-				drawX < target->clipX1 && drawX + (int16_t)g_curImage->width >= target->clipX0) {
-				int spriteType;
-
-				spriteType = g_curImage->type;
-				if (spriteType != 7) {
-					if (spriteType == 23) {
-						Hud_BlitSpriteType23(drawX, drawY);
+					if (level > 0) {
+						Hud_SetupResourceData(10000, spriteId);
+						drawX = g_screenWidth - (g_curImageWidth >> 1) - 43;
+						switch (segmentIndex) {
+							case 0:
+								drawY = 159;
+								break;
+							case 1:
+								drawY = 156;
+								break;
+							case 2:
+								drawY = 152;
+								break;
+							case 3:
+								drawY = 148;
+								break;
+							case 4:
+								drawY = 143;
+								break;
+							case 5:
+								drawY = 137;
+								break;
+							case 6:
+								drawY = 130;
+								break;
+							case 7:
+								drawY = 122;
+								break;
+							case 8:
+								drawY = 112;
+								break;
+						}
+						Hud_DrawImageToDIB(drawX, drawY);
 					}
-				} else {
-					Hud_BlitSpriteType7(drawX, drawY);
 				}
 			}
+		} else {
+			Hud_SetupResourceData(10000, HUD_BEAM_GAUGE_SPRITE);
+			drawX = g_screenWidth - 75;
+			drawY = 142 - (g_curImageHeight >> 1);
+			Hud_DrawImageToDIB(drawX, drawY);
 		}
 	}
-}
-
-static __inline void Hud_DrawCMDPanelImage2D(void(XWA_HUD_STDCALL* debugOutput)(const char*), int x, int y) {
-	HudDrawTarget* target;
-	int drawY;
-	int clipY1;
-	int clipY0;
-	int imageWidth;
-	int imageHeight;
-	int spriteType;
-	int drawX;
-
-	if (g_curImage == NULL) {
-		debugOutput("Null image pointer in DrawImageToDIB()!\n");
-		return;
-	}
-
-	target = g_drawTarget;
-	drawY = (int16_t)y;
-	clipY1 = target->clipY1;
-	if (drawY >= clipY1) {
-		return;
-	}
-
-	imageHeight = (int16_t)g_curImage->height;
-	clipY0 = target->clipY0;
-	if (drawY + imageHeight < clipY0) {
-		return;
-	}
-
-	drawX = (int16_t)x;
-	if (drawX >= target->clipX1) {
-		return;
-	}
-
-	imageWidth = (int16_t)g_curImage->width;
-	if (drawX + imageWidth < target->clipX0) {
-		return;
-	}
-
-	spriteType = g_curImage->type;
-	if (spriteType != 7) {
-		if (spriteType != 23) {
-			return;
-		}
-		Hud_BlitSpriteType23((int16_t)x, y);
-		return;
-	}
-
-	Hud_BlitSpriteType7((int16_t)x, y);
 }
 
 // FUNCTION: XWA 0x468AA0
 void Hud_DrawCMD2D(void) {
 	enum { HUD_CMD_MASK_SPRITE = 0x50dcu, HUD_CMD_PANEL_SPRITE = 0x044cu };
 
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	CraftData* craft;
-	Sprite* sprite;
 
-	if (!g_hudElementEnabled[0].enabled && !g_inHangarReady) {
-		Hud_SetupResourceData(10000, HUD_CMD_MASK_SPRITE);
-		Hud_DrawImageToDIB(g_hudCockpitMaskSprites[3].x, g_hudCockpitMaskSprites[3].y);
-		return;
-	}
-
-	if (!g_players[g_localPlayer].mapCameraState) {
-		debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-		craft = Hud_GetCraftPointerInlinedWithDebug(debugOutput);
-		if (craft == NULL) {
-			debugOutput("NULL craft data pointer in DrawCMD2D()!\n");
-			return;
-		}
-
-		if ((craft->activeHudFeatureMask & 1u) != 0) {
-			if (g_hudUseAlphaSpriteAtlas10100) {
-				sprite =
-					SpriteResource_ResolveSprite(g_hudAlphaSpriteGroupOffset + 10000, HUD_CMD_PANEL_SPRITE);
-			} else {
-				sprite = SpriteResource_ResolveSprite(10000, HUD_CMD_PANEL_SPRITE);
+	if (g_hudElementEnabled[0].enabled || g_inHangarReady) {
+		if (!g_players[g_localPlayer].mapCameraState) {
+			craft = Hud_GetCraftPointer();
+			if (craft == NULL) {
+				OutputDebugStringA("NULL craft data pointer in DrawCMD2D()!\n");
+				return;
 			}
-			g_curImage = sprite;
+			if (craft->activeHudFeatureMask & 1) {
+				Hud_SetupResourceData(10000, HUD_CMD_PANEL_SPRITE);
+				Hud_DrawImageToDIB(g_hudCenterX - (g_curImageWidth >> 1), g_screenHeight - g_curImageHeight);
+			} else {
+				Hud_SetupResourceData(10000, HUD_CMD_PANEL_SPRITE);
+				Hud_DrawImageToDIB(g_hudCenterX - (g_curImageWidth >> 1), g_screenHeight - g_curImageHeight);
+			}
 		} else {
 			Hud_SetupResourceData(10000, HUD_CMD_PANEL_SPRITE);
-			Hud_DrawCMDPanelImage2D(debugOutput, g_hudCenterX - ((uint16_t)g_curImageWidth >> 1),
-									g_screenHeight - g_curImageHeight);
-			return;
+			Hud_DrawImageToDIB(g_hudCenterX - (g_curImageWidth >> 1), g_screenHeight - g_curImageHeight);
 		}
 	} else {
-		if (g_hudUseAlphaSpriteAtlas10100) {
-			sprite = SpriteResource_ResolveSprite(g_hudAlphaSpriteGroupOffset + 10000, HUD_CMD_PANEL_SPRITE);
-		} else {
-			sprite = SpriteResource_ResolveSprite(10000, HUD_CMD_PANEL_SPRITE);
-		}
-		debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-		g_curImage = sprite;
+		Hud_SetupResourceData(10000, HUD_CMD_MASK_SPRITE);
+		Hud_DrawImageToDIB(g_hudCockpitMaskSprites[3].x, g_hudCockpitMaskSprites[3].y);
 	}
-
-	if (sprite == NULL) {
-		debugOutput("Null pointer to image in SetupResourceData()\n");
-	} else {
-		uint8_t* palette;
-
-		g_curImageWidth = sprite->width;
-		g_curImageHeight = sprite->height;
-		g_curImageRLE = SpriteResource_GetRowData(sprite);
-#ifdef XWA_MODERN
-		palette = SpriteResource_GetMutableSpritePayload(sprite);
-#else
-		palette = sprite->pixels;
-#endif
-		g_curImagePalette = (uint16_t*)palette;
-		g_curImagePalette = (uint16_t*)(palette + ((SpritePayload*)palette)->palette16Offset);
-	}
-
-	Hud_DrawCMDPanelImage2D(debugOutput, g_hudCenterX - ((uint16_t)g_curImageWidth >> 1),
-							g_screenHeight - g_curImageHeight);
 }
 
 // FUNCTION: XWA 0x468E10
@@ -5289,162 +4870,41 @@ void Hud_DrawMfdFrames2D(void) {
 		HUD_MFD_RIGHT_INACTIVE_SPRITE = 0x283cu,
 		HUD_MFD_RIGHT_MASK_SPRITE = 0x5078u
 	};
-	Sprite* sprite;
-	int spriteGroup;
 
 	if (g_filmPlaybackMode) {
 		return;
 	}
 
-	FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+	FlightSw_SetRenderTarget(NULL, 320, 200, 0);
 
 	if ((g_players[g_localPlayer].mfd.enabled[1] && g_hudElementEnabled[7].enabled) ||
 		(g_inHangarReady && g_hudElementEnabled[7].enabled)) {
-		int drawY;
-
 		if (g_players[g_localPlayer].mfd.activeIndex == 1) {
-			if (g_hudUseAlphaSpriteAtlas10100) {
-				sprite = SpriteResource_ResolveSprite(g_hudAlphaSpriteGroupOffset + 10000,
-													  HUD_MFD_LEFT_ACTIVE_SPRITE);
-			} else {
-				sprite = SpriteResource_ResolveSprite(10000, HUD_MFD_LEFT_ACTIVE_SPRITE);
-			}
+			Hud_SetupResourceData(10000, HUD_MFD_LEFT_ACTIVE_SPRITE);
+			Hud_DrawImageToDIB(0, g_screenHeight - g_curImageHeight);
 		} else {
-			if (g_hudUseAlphaSpriteAtlas10100) {
-				sprite = SpriteResource_ResolveSprite(g_hudAlphaSpriteGroupOffset + 10000,
-													  HUD_MFD_LEFT_INACTIVE_SPRITE);
-			} else {
-				sprite = SpriteResource_ResolveSprite(10000, HUD_MFD_LEFT_INACTIVE_SPRITE);
-			}
+			Hud_SetupResourceData(10000, HUD_MFD_LEFT_INACTIVE_SPRITE);
+			Hud_DrawImageToDIB(0, g_screenHeight - g_curImageHeight);
 		}
-		g_curImage = sprite;
-		if (sprite == NULL) {
-			OutputDebugStringA("Null pointer to image in SetupResourceData()\n");
-		} else {
-			uint8_t* payload;
-
-			g_curImageWidth = sprite->width;
-			g_curImageHeight = sprite->height;
-			g_curImageRLE = SpriteResource_GetRowData(sprite);
-			sprite = g_curImage;
-			payload = SpriteResource_GetMutableSpritePayload(sprite);
-			g_curImagePalette = (uint16_t*)payload;
-			g_curImagePalette = (uint16_t*)(payload + ((SpritePayload*)payload)->palette16Offset);
-		}
-
-		drawY = g_screenHeight - g_curImageHeight;
-		if (g_curImage == NULL) {
-			OutputDebugStringA("Null image pointer in DrawImageToDIB()!\n");
-		} else {
-			HudDrawTarget* target;
-
-			target = g_drawTarget;
-			if ((int16_t)drawY < target->clipY1 &&
-				(int16_t)(drawY + (int16_t)g_curImage->height) >= target->clipY0 && target->clipX1 > 0 &&
-				(int16_t)g_curImage->width >= target->clipX0) {
-				int spriteType;
-
-				spriteType = g_curImage->type;
-				if (spriteType != 7) {
-					if (spriteType == 23) {
-						Hud_BlitSpriteType23(0, drawY);
-					}
-				} else {
-					Hud_BlitSpriteType7(0, drawY);
-				}
-			}
-		}
-	} else if (!g_inHangarReady && g_hudElementEnabled[7].enabled) {
-		if (g_hudUseAlphaSpriteAtlas10100) {
-			sprite =
-				SpriteResource_ResolveSprite(g_hudAlphaSpriteGroupOffset + 10000, HUD_MFD_LEFT_MASK_SPRITE);
-		} else {
-			sprite = SpriteResource_ResolveSprite(10000, HUD_MFD_LEFT_MASK_SPRITE);
-		}
-		g_curImage = sprite;
-		if (sprite == NULL) {
-			OutputDebugStringA("Null pointer to image in SetupResourceData()\n");
-		} else {
-			uint8_t* payload;
-
-			g_curImageWidth = sprite->width;
-			g_curImageHeight = sprite->height;
-			g_curImageRLE = SpriteResource_GetRowData(sprite);
-			sprite = g_curImage;
-			payload = SpriteResource_GetMutableSpritePayload(sprite);
-			g_curImagePalette = (uint16_t*)payload;
-			g_curImagePalette = (uint16_t*)(payload + ((SpritePayload*)payload)->palette16Offset);
-		}
-
-		if (g_curImage == NULL) {
-			OutputDebugStringA("Null image pointer in DrawImageToDIB()!\n");
-		} else {
-			HudDrawTarget* target;
-
-			target = g_drawTarget;
-			if (g_hudCockpitMaskSprites[4].y < target->clipY1 &&
-				g_hudCockpitMaskSprites[4].y + (int16_t)g_curImage->height >= target->clipY0 &&
-				g_hudCockpitMaskSprites[4].x < target->clipX1 &&
-				g_hudCockpitMaskSprites[4].x + (int16_t)g_curImage->width >= target->clipX0) {
-				int spriteType;
-
-				spriteType = g_curImage->type;
-				if (spriteType != 7) {
-					if (spriteType == 23) {
-						Hud_BlitSpriteType23(g_hudCockpitMaskSprites[4].x, g_hudCockpitMaskSprites[4].y);
-					}
-				} else {
-					Hud_BlitSpriteType7(g_hudCockpitMaskSprites[4].x, g_hudCockpitMaskSprites[4].y);
-				}
-			}
-		}
+	} else if (g_hudElementEnabled[7].enabled) {
+		Hud_SetupResourceData(10000, HUD_MFD_LEFT_MASK_SPRITE);
+		Hud_DrawImageToDIB(g_hudCockpitMaskSprites[4].x, g_hudCockpitMaskSprites[4].y);
 	}
 
 	if ((g_players[g_localPlayer].mfd.enabled[2] && g_hudElementEnabled[8].enabled) ||
 		(g_inHangarReady && g_hudElementEnabled[8].enabled)) {
-		uint16_t spriteId;
-
 		if (g_players[g_localPlayer].mfd.activeIndex == 2) {
-			spriteId = HUD_MFD_RIGHT_ACTIVE_SPRITE;
-			if (g_hudUseAlphaSpriteAtlas10100) {
-				sprite = SpriteResource_ResolveSprite(g_hudAlphaSpriteGroupOffset + 10000, spriteId);
-			} else {
-				sprite = SpriteResource_ResolveSprite(10000, spriteId);
-			}
-			g_curImage = sprite;
-			if (sprite == NULL) {
-				OutputDebugStringA("Null pointer to image in SetupResourceData()\n");
-			} else {
-				uint8_t* payload;
-
-				g_curImageWidth = sprite->width;
-				g_curImageHeight = sprite->height;
-				g_curImageRLE = SpriteResource_GetRowData(sprite);
-				sprite = g_curImage;
-				payload = SpriteResource_GetMutableSpritePayload(sprite);
-				g_curImagePalette = (uint16_t*)payload;
-				g_curImagePalette = (uint16_t*)(payload + ((SpritePayload*)payload)->palette16Offset);
-			}
-
+			Hud_SetupResourceData(10000, HUD_MFD_RIGHT_ACTIVE_SPRITE);
 			Hud_DrawImageToDIB(g_screenWidth - g_curImageWidth, g_screenHeight - g_curImageHeight);
 		} else {
 			Hud_SetupResourceData(10000, HUD_MFD_RIGHT_INACTIVE_SPRITE);
 			Hud_DrawImageToDIB(g_screenWidth - g_curImageWidth, g_screenHeight - g_curImageHeight);
 		}
-	} else if (!g_inHangarReady && g_hudElementEnabled[8].enabled) {
+	} else if (g_hudElementEnabled[8].enabled) {
 		Hud_SetupResourceData(10000, HUD_MFD_RIGHT_MASK_SPRITE);
 		Hud_DrawImageToDIB(g_hudCockpitMaskSprites[5].x, g_hudCockpitMaskSprites[5].y);
 	}
 
-	if (g_hudElementEnabled[7].enabled) {
-		g_hudElementEnabled[7].enabled = 0;
-	}
-	if (g_hudElementEnabled[8].enabled) {
-		g_hudElementEnabled[8].enabled = 0;
-	}
-}
-
-static void Hud_ClearMfdFrameElementFlags(void) {
 	if (g_hudElementEnabled[7].enabled) {
 		g_hudElementEnabled[7].enabled = 0;
 	}
@@ -5461,58 +4921,63 @@ void Hud_DrawFilmMfdFrames2D(void) {
 		HUD_FILM_MFD_RIGHT_FRAME_SPRITE = 0x283cu,
 		HUD_FILM_MFD_RIGHT_MASK_SPRITE = 0x5078u
 	};
-	PlayerData* player;
-	uint8_t filmMfdVisible;
 
 	if (!g_filmPlaybackMode) {
 		return;
 	}
 
-	FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-	player = &g_players[g_localPlayer];
-	filmMfdVisible = g_filmOverlayMfdVisible;
+	FlightSw_SetRenderTarget(NULL, 320, 200, 0);
 
-	if ((filmMfdVisible && g_hudElementEnabled[7].enabled) ||
-		(player->mfd.enabled[1] && g_hudElementEnabled[7].enabled)) {
-		if (g_inHangarReady) {
-			if (g_hangarAutoCam && !filmMfdVisible) {
+	if ((g_filmOverlayMfdVisible && g_hudElementEnabled[7].enabled) ||
+		(g_players[g_localPlayer].mfd.enabled[1] && g_hudElementEnabled[7].enabled)) {
+		if (!g_inHangarReady) {
+			if (!g_players[g_localPlayer].hudEnabled && !g_filmOverlayMfdVisible) {
 				return;
 			}
-		} else if ((!player->hudEnabled && !filmMfdVisible) ||
-				   (!filmMfdVisible && ((player->mfd.enabled[1] && g_filmOverlayActive) ||
-										(!filmMfdVisible && player->mfd.enabled[0])))) {
-			return;
+			if (!g_filmOverlayMfdVisible && g_players[g_localPlayer].mfd.enabled[1] && g_filmOverlayActive) {
+				return;
+			}
+			if (!g_filmOverlayMfdVisible && g_players[g_localPlayer].mfd.enabled[0]) {
+				return;
+			}
+		} else {
+			if (g_hangarAutoCam && !g_filmOverlayMfdVisible) {
+				return;
+			}
 		}
-
 		Hud_SetupResourceData(10000, HUD_FILM_MFD_LEFT_FRAME_SPRITE);
-		Hud_DrawImageToDIB(0, g_screenHeight - (uint16_t)g_curImageHeight);
-		filmMfdVisible = g_filmOverlayMfdVisible;
-	} else if (!player->mfd.enabled[1] && g_hudElementEnabled[7].enabled) {
+		Hud_DrawImageToDIB(0, g_screenHeight - g_curImageHeight);
+	} else if (g_hudElementEnabled[7].enabled) {
 		Hud_SetupResourceData(10000, HUD_FILM_MFD_LEFT_MASK_SPRITE);
 		Hud_DrawImageToDIB(g_hudCockpitMaskSprites[4].x, g_hudCockpitMaskSprites[4].y);
-		filmMfdVisible = g_filmOverlayMfdVisible;
 	}
 
-	if (!((filmMfdVisible && g_hudElementEnabled[8].enabled) || player->mfd.enabled[2])) {
-		if (g_hudElementEnabled[8].enabled) {
-			Hud_SetupResourceData(10000, HUD_FILM_MFD_RIGHT_MASK_SPRITE);
-			Hud_DrawImageToDIB(g_hudCockpitMaskSprites[5].x, g_hudCockpitMaskSprites[5].y);
+	if ((g_filmOverlayMfdVisible && g_hudElementEnabled[8].enabled) ||
+		(g_players[g_localPlayer].mfd.enabled[2] && g_hudElementEnabled[8].enabled)) {
+		if (!g_inHangarReady) {
+			if (!g_filmOverlayMfdVisible && g_players[g_localPlayer].mfd.enabled[2] && g_filmOverlayActive) {
+				return;
+			}
+			if (!g_filmOverlayMfdVisible && g_players[g_localPlayer].mfd.enabled[0]) {
+				return;
+			}
+			if (!g_players[g_localPlayer].hudEnabled && !g_filmOverlayMfdVisible) {
+				return;
+			}
 		}
-		Hud_ClearMfdFrameElementFlags();
-		return;
-	}
 
-	if (!g_hudElementEnabled[8].enabled) {
-		Hud_ClearMfdFrameElementFlags();
-		return;
-	}
-
-	if (g_inHangarReady ||
-		((filmMfdVisible || ((!player->mfd.enabled[2] || !g_filmOverlayActive) && !player->mfd.enabled[0])) &&
-		 (player->hudEnabled || filmMfdVisible))) {
 		Hud_SetupResourceData(10000, HUD_FILM_MFD_RIGHT_FRAME_SPRITE);
-		Hud_DrawImageToDIB(g_screenWidth - g_curImageWidth, g_screenHeight - (uint16_t)g_curImageHeight);
-		Hud_ClearMfdFrameElementFlags();
+		Hud_DrawImageToDIB(g_screenWidth - g_curImageWidth, g_screenHeight - g_curImageHeight);
+	} else if (g_hudElementEnabled[8].enabled) {
+		Hud_SetupResourceData(10000, HUD_FILM_MFD_RIGHT_MASK_SPRITE);
+		Hud_DrawImageToDIB(g_hudCockpitMaskSprites[5].x, g_hudCockpitMaskSprites[5].y);
+	}
+
+	if (g_hudElementEnabled[7].enabled) {
+		g_hudElementEnabled[7].enabled = 0;
+	}
+	if (g_hudElementEnabled[8].enabled) {
+		g_hudElementEnabled[8].enabled = 0;
 	}
 }
 
@@ -5588,7 +5053,7 @@ void Hud_DrawRadars3D(void) {
 	quad.rotationAngle = 0;
 	quad.screenSize = (uint16_t)baseSize;
 
-	craft = Hud_GetCraftPointerInlined();
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
 		OutputDebugStringA("NULL craft data pointer in DrawRadars3D()!\n");
 		return;
@@ -5648,7 +5113,6 @@ void Hud_DrawPowerSettings3D(void) {
 	const int HUD_POWER_SHIELD_COLOR = (int)0xffffff00u;
 	const int HUD_POWER_BEAM_COLOR = (int)0xffc600d7u;
 	FlightTexQuad quad;
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	CraftData* craft;
 	int screenHeight;
 	int screenWidth;
@@ -5662,10 +5126,9 @@ void Hud_DrawPowerSettings3D(void) {
 	quad.screenSize = HUD_POWER_BASE_SIZE;
 	hasBeamSystem = 0;
 
-	debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-	craft = Hud_GetCraftPointerInlinedWithDebug(debugOutput);
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		debugOutput("NULL craft data pointer in DrawPowerSettings3D()!\n");
+		OutputDebugStringA("NULL craft data pointer in DrawPowerSettings3D()!\n");
 		return;
 	}
 
@@ -5775,49 +5238,25 @@ void Hud_DrawPowerSettings3D(void) {
 	}
 }
 
-static __inline int Hud_U16Layout(int value) { return value & 0xffff; }
-
-static __inline void Hud_ResetChargeQuads(FlightTexQuad quads[XWA_CRAFT_WEAPON_SLOT_COUNT]) {
-	int i;
-
-	for (i = 0; i < XWA_CRAFT_WEAPON_SLOT_COUNT; ++i) {
-		memset(&quads[i], 0, sizeof(quads[i]));
-		quads[i].depthZ = 1;
-		quads[i].screenSize = 256;
-	}
-}
-
-static __inline void Hud_SetChargeQuad(FlightTexQuad quads[XWA_CRAFT_WEAPON_SLOT_COUNT], int slot, int x,
-									   int y) {
-	quads[slot].screenX = x;
-	quads[slot].screenY = y;
-}
-
-static __inline void Hud_SetIonChargeQuadFromHardpoint(int order[10], int laserCount, int orderIndex, int x,
-													   int y) {
-	Hud_SetChargeQuad(g_hudIonChargeQuads + 1, order[orderIndex] - laserCount, x, y);
-}
-
 // FUNCTION: XWA 0x469EA0
 void Hud_SetupLaserChargePositions3D(void) {
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	CraftData* craft;
 	int order[10];
 	unsigned int laserCount;
 	unsigned int ionCount;
 	int ionYOffset;
-	int centerX;
 	int i;
+	uint16_t slot;
 	int pass;
 	int scan;
 	int tmp;
 
 	laserCount = 0;
+	ionYOffset = 0;
 	ionCount = 0;
-	debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-	craft = Hud_GetCraftPointerInlinedWithDebug(debugOutput);
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		debugOutput("NULL craft data pointer in SetupLaserChargePositions3D()!\n");
+		OutputDebugStringA("NULL craft data pointer in SetupLaserChargePositions3D()!\n");
 		return;
 	}
 
@@ -5825,60 +5264,64 @@ void Hud_SetupLaserChargePositions3D(void) {
 		order[i] = i;
 	}
 
-	Hud_ResetChargeQuads(g_hudLaserChargeQuads);
-	Hud_ResetChargeQuads(g_hudIonChargeQuads);
+	for (i = 0; i < XWA_CRAFT_WEAPON_SLOT_COUNT; ++i) {
+		memset(&g_hudLaserChargeQuads[i], 0, sizeof(g_hudLaserChargeQuads[i]));
+		g_hudLaserChargeQuads[i].depthZ = 1;
+		g_hudLaserChargeQuads[i].screenSize = 256;
+	}
+	for (i = 0; i < XWA_CRAFT_WEAPON_SLOT_COUNT; ++i) {
+		memset(&g_hudIonChargeQuads[i], 0, sizeof(g_hudIonChargeQuads[i]));
+		g_hudIonChargeQuads[i].depthZ = 1;
+		g_hudIonChargeQuads[i].screenSize = 256;
+	}
 
-	if ((uint16_t)g_reticleLaserHardpointCount != 0) {
-		i = (uint16_t)g_reticleLaserHardpointCount;
-		scan = 0;
-		do {
-			if (craft->warheadData[scan].weaponType == 1) {
-				++laserCount;
-			} else if (craft->warheadData[scan].weaponType == 2) {
-				++ionCount;
-			}
-			++scan;
-			--i;
-		} while (i != 0);
+	for (slot = 0; slot < (uint16_t)g_reticleLaserHardpointCount; ++slot) {
+		if (craft->warheadData[slot].weaponType == 1) {
+			++laserCount;
+		} else if (craft->warheadData[slot].weaponType == 2) {
+			++ionCount;
+		}
 	}
 
 	if (laserCount > 6 || ionCount > 4) {
-		debugOutput("Craft has more than MAX hardpoints in SetupLaserChargePositions3D()!\n");
+		OutputDebugStringA("Craft has more than MAX hardpoints in SetupLaserChargePositions3D()!\n");
 		return;
 	}
 
-	ionYOffset = 0;
-	centerX = g_hudCenterX;
 	if (laserCount != 0) {
 		if (laserCount == 1) {
-			Hud_SetChargeQuad(g_hudLaserChargeQuads, 1, centerX, Hud_U16Layout(g_hudLaserChargeSingleY));
+			g_hudLaserChargeQuads[1].screenX = g_hudCenterX;
+			g_hudLaserChargeQuads[1].screenY = g_hudLaserChargeSingleY;
+			ionYOffset = 0;
 		} else if (laserCount == 2) {
-			int leftX = centerX - Hud_U16Layout(g_hudLaserChargePairLeftOffsetX);
-			int rightX = centerX + Hud_U16Layout(g_hudLaserChargePairRightOffsetX);
-			int y = Hud_U16Layout(g_hudLaserChargePairY);
+			int leftX = g_hudCenterX - g_hudLaserChargePairLeftOffsetX;
+			int rightX = g_hudCenterX + g_hudLaserChargePairRightOffsetX;
+			int y = g_hudLaserChargePairY;
 
-			if (g_reticleLaserAimPoints[0].x >= g_reticleLaserAimPoints[1].x) {
-				Hud_SetChargeQuad(g_hudLaserChargeQuads, 1, rightX, y);
-				Hud_SetChargeQuad(g_hudLaserChargeQuads, 2, leftX, y);
+			if (g_reticleLaserAimPoints[0].x < g_reticleLaserAimPoints[1].x) {
+				g_hudLaserChargeQuads[1].screenX = leftX;
+				g_hudLaserChargeQuads[1].screenY = y;
+				g_hudLaserChargeQuads[2].screenX = rightX;
+				g_hudLaserChargeQuads[2].screenY = y;
 			} else {
-				Hud_SetChargeQuad(g_hudLaserChargeQuads, 1, leftX, y);
-				Hud_SetChargeQuad(g_hudLaserChargeQuads, 2, rightX, y);
+				g_hudLaserChargeQuads[1].screenX = rightX;
+				g_hudLaserChargeQuads[1].screenY = y;
+				g_hudLaserChargeQuads[2].screenX = leftX;
+				g_hudLaserChargeQuads[2].screenY = y;
 			}
+			ionYOffset = 0;
 		} else if (laserCount == 3) {
-			int leftX = centerX - Hud_U16Layout(g_hudLaserChargeTripleLeftOffsetX);
-			int rightInnerX = centerX + Hud_U16Layout(g_hudLaserChargeTripleRightInnerOffsetX);
-			int rightOuterX = centerX + Hud_U16Layout(g_hudLaserChargeTripleRightOuterOffsetX);
-			int y = Hud_U16Layout(g_hudLaserChargeTripleY);
+			int leftX = g_hudCenterX - g_hudLaserChargeTripleLeftOffsetX;
+			int rightInnerX = g_hudCenterX + g_hudLaserChargeTripleRightInnerOffsetX;
+			int rightOuterX = g_hudCenterX + g_hudLaserChargeTripleRightOuterOffsetX;
+			int y = g_hudLaserChargeTripleY;
 
 			for (pass = 2; pass >= 0; --pass) {
-				if (pass > 0) {
-					for (scan = 0; scan < pass; ++scan) {
-						if (g_reticleLaserAimPoints[order[scan]].x >
-							g_reticleLaserAimPoints[order[scan + 1]].x) {
-							tmp = order[scan];
-							order[scan] = order[scan + 1];
-							order[scan + 1] = tmp;
-						}
+				for (scan = 0; scan < pass; ++scan) {
+					if (g_reticleLaserAimPoints[order[scan]].x > g_reticleLaserAimPoints[order[scan + 1]].x) {
+						tmp = order[scan];
+						order[scan] = order[scan + 1];
+						order[scan + 1] = tmp;
 					}
 				}
 			}
@@ -5888,11 +5331,12 @@ void Hud_SetupLaserChargePositions3D(void) {
 			g_hudLaserChargeQuads[order[1] + 1].screenY = y;
 			g_hudLaserChargeQuads[order[2] + 1].screenX = rightOuterX;
 			g_hudLaserChargeQuads[order[2] + 1].screenY = y;
+			ionYOffset = 0;
 		} else if (laserCount == 4) {
-			int leftX = centerX - Hud_U16Layout(g_hudLaserChargeQuadLeftOffsetX);
-			int rightX = centerX + Hud_U16Layout(g_hudLaserChargeQuadRightOffsetX);
-			int upperY = Hud_U16Layout(g_hudLaserChargeQuadUpperY);
-			int lowerY = Hud_U16Layout(g_hudLaserChargeQuadLowerY);
+			int leftX = g_hudCenterX - g_hudLaserChargeQuadLeftOffsetX;
+			int rightX = g_hudCenterX + g_hudLaserChargeQuadRightOffsetX;
+			int upperY = g_hudLaserChargeQuadUpperY;
+			int lowerY = g_hudLaserChargeQuadLowerY;
 
 			for (pass = 3; pass >= 0; --pass) {
 				for (scan = 0; scan < pass; ++scan) {
@@ -5904,26 +5348,28 @@ void Hud_SetupLaserChargePositions3D(void) {
 				}
 			}
 			scan = 0;
-			pass = 2;
-			do {
+			for (pass = 0; pass < 2; ++pass) {
 				if (g_reticleLaserAimPoints[order[scan]].x > g_reticleLaserAimPoints[order[scan + 1]].x) {
 					tmp = order[scan];
 					order[scan] = order[scan + 1];
 					order[scan + 1] = tmp;
 				}
-				--pass;
 				scan = 2;
-			} while (pass != 0);
-			Hud_SetChargeQuad(g_hudLaserChargeQuads + 1, order[0], leftX, upperY);
-			Hud_SetChargeQuad(g_hudLaserChargeQuads + 1, order[1], rightX, upperY);
-			Hud_SetChargeQuad(g_hudLaserChargeQuads + 1, order[2], leftX, lowerY);
-			Hud_SetChargeQuad(g_hudLaserChargeQuads + 1, order[3], rightX, lowerY);
-			ionYOffset = Hud_U16Layout(g_hudIonChargeYOffsetFromLaser);
+			}
+			g_hudLaserChargeQuads[order[0] + 1].screenX = leftX;
+			g_hudLaserChargeQuads[order[0] + 1].screenY = upperY;
+			g_hudLaserChargeQuads[order[1] + 1].screenX = rightX;
+			g_hudLaserChargeQuads[order[1] + 1].screenY = upperY;
+			g_hudLaserChargeQuads[order[2] + 1].screenX = leftX;
+			g_hudLaserChargeQuads[order[2] + 1].screenY = lowerY;
+			g_hudLaserChargeQuads[order[3] + 1].screenX = rightX;
+			g_hudLaserChargeQuads[order[3] + 1].screenY = lowerY;
+			ionYOffset = g_hudIonChargeYOffsetFromLaser;
 		} else if (laserCount == 5) {
-			int leftX = centerX - Hud_U16Layout(g_hudLaserChargeFiveLeftOffsetX);
-			int rightX = centerX + Hud_U16Layout(g_hudLaserChargeFiveRightOffsetX);
-			int upperY = Hud_U16Layout(g_hudLaserChargeFiveUpperY);
-			int lowerY = Hud_U16Layout(g_hudLaserChargeFiveLowerY);
+			int leftX = g_hudCenterX - g_hudLaserChargeFiveLeftOffsetX;
+			int rightX = g_hudCenterX + g_hudLaserChargeFiveRightOffsetX;
+			int upperY = g_hudLaserChargeFiveUpperY;
+			int lowerY = g_hudLaserChargeFiveLowerY;
 
 			for (pass = 4; pass >= 0; --pass) {
 				for (scan = 0; scan < pass; ++scan) {
@@ -5935,28 +5381,31 @@ void Hud_SetupLaserChargePositions3D(void) {
 				}
 			}
 			scan = 0;
-			pass = 2;
-			do {
+			for (pass = 0; pass < 2; ++pass) {
 				if (g_reticleLaserAimPoints[order[scan]].x > g_reticleLaserAimPoints[order[scan + 1]].x) {
 					tmp = order[scan];
 					order[scan] = order[scan + 1];
 					order[scan + 1] = tmp;
 				}
-				--pass;
 				scan = 2;
-			} while (pass != 0);
-			Hud_SetChargeQuad(g_hudLaserChargeQuads + 1, order[0], leftX, upperY);
-			Hud_SetChargeQuad(g_hudLaserChargeQuads + 1, order[1], rightX, upperY);
-			Hud_SetChargeQuad(g_hudLaserChargeQuads + 1, order[2], leftX, lowerY);
-			Hud_SetChargeQuad(g_hudLaserChargeQuads + 1, order[3], rightX, lowerY);
-			Hud_SetChargeQuad(g_hudLaserChargeQuads + 1, order[4], rightX, lowerY);
-			ionYOffset = Hud_U16Layout(g_hudIonChargeYOffsetFromLaser);
+			}
+			g_hudLaserChargeQuads[order[0] + 1].screenX = leftX;
+			g_hudLaserChargeQuads[order[0] + 1].screenY = upperY;
+			g_hudLaserChargeQuads[order[1] + 1].screenX = rightX;
+			g_hudLaserChargeQuads[order[1] + 1].screenY = upperY;
+			g_hudLaserChargeQuads[order[2] + 1].screenX = leftX;
+			g_hudLaserChargeQuads[order[2] + 1].screenY = lowerY;
+			g_hudLaserChargeQuads[order[3] + 1].screenX = rightX;
+			g_hudLaserChargeQuads[order[3] + 1].screenY = lowerY;
+			g_hudLaserChargeQuads[order[4] + 1].screenX = rightX;
+			g_hudLaserChargeQuads[order[4] + 1].screenY = lowerY;
+			ionYOffset = g_hudIonChargeYOffsetFromLaser;
 		} else {
-			int leftX = centerX - Hud_U16Layout(g_hudLaserChargeSixLeftOffsetX);
-			int rightInnerX = centerX + Hud_U16Layout(g_hudLaserChargeSixRightInnerOffsetX);
-			int rightOuterX = centerX + Hud_U16Layout(g_hudLaserChargeSixRightOuterOffsetX);
-			int upperY = Hud_U16Layout(g_hudLaserChargeSixUpperY);
-			int lowerY = Hud_U16Layout(g_hudLaserChargeSixLowerY);
+			int leftX = g_hudCenterX - g_hudLaserChargeSixLeftOffsetX;
+			int rightInnerX = g_hudCenterX + g_hudLaserChargeSixRightInnerOffsetX;
+			int rightOuterX = g_hudCenterX + g_hudLaserChargeSixRightOuterOffsetX;
+			int lowerY = g_hudLaserChargeSixLowerY;
+			int upperY = g_hudLaserChargeSixUpperY;
 
 			for (pass = laserCount - 1; pass >= 0; --pass) {
 				for (scan = 0; scan < pass; ++scan) {
@@ -5968,23 +5417,27 @@ void Hud_SetupLaserChargePositions3D(void) {
 				}
 			}
 			scan = 0;
-			pass = 3;
-			do {
+			for (pass = 0; pass < 3; ++pass) {
 				if (g_reticleLaserAimPoints[order[scan]].x > g_reticleLaserAimPoints[order[scan + 1]].x) {
 					tmp = order[scan];
 					order[scan] = order[scan + 1];
 					order[scan + 1] = tmp;
 				}
-				--pass;
 				scan = 3;
-			} while (pass != 0);
-			Hud_SetChargeQuad(g_hudLaserChargeQuads + 1, order[0], leftX, upperY);
-			Hud_SetChargeQuad(g_hudLaserChargeQuads + 1, order[1], rightInnerX, upperY);
-			Hud_SetChargeQuad(g_hudLaserChargeQuads + 1, order[2], rightOuterX, upperY);
-			Hud_SetChargeQuad(g_hudLaserChargeQuads + 1, order[3], leftX, lowerY);
-			Hud_SetChargeQuad(g_hudLaserChargeQuads + 1, order[4], rightInnerX, lowerY);
-			Hud_SetChargeQuad(g_hudLaserChargeQuads + 1, order[5], rightOuterX, lowerY);
-			ionYOffset = Hud_U16Layout(g_hudIonChargeYOffsetFromLaser);
+			}
+			g_hudLaserChargeQuads[order[0] + 1].screenX = leftX;
+			g_hudLaserChargeQuads[order[0] + 1].screenY = upperY;
+			g_hudLaserChargeQuads[order[1] + 1].screenX = rightInnerX;
+			g_hudLaserChargeQuads[order[1] + 1].screenY = upperY;
+			g_hudLaserChargeQuads[order[2] + 1].screenX = rightOuterX;
+			g_hudLaserChargeQuads[order[2] + 1].screenY = upperY;
+			g_hudLaserChargeQuads[order[3] + 1].screenX = leftX;
+			g_hudLaserChargeQuads[order[3] + 1].screenY = lowerY;
+			g_hudLaserChargeQuads[order[4] + 1].screenX = rightInnerX;
+			g_hudLaserChargeQuads[order[4] + 1].screenY = lowerY;
+			g_hudLaserChargeQuads[order[5] + 1].screenX = rightOuterX;
+			g_hudLaserChargeQuads[order[5] + 1].screenY = lowerY;
+			ionYOffset = g_hudIonChargeYOffsetFromLaser;
 		}
 	}
 
@@ -5993,24 +5446,30 @@ void Hud_SetupLaserChargePositions3D(void) {
 	}
 
 	if (ionCount == 1) {
-		Hud_SetChargeQuad(g_hudIonChargeQuads, 1, centerX, Hud_U16Layout(g_hudIonChargeSingleY) + ionYOffset);
+		g_hudIonChargeQuads[1].screenX = g_hudCenterX;
+		g_hudIonChargeQuads[1].screenY = g_hudIonChargeSingleY + ionYOffset;
 	} else if (ionCount == 2) {
-		int leftX = centerX - Hud_U16Layout(g_hudIonChargePairLeftOffsetX);
-		int rightX = centerX + Hud_U16Layout(g_hudIonChargePairRightOffsetX);
-		int y = Hud_U16Layout(g_hudIonChargePairY) + ionYOffset;
+		int leftX = g_hudCenterX - g_hudIonChargePairLeftOffsetX;
+		int rightX = g_hudCenterX + g_hudIonChargePairRightOffsetX;
+		int y = g_hudIonChargePairY + ionYOffset;
 
-		if (g_reticleLaserAimPoints[laserCount].x >= g_reticleLaserAimPoints[laserCount + 1].x) {
-			Hud_SetChargeQuad(g_hudIonChargeQuads, 1, rightX, y);
-			Hud_SetChargeQuad(g_hudIonChargeQuads, 2, leftX, y);
+		if (g_reticleLaserAimPoints[(uint16_t)g_reticleLaserHardpointCount - 2].x <
+			g_reticleLaserAimPoints[(uint16_t)g_reticleLaserHardpointCount - 1].x) {
+			g_hudIonChargeQuads[1].screenX = leftX;
+			g_hudIonChargeQuads[1].screenY = y;
+			g_hudIonChargeQuads[2].screenX = rightX;
+			g_hudIonChargeQuads[2].screenY = y;
 		} else {
-			Hud_SetChargeQuad(g_hudIonChargeQuads, 1, leftX, y);
-			Hud_SetChargeQuad(g_hudIonChargeQuads, 2, rightX, y);
+			g_hudIonChargeQuads[1].screenX = rightX;
+			g_hudIonChargeQuads[1].screenY = y;
+			g_hudIonChargeQuads[2].screenX = leftX;
+			g_hudIonChargeQuads[2].screenY = y;
 		}
 	} else if (ionCount == 3) {
-		int leftX = centerX - Hud_U16Layout(g_hudIonChargeTripleLeftOffsetX);
-		int rightInnerX = centerX + Hud_U16Layout(g_hudIonChargeTripleRightInnerOffsetX);
-		int rightOuterX = centerX + Hud_U16Layout(g_hudIonChargeTripleRightOuterOffsetX);
-		int y = Hud_U16Layout(g_hudIonChargeTripleY) + ionYOffset;
+		int leftX = g_hudCenterX - g_hudIonChargeTripleLeftOffsetX;
+		int rightInnerX = g_hudCenterX + g_hudIonChargeTripleRightInnerOffsetX;
+		int rightOuterX = g_hudCenterX + g_hudIonChargeTripleRightOuterOffsetX;
+		int y = g_hudIonChargeTripleY + ionYOffset;
 
 		for (scan = laserCount; scan < (uint16_t)g_reticleLaserHardpointCount - 1; ++scan) {
 			for (pass = scan + 1; pass < (uint16_t)g_reticleLaserHardpointCount; ++pass) {
@@ -6021,51 +5480,52 @@ void Hud_SetupLaserChargePositions3D(void) {
 				}
 			}
 		}
-		Hud_SetIonChargeQuadFromHardpoint(order, laserCount, laserCount, leftX, y);
-		Hud_SetIonChargeQuadFromHardpoint(order, laserCount, laserCount + 1, rightInnerX, y);
-		Hud_SetIonChargeQuadFromHardpoint(order, laserCount, laserCount + 2, rightOuterX, y);
+		g_hudIonChargeQuads[order[laserCount] - laserCount + 1].screenX = leftX;
+		g_hudIonChargeQuads[order[laserCount] - laserCount + 1].screenY = y;
+		g_hudIonChargeQuads[order[laserCount + 1] - laserCount + 1].screenX = rightInnerX;
+		g_hudIonChargeQuads[order[laserCount + 1] - laserCount + 1].screenY = y;
+		g_hudIonChargeQuads[order[laserCount + 2] - laserCount + 1].screenX = rightOuterX;
+		g_hudIonChargeQuads[order[laserCount + 2] - laserCount + 1].screenY = y;
 	} else {
-		int leftX = centerX - Hud_U16Layout(g_hudIonChargeQuadLeftOffsetX);
-		int rightX = centerX + Hud_U16Layout(g_hudIonChargeQuadRightOffsetX);
-		int upperY = Hud_U16Layout(g_hudIonChargeQuadUpperY) + ionYOffset;
-		int lowerY = Hud_U16Layout(g_hudIonChargeQuadLowerY) + ionYOffset;
+		int leftX = g_hudCenterX - g_hudIonChargeQuadLeftOffsetX;
+		int rightX = g_hudCenterX + g_hudIonChargeQuadRightOffsetX;
+		int upperY = g_hudIonChargeQuadUpperY + ionYOffset;
+		int lowerY = g_hudIonChargeQuadLowerY + ionYOffset;
 		int end = (uint16_t)g_reticleLaserHardpointCount - 1;
 		int total = (uint16_t)g_reticleLaserHardpointCount;
 		int start = total - ionCount;
-		pass = end;
-		while (start <= pass) {
-			if (start < pass) {
-				for (scan = start; scan < pass; ++scan) {
-					if (g_reticleLaserAimPoints[order[scan]].y > g_reticleLaserAimPoints[order[scan + 1]].y) {
-						tmp = order[scan];
-						order[scan] = order[scan + 1];
-						order[scan + 1] = tmp;
-					}
+		for (pass = end; pass >= start; --pass) {
+			for (scan = start; scan < pass; ++scan) {
+				if (g_reticleLaserAimPoints[order[scan]].y > g_reticleLaserAimPoints[order[scan + 1]].y) {
+					tmp = order[scan];
+					order[scan] = order[scan + 1];
+					order[scan + 1] = tmp;
 				}
 			}
-			--pass;
 		}
 		scan = start;
-		pass = 2;
-		do {
+		for (pass = 0; pass < 2; ++pass) {
 			if (g_reticleLaserAimPoints[order[scan]].x > g_reticleLaserAimPoints[order[scan + 1]].x) {
 				tmp = order[scan];
 				order[scan] = order[scan + 1];
 				order[scan + 1] = tmp;
 			}
 			scan += 2;
-			--pass;
-		} while (pass != 0);
+		}
 		/*
 		 * The original four-ion path indexes the scratch order array as
 		 * order[total - 3]..order[total], then subtracts ionCount for the
 		 * destination slot. Keep that stack-indexing quirk instead of using
 		 * the cleaner laserCount-relative mapping used by the three-ion case.
 		 */
-		Hud_SetChargeQuad(g_hudIonChargeQuads, order[total - 3] - ionCount, leftX, upperY);
-		Hud_SetChargeQuad(g_hudIonChargeQuads, order[total - 2] - ionCount, rightX, upperY);
-		Hud_SetChargeQuad(g_hudIonChargeQuads, order[total - 1] - ionCount, leftX, lowerY);
-		Hud_SetChargeQuad(g_hudIonChargeQuads, order[total] - ionCount, rightX, lowerY);
+		g_hudIonChargeQuads[order[total - 3] - ionCount].screenX = leftX;
+		g_hudIonChargeQuads[order[total - 3] - ionCount].screenY = upperY;
+		g_hudIonChargeQuads[order[total - 2] - ionCount].screenX = rightX;
+		g_hudIonChargeQuads[order[total - 2] - ionCount].screenY = upperY;
+		g_hudIonChargeQuads[order[total - 1] - ionCount].screenX = leftX;
+		g_hudIonChargeQuads[order[total - 1] - ionCount].screenY = lowerY;
+		g_hudIonChargeQuads[order[total] - ionCount].screenX = rightX;
+		g_hudIonChargeQuads[order[total] - ionCount].screenY = lowerY;
 	}
 }
 
@@ -6080,7 +5540,6 @@ void Hud_DrawLaserCharge3D(void) {
 	};
 	FlightTexQuad quad;
 	CraftData* craft;
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	unsigned int laserCount;
 	unsigned int ionCount;
 	int weaponSlot;
@@ -6098,10 +5557,9 @@ void Hud_DrawLaserCharge3D(void) {
 		return;
 	}
 
-	debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-	craft = Hud_GetCraftPointerInlinedWithDebug(debugOutput);
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		debugOutput("NULL craft data pointer in DrawLaserCharge3D()!\n");
+		OutputDebugStringA("NULL craft data pointer in DrawLaserCharge3D()!\n");
 		return;
 	}
 
@@ -6176,15 +5634,13 @@ void Hud_DrawEnergyBar3D(int isIonBank, int bankWeaponCount) {
 		HUD_ENERGY_BAR_OVERCHARGE_BASE = 64,
 		HUD_ENERGY_BAR_SEGMENT_CHARGE = 10
 	};
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	FlightTexQuad quad;
 	FlightTexQuad chargeQuads[XWA_CRAFT_WEAPON_SLOT_COUNT];
 	CraftData* craft;
-	uint8_t* chargePtr;
-	int* anchorY;
 	uint16_t startWeapon;
 	uint16_t endWeapon;
-	int weaponCount;
+	uint16_t weapon;
+	int quadIndex;
 	int chargeSegmentStepX;
 	int firstSegmentBackstepX;
 	int primaryColor;
@@ -6197,10 +5653,9 @@ void Hud_DrawEnergyBar3D(int isIonBank, int bankWeaponCount) {
 	quad.rotationAngle = 0;
 	quad.screenSize = HUD_ENERGY_BAR_BASE_SIZE;
 
-	debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-	craft = Hud_GetCraftPointerInlinedWithDebug(debugOutput);
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		debugOutput("NULL craft data pointer in DrawEnergyBar3D()!\n");
+		OutputDebugStringA("NULL craft data pointer in DrawEnergyBar3D()!\n");
 		return;
 	}
 
@@ -6246,30 +5701,22 @@ void Hud_DrawEnergyBar3D(int isIonBank, int bankWeaponCount) {
 		firstSegmentBackstepX = (uint16_t)g_hudEnergyChargeNonTripleInitialBackstepX;
 	}
 
-	if (startWeapon >= endWeapon) {
-		return;
-	}
-
-	anchorY = &chargeQuads[1].screenY;
-	chargePtr = &craft->warheadData[startWeapon].laserCharge;
-	weaponCount = endWeapon - startWeapon;
-	do {
+	quadIndex = 1;
+	for (weapon = startWeapon; weapon < endWeapon; ++weapon) {
 		uint32_t emptySegments;
 		int16_t charge;
 #ifdef XWA_MODERN
 		/* The bar changes colour at the high-power charge, which a mod's weapon
 		   profile can change. */
-		const int highPowerCharge =
-			XwaWeaponStats_Value(g_players[g_localPlayer].objectIndex,
-								 craft->warheadData[endWeapon - weaponCount].projectileTypeId,
-								 XWA_WEAPON_STAT_HIGH_POWER_CHARGE, HUD_ENERGY_BAR_OVERCHARGE_BASE);
-#define HUD_ENERGY_BAR_HIGH_CHARGE highPowerCharge
+		const int highPowerCharge = XwaWeaponStats_Value(
+			g_players[g_localPlayer].objectIndex, craft->warheadData[weapon].projectileTypeId,
+			XWA_WEAPON_STAT_HIGH_POWER_CHARGE, HUD_ENERGY_BAR_OVERCHARGE_BASE);
 #else
-#define HUD_ENERGY_BAR_HIGH_CHARGE HUD_ENERGY_BAR_OVERCHARGE_BASE
+		enum { highPowerCharge = HUD_ENERGY_BAR_OVERCHARGE_BASE };
 #endif
 
 		emptySegments = 0;
-		charge = (int8_t)*chargePtr;
+		charge = craft->warheadData[weapon].laserCharge;
 		if ((craft->activeHudFeatureMask & 2u) != 0 && (craft->activeHudFeatureMask & 4u) != 0 &&
 			charge > 0 && (craft->workingSubsystems & 0x10u) != 0) {
 			uint16_t displayCharge;
@@ -6279,29 +5726,28 @@ void Hud_DrawEnergyBar3D(int isIonBank, int bankWeaponCount) {
 
 			++charge;
 			displayCharge = (uint16_t)charge;
-			if (charge <= HUD_ENERGY_BAR_HIGH_CHARGE) {
+			if (charge <= highPowerCharge) {
 				color = secondaryColor;
 			} else {
 				color = primaryColor;
-				displayCharge = (uint16_t)(charge - HUD_ENERGY_BAR_HIGH_CHARGE);
+				displayCharge = (uint16_t)(charge - highPowerCharge);
 			}
 
 			filledSegments = displayCharge / HUD_ENERGY_BAR_SEGMENT_CHARGE;
-			if (filledSegments == 0 &&
-				(charge < HUD_ENERGY_BAR_SEGMENT_CHARGE || charge > HUD_ENERGY_BAR_HIGH_CHARGE)) {
+			if (filledSegments == 0 && (charge < HUD_ENERGY_BAR_SEGMENT_CHARGE || charge > highPowerCharge)) {
 				filledSegments = 1;
 			}
 			if (filledSegments > g_hudEnergyBarMaxSegments) {
 				filledSegments = g_hudEnergyBarMaxSegments;
 			}
-			if (charge > HUD_ENERGY_BAR_HIGH_CHARGE) {
+			if (charge > highPowerCharge) {
 				emptySegments = g_hudEnergyBarMaxSegments - filledSegments;
 			}
 
 			for (segment = 1; segment <= filledSegments; ++segment) {
 				if (segment == 1) {
-					quad.screenX = anchorY[-1] - firstSegmentBackstepX;
-					quad.screenY = *anchorY;
+					quad.screenX = chargeQuads[quadIndex].screenX - firstSegmentBackstepX;
+					quad.screenY = chargeQuads[quadIndex].screenY;
 				} else {
 					quad.screenX += chargeSegmentStepX;
 				}
@@ -6329,15 +5775,12 @@ void Hud_DrawEnergyBar3D(int isIonBank, int bankWeaponCount) {
 				}
 			}
 		}
-#undef HUD_ENERGY_BAR_HIGH_CHARGE
-		chargePtr += sizeof(*craft->warheadData);
-		anchorY += sizeof(*chargeQuads) / sizeof(*anchorY);
-		--weaponCount;
-	} while (weaponCount != 0);
+		++quadIndex;
+	}
 }
 
 // FUNCTION: XWA 0x46AD90
-uint16_t Hud_GetPlayerShieldSilhouetteSpriteId(void) {
+extern __inline uint16_t Hud_GetPlayerShieldSilhouetteSpriteId(void) {
 	int objectIndex;
 	uint16_t objectType;
 
@@ -6351,7 +5794,10 @@ uint16_t Hud_GetPlayerShieldSilhouetteSpriteId(void) {
 		return 0;
 	}
 
-	return g_shieldSilhouetteSpriteIdByObjectType[(uint16_t)objectType];
+	if (g_shieldSilhouetteSpriteIdByObjectType[(uint16_t)objectType] != 0) {
+		return g_shieldSilhouetteSpriteIdByObjectType[(uint16_t)objectType];
+	}
+	return 0;
 }
 
 // FUNCTION: XWA 0x46ADE0
@@ -6359,8 +5805,6 @@ void Hud_DrawShieldStrength3D(void) {
 	FlightTexQuad quad;
 	uint16_t lowerSegments;
 	CraftData* craft;
-	int objectIndex;
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 
 	quad.screenX = 0;
 	quad.screenY = 0;
@@ -6372,18 +5816,9 @@ void Hud_DrawShieldStrength3D(void) {
 		return;
 	}
 
-	debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-	objectIndex = g_players[g_localPlayer].objectIndex;
-	if (objectIndex != 0xffff && g_objectTable[objectIndex].mobj != NULL &&
-		g_objectTable[objectIndex].mobj->pCraft != NULL) {
-		craft = g_objectTable[objectIndex].mobj->pCraft;
-	} else {
-		debugOutput("GetCraftPointer() returned NULL in HUD.c\n");
-		craft = NULL;
-	}
-
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		debugOutput("NULL craft data pointer in DrawShieldStrength3D()!\n");
+		OutputDebugStringA("NULL craft data pointer in DrawShieldStrength3D()!\n");
 		return;
 	}
 
@@ -6433,7 +5868,7 @@ void Hud_DrawShieldStrength3D(void) {
 
 		{
 			uint16_t colorIndex;
-			int iconObjectIndex;
+			uint16_t spriteId;
 
 			if (g_playerFlightTransientTimers[g_localPlayer].field_04) {
 				colorIndex = 3;
@@ -6454,31 +5889,13 @@ void Hud_DrawShieldStrength3D(void) {
 				}
 			}
 
-			iconObjectIndex = g_players[g_localPlayer].objectIndex;
-			{
-				uint16_t spriteId;
-
-				if (iconObjectIndex == 0xffff) {
-					spriteId = 0;
-				} else {
-					uint16_t objectType;
-
-					objectType = g_objectTable[iconObjectIndex].objectType;
-					if (objectType == OBJ_None || objectType > OBJ_ContainerBrick) {
-						spriteId = 0;
-					} else {
-						spriteId = g_shieldSilhouetteSpriteIdByObjectType[objectType];
-						spriteId = spriteId != 0 ? spriteId : 0;
-					}
-				}
-				if (spriteId != 0) {
-					quad.screenX = (uint16_t)g_hudShieldHullIconSideOffsetX;
-					quad.screenY = g_screenHeight - (uint16_t)g_hudShieldHullIconBottomOffsetY;
-					FeDiskIo_SelectTextureFrame(OBJ_HullIconTextureGroup26000,
-												(uint16_t)((int)spriteId / 100), 256);
-					RenderQuad_DrawModelTexture(OBJ_HullIconTextureGroup26000, &quad,
-												(int)argbColor[colorIndex]);
-				}
+			spriteId = Hud_GetPlayerShieldSilhouetteSpriteId();
+			if (spriteId != 0) {
+				quad.screenX = (uint16_t)g_hudShieldHullIconSideOffsetX;
+				quad.screenY = g_screenHeight - (uint16_t)g_hudShieldHullIconBottomOffsetY;
+				FeDiskIo_SelectTextureFrame(OBJ_HullIconTextureGroup26000, (uint16_t)((int)spriteId / 100),
+											256);
+				RenderQuad_DrawModelTexture(OBJ_HullIconTextureGroup26000, &quad, (int)argbColor[colorIndex]);
 			}
 		}
 
@@ -6548,6 +5965,7 @@ void Hud_DrawShieldStrength3D(void) {
 		}
 	} else {
 		uint16_t colorIndex;
+		uint16_t spriteId;
 
 		quad.screenX = (uint16_t)g_hudShieldGaugeSideOffsetX;
 		quad.screenY = g_screenHeight - (uint16_t)g_hudShieldGaugeBottomOffsetY;
@@ -6573,30 +5991,12 @@ void Hud_DrawShieldStrength3D(void) {
 			}
 		}
 
-		objectIndex = g_players[g_localPlayer].objectIndex;
-		{
-			uint16_t spriteId;
-
-			if (objectIndex == 0xffff) {
-				spriteId = 0;
-			} else {
-				uint16_t objectType;
-
-				objectType = g_objectTable[objectIndex].objectType;
-				if (objectType == OBJ_None || objectType > OBJ_ContainerBrick) {
-					spriteId = 0;
-				} else {
-					spriteId = g_shieldSilhouetteSpriteIdByObjectType[objectType];
-					spriteId = spriteId != 0 ? spriteId : 0;
-				}
-			}
-			if (spriteId != 0) {
-				quad.screenX = (uint16_t)g_hudShieldHullIconSideOffsetX;
-				quad.screenY = g_screenHeight - (uint16_t)g_hudShieldHullIconBottomOffsetY;
-				FeDiskIo_SelectTextureFrame(OBJ_HullIconTextureGroup26000, (uint16_t)((int)spriteId / 100),
-											256);
-				RenderQuad_DrawModelTexture(OBJ_HullIconTextureGroup26000, &quad, (int)argbColor[colorIndex]);
-			}
+		spriteId = Hud_GetPlayerShieldSilhouetteSpriteId();
+		if (spriteId != 0) {
+			quad.screenX = (uint16_t)g_hudShieldHullIconSideOffsetX;
+			quad.screenY = g_screenHeight - (uint16_t)g_hudShieldHullIconBottomOffsetY;
+			FeDiskIo_SelectTextureFrame(OBJ_HullIconTextureGroup26000, (uint16_t)((int)spriteId / 100), 256);
+			RenderQuad_DrawModelTexture(OBJ_HullIconTextureGroup26000, &quad, (int)argbColor[colorIndex]);
 		}
 	}
 }
@@ -6619,7 +6019,6 @@ void Hud_DrawBeamStrength3D(void) {
 	const int HUD_BEAM_CHARGE_HIGH_COLOR = (int)0xff6fb1dbu;
 	FlightTexQuad quad;
 	CraftData* craft;
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	int objectIndex;
 	int16_t beamPresent;
 	int8_t beamIsActive;
@@ -6637,10 +6036,9 @@ void Hud_DrawBeamStrength3D(void) {
 		return;
 	}
 
-	debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-	craft = Hud_GetCraftPointerInlinedWithDebug(debugOutput);
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		debugOutput("NULL craft data pointer in DrawBeamStrength3D()!\n");
+		OutputDebugStringA("NULL craft data pointer in DrawBeamStrength3D()!\n");
 		return;
 	}
 
@@ -6683,15 +6081,15 @@ void Hud_DrawBeamStrength3D(void) {
 			return;
 		}
 
-		for (segmentIndex = 0; segmentIndex < (int16_t)g_hudBeamChargeSegmentCount; ++segmentIndex) {
-			if ((int16_t)beamPresent > (int16_t)g_hudBeamChargeUnitsPerSegment * (segmentIndex + 1)) {
+		for (segmentIndex = 0; segmentIndex < g_hudBeamChargeSegmentCount; ++segmentIndex) {
+			if ((int16_t)beamPresent > g_hudBeamChargeUnitsPerSegment * (segmentIndex + 1)) {
 				color = (int)HUD_BEAM_CHARGE_HIGH_COLOR;
 			} else {
 				beamPresent -= (int16_t)(g_hudBeamChargeUnitsPerSegment * segmentIndex);
-				if (beamPresent > (int16_t)g_hudBeamChargeUnitsPerSegment) {
-					beamPresent = (int16_t)g_hudBeamChargeUnitsPerSegment;
+				if (beamPresent > g_hudBeamChargeUnitsPerSegment) {
+					beamPresent = g_hudBeamChargeUnitsPerSegment;
 				}
-				beamPresent /= (int16_t)g_hudBeamChargeColorBandUnits;
+				beamPresent /= g_hudBeamChargeColorBandUnits;
 				switch (beamPresent) {
 					case 1:
 						color = (int)HUD_BEAM_CHARGE_LOW_COLOR;
@@ -6853,7 +6251,7 @@ void Hud_DrawFilmMfdFrames3D(void) {
 	leftMfdEnabled = g_players[localPlayer].mfd.enabled[1];
 	if (leftMfdEnabled || g_filmOverlayMfdVisible) {
 		if (!g_players[localPlayer].mapCameraState) {
-			if (!HUD_VISIBLE() && !g_filmOverlayMfdVisible) {
+			if (!XwaExteriorHud_HudVisible(g_localPlayer) && !g_filmOverlayMfdVisible) {
 				return;
 			}
 			if (!g_filmOverlayMfdVisible && leftMfdEnabled && g_filmOverlayActive) {
@@ -6881,7 +6279,7 @@ void Hud_DrawFilmMfdFrames3D(void) {
 	if (rightMfdEnabled || g_filmOverlayMfdVisible) {
 		if (g_filmOverlayMfdVisible || rightMfdEnabled) {
 			if (!g_players[localPlayer].mapCameraState) {
-				if (!HUD_VISIBLE() && !g_filmOverlayMfdVisible) {
+				if (!XwaExteriorHud_HudVisible(g_localPlayer) && !g_filmOverlayMfdVisible) {
 					return;
 				}
 				if (!g_filmOverlayMfdVisible && g_players[localPlayer].mfd.enabled[1] &&
@@ -6922,7 +6320,6 @@ void Hud_DrawReticle3D(void) {
 		HUD_RETICLE_LASER_PIP_FRAME = 10
 	};
 
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	FlightTexQuad quad;
 	CraftData* craft;
 	uint16_t objectType;
@@ -6944,10 +6341,9 @@ void Hud_DrawReticle3D(void) {
 	lockFrame = HUD_RETICLE_LASER_FRAME;
 	inRange = 0;
 
-	debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-	craft = Hud_GetCraftPointerInlinedWithDebug(debugOutput);
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		debugOutput("NULL craft data pointer in DrawReticle3D()!\n");
+		OutputDebugStringA("NULL craft data pointer in DrawReticle3D()!\n");
 		return;
 	}
 
@@ -6974,12 +6370,13 @@ void Hud_DrawReticle3D(void) {
 #endif
 	lockRangeDivisor = lockRange / 200;
 
-	if (Hud_AbsLookDegreesFromOffset(g_players[g_localPlayer].lookYawOffset) >= 45 ||
-		Hud_AbsLookDegreesFromOffset(g_players[g_localPlayer].lookPitchOffset) >= 45) {
+	if (abs(g_players[g_localPlayer].lookYawOffset / 182) >= 45 ||
+		abs(g_players[g_localPlayer].lookPitchOffset / 182) >= 45) {
 		return;
 	}
 
-	if (HUD_RETICLE_PROJECTED()) {
+	if (g_players[g_localPlayer].lookYawOffset || g_players[g_localPlayer].lookPitchOffset ||
+		XwaExteriorHud_Shown(g_localPlayer)) {
 		int worldZ;
 
 		pai_RotateLocalVectorToWorldScratch(&g_objectTable[g_players[g_localPlayer].objectIndex], 0, 0,
@@ -7040,7 +6437,8 @@ void Hud_DrawReticle3D(void) {
 					}
 				}
 
-				if (HUD_RETICLE_PROJECTED()) {
+				if (g_players[g_localPlayer].lookYawOffset || g_players[g_localPlayer].lookPitchOffset ||
+					XwaExteriorHud_Shown(g_localPlayer)) {
 					int aimX;
 					int drawX;
 
@@ -7122,7 +6520,8 @@ void Hud_DrawReticle3D(void) {
 
 	quad.screenX = g_reticleCenterX;
 	quad.screenY = g_screenHeight - g_reticleCenterY;
-	if (HUD_RETICLE_PROJECTED()) {
+	if (g_players[g_localPlayer].lookYawOffset || g_players[g_localPlayer].lookPitchOffset ||
+		XwaExteriorHud_Shown(g_localPlayer)) {
 		quad.screenX = g_reticleDrawX;
 		quad.screenY = g_screenHeight - g_reticleDrawY;
 	}
@@ -7223,14 +6622,14 @@ void Hud_DrawTargetArrow3D(void) {
 	if (g_players[g_localPlayer].objectIndex == 0xffff ||
 		g_objectTable[g_players[g_localPlayer].objectIndex].mobj == NULL ||
 		g_objectTable[g_players[g_localPlayer].objectIndex].mobj->pCraft == NULL) {
-		XWA_HUD_OUTPUT_DEBUG_STRING("GetCraftPointer() returned NULL in HUD.c\n");
+		OutputDebugStringA("GetCraftPointer() returned NULL in HUD.c\n");
 		craft = NULL;
 	} else {
 		craft = g_objectTable[g_players[g_localPlayer].objectIndex].mobj->pCraft;
 	}
 
 	if (craft == NULL) {
-		XWA_HUD_OUTPUT_DEBUG_STRING("NULL craft data pointer in DrawTargetArrow3D()!\n");
+		OutputDebugStringA("NULL craft data pointer in DrawTargetArrow3D()!\n");
 		return;
 	}
 
@@ -7619,8 +7018,8 @@ void Hud_DrawTargetBoxReadout(int boxX, int boxY, int boxWidth, int boxHeight) {
 	int bottomY;
 	int upperReadoutY;
 	int lowerReadoutY;
-	int centerX;
-	uint16_t textWidth;
+	int halfTextWidth;
+	int textX;
 
 	if (g_players[g_localPlayer].currentTargetObjectIdx == 0xffffu) {
 		return;
@@ -7633,23 +7032,22 @@ void Hud_DrawTargetBoxReadout(int boxX, int boxY, int boxWidth, int boxHeight) {
 	FlightText_SetShadowEnabled(0);
 
 	targetNameY = boxY - (uint8_t)g_flightFontLineHeight;
-	textWidth = FlightText_MeasureStringWidth(g_hudTargetNameText);
-	centerX = boxX + boxWidth / 2;
-	FlightText_SetCursor(centerX - (textWidth >> 1), targetNameY);
+	halfTextWidth = FlightText_MeasureStringWidth(g_hudTargetNameText) >> 1;
+	FlightText_SetCursor(boxX + boxWidth / 2 - halfTextWidth, targetNameY);
 	FlightText_DrawString(g_hudTargetNameText);
 
 	FlightText_SetColor(0x47u);
-	textWidth = FlightText_MeasureStringWidth("100");
+	textX = boxX - FlightText_MeasureStringWidth("100");
 	bottomY = boxY + boxHeight;
-	FlightText_SetCursor(boxX - textWidth, bottomY - (uint8_t)g_flightFontLineHeight + 2);
+	FlightText_SetCursor(textX, bottomY - (uint8_t)g_flightFontLineHeight + 2);
 	FlightText_DrawDecimalNumber(g_hudTargetHullDisplayPct, 3u, 1u);
 
 	upperReadoutY = boxY - 2;
 	FlightText_SetCursor(boxX + boxWidth + 3, upperReadoutY);
 	FlightText_DrawDecimalNumber(g_hudTargetSystemDisplayPct, 3u, 1u);
 
-	textWidth = FlightText_MeasureStringWidth("200");
-	FlightText_SetCursor(boxX - textWidth, upperReadoutY);
+	textX = boxX - FlightText_MeasureStringWidth("200");
+	FlightText_SetCursor(textX, upperReadoutY);
 	FlightText_DrawDecimalNumber(g_hudTargetShieldDisplayPct, 3u, 1u);
 
 	lowerReadoutY = bottomY - (uint8_t)g_flightFontLineHeight + 2;
@@ -7660,8 +7058,8 @@ void Hud_DrawTargetBoxReadout(int boxX, int boxY, int boxWidth, int boxHeight) {
 	FlightText_SetCursor(boxX + boxWidth + 13, lowerReadoutY);
 	FlightText_DrawDecimalNumber(g_hudTargetDistanceFrac, 2u, 2u);
 
-	textWidth = FlightText_MeasureStringWidth(g_hudTargetStatusText);
-	FlightText_SetCursor(centerX - (textWidth >> 1), bottomY);
+	halfTextWidth = FlightText_MeasureStringWidth(g_hudTargetStatusText) >> 1;
+	FlightText_SetCursor(boxX + boxWidth / 2 - halfTextWidth, bottomY);
 	FlightText_DrawString(g_hudTargetStatusText);
 	FlightText_SetRenderOffset(0, 0);
 }
@@ -7671,12 +7069,10 @@ void Hud_DetermineLockStatus(void) {
 	CraftData* craft;
 	int16_t laserReadyState = 10;
 	uint8_t targetToneActive = 0;
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 
-	debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-	craft = Hud_GetCraftPointerInlinedWithDebug(debugOutput);
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		debugOutput("NULL craft data pointer in DetermineLockStatus()!\n");
+		OutputDebugStringA("NULL craft data pointer in DetermineLockStatus()!\n");
 		return;
 	}
 
@@ -7759,16 +7155,19 @@ void Hud_DetermineLockStatus(void) {
 	fsfx_UpdateTargetingTone(0);
 }
 
-static __inline void Hud_UpdateLeftSubsystemLabels(void) {
+/* The exe has this function and the next one only inside Hud_UpdateHUD. Their
+   names come from the error texts "NULL craft data pointer in
+   UpdateRadarLeftLabels()!" and "...UpdateRadarRightLabels()!". */
+static __inline void Hud_UpdateRadarLeftLabels(void) {
 	CraftData* craft;
 
-	craft = Hud_GetCraftPointerInlined();
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
 		OutputDebugStringA("NULL craft data pointer in UpdateRadarLeftLabels()!\n");
 		return;
 	}
-	HUD_PANE_PUSH(XWA_HUD_PANE_LEFT_SUBSYSTEM, 0, 0, (int)(40.0f * g_flightHudScaleFactor),
-				  (int)(200.0f * g_flightHudScaleFactor));
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_LEFT_SUBSYSTEM, 0, 0, (int)(40.0f * g_flightHudScaleFactor),
+							(int)(200.0f * g_flightHudScaleFactor));
 
 	FlightText_SetColor(0x42u);
 	FlightText_SetFontTier(0);
@@ -7830,10 +7229,10 @@ static __inline void Hud_UpdateLeftSubsystemLabels(void) {
 			}
 		}
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
-static __inline void Hud_UpdateRightSubsystemLabels(void) {
+static __inline void Hud_UpdateRadarRightLabels(void) {
 	CraftData* craft;
 
 	craft = Hud_GetCraftPointer();
@@ -7841,8 +7240,9 @@ static __inline void Hud_UpdateRightSubsystemLabels(void) {
 		OutputDebugStringA("NULL craft data pointer in UpdateRadarRightLabels()!\n");
 		return;
 	}
-	HUD_PANE_PUSH(XWA_HUD_PANE_RIGHT_SUBSYSTEM, g_screenWidth - (int)(40.0f * g_flightHudScaleFactor), 0,
-				  (int)(40.0f * g_flightHudScaleFactor), (int)(200.0f * g_flightHudScaleFactor));
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_RIGHT_SUBSYSTEM,
+							g_screenWidth - (int)(40.0f * g_flightHudScaleFactor), 0,
+							(int)(40.0f * g_flightHudScaleFactor), (int)(200.0f * g_flightHudScaleFactor));
 
 	FlightText_SetColor(0x42u);
 	FlightText_SetFontTier(0);
@@ -7904,13 +7304,11 @@ static __inline void Hud_UpdateRightSubsystemLabels(void) {
 			}
 		}
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x46D610
-int Hud_UpdateHUD(void) {
-	int result;
-
+void Hud_UpdateHUD(void) {
 	Hud_UpdateTargetInfoCache();
 	if (!g_useHardware3D) {
 		FlightSurface_Lock();
@@ -7918,75 +7316,68 @@ int Hud_UpdateHUD(void) {
 		g_drawTarget->pitch = g_surfacePitch;
 	}
 
-	if (HUD_VISIBLE()) {
+	if (XwaExteriorHud_HudVisible(g_localPlayer)) {
 		FlightText_SetWordWrap(0);
 		FlightText_SetClearLineBackground(0);
 		FlightText_SetShadowEnabled(0);
 
-		if (!g_inHangarReady && (g_players[g_localPlayer].regionSessionId || g_flightMissionEndPending)) {
-			goto draw_overlays;
-		}
-
-		if (!g_players[g_localPlayer].mapCameraState && (!g_filmPlaybackMode || g_filmOverlayActive != 1)) {
-			if ((HUD_EXTERIOR_HIDES_HUD() || (g_filmPlaybackMode && g_filmOverlayActive == 1)) &&
-				g_hudElementEnabled[3].enabled) {
-				Hud_UpdateHUDText();
-			}
-
-			if (!HUD_EXTERIOR_HIDES_HUD()) {
-				if (!g_players[g_localPlayer].mfd.enabled[0]) {
-					if (g_hudElementEnabled[3].enabled) {
-						Hud_UpdateHUDText();
-					}
-					if (g_hudElementEnabled[1].enabled) {
-						Hud_UpdateLeftSubsystemLabels();
-						Hud_UpdateShieldPercentLabels();
-					}
-					if (g_hudElementEnabled[2].enabled) {
-						Hud_UpdateRightSubsystemLabels();
-					}
-					Hud_UpdateWarheadCnt();
-					if (g_useHardware3D && !g_flightConfPowerVr) {
-						Hud_DrawHudTargetInsetIfEnabled(g_localPlayer);
-					}
-					if (!g_hudElementEnabled[0].enabled) {
-						goto update_mfd;
-					}
-					goto update_cmd;
+		if (g_inHangarReady || (!g_players[g_localPlayer].regionSessionId && !g_flightMissionEndPending)) {
+			if (!g_players[g_localPlayer].mapCameraState &&
+				(!g_filmPlaybackMode || g_filmOverlayActive != 1)) {
+				if ((XwaExteriorHud_HidesHud(g_localPlayer) ||
+					 (g_filmPlaybackMode && g_filmOverlayActive == 1)) &&
+					g_hudElementEnabled[3].enabled) {
+					Hud_UpdateHUDText();
 				}
 
-				Hud_UpdateWarheadCnt();
-				Hud_UpdateHUDText();
-				goto draw_overlays;
-			} else {
-				if (((g_players[g_localPlayer].mfd.enabled[1] == 1 &&
-					  g_players[g_localPlayer].mfd.page[1] == 6) ||
-					 (g_players[g_localPlayer].mfd.enabled[2] == 1 &&
-					  g_players[g_localPlayer].mfd.page[2] == 6)) &&
-					g_players[g_localPlayer].mfd.menuRow == 30) {
+				if (!XwaExteriorHud_HidesHud(g_localPlayer)) {
+					if (!g_players[g_localPlayer].mfd.enabled[0]) {
+						if (g_hudElementEnabled[3].enabled) {
+							Hud_UpdateHUDText();
+						}
+						if (g_hudElementEnabled[1].enabled) {
+							Hud_UpdateRadarLeftLabels();
+							Hud_UpdateShieldPercentLabels();
+						}
+						if (g_hudElementEnabled[2].enabled) {
+							Hud_UpdateRadarRightLabels();
+						}
+						Hud_UpdateWarheadCnt();
+						if (g_useHardware3D && !g_flightConfPowerVr) {
+							Hud_DrawHudTargetInsetIfEnabled(g_localPlayer);
+						}
+						if (g_hudElementEnabled[0].enabled) {
+							Hud_UpdateCMDText();
+						}
+						Hud_UpdateMfdPages();
+					} else {
+						Hud_UpdateWarheadCnt();
+						Hud_UpdateHUDText();
+					}
+				} else if (((g_players[g_localPlayer].mfd.enabled[1] == 1 &&
+							 g_players[g_localPlayer].mfd.page[1] == 6) ||
+							(g_players[g_localPlayer].mfd.enabled[2] == 1 &&
+							 g_players[g_localPlayer].mfd.page[2] == 6)) &&
+						   g_players[g_localPlayer].mfd.menuRow == 30) {
 					if (g_players[g_localPlayer].mfd.page[1] == 6) {
 						Mfd_DrawCommandMenuPage(1, g_hudMfdLeftTexPixels);
 					} else {
 						Mfd_DrawCommandMenuPage(2, g_hudMfdRightTexPixels);
 					}
 				}
-				goto draw_overlays;
+			} else {
+				Hud_UpdateTargetInfoCache();
+				Hud_DrawHudTargetInsetIfEnabled(g_localPlayer);
+				if ((!g_filmPlaybackMode || g_filmOverlayActive != 1) && g_hudElementEnabled[0].enabled) {
+					Hud_UpdateCMDText();
+				}
+				Hud_UpdateMfdPages();
 			}
 		}
 
-		Hud_UpdateTargetInfoCache();
-		Hud_DrawHudTargetInsetIfEnabled(g_localPlayer);
-		if ((g_filmPlaybackMode && g_filmOverlayActive == 1) || !g_hudElementEnabled[0].enabled) {
-			goto update_mfd;
-		}
-	update_cmd:
-		Hud_UpdateCMDText();
-	update_mfd:
-		Hud_UpdateMfdPages();
-
-	draw_overlays:
 		if (!g_useHardware3D) {
-			if (!HUD_EXTERIOR_HIDES_HUD() && !g_inHangarReady && !g_players[g_localPlayer].mapCameraState) {
+			if (!XwaExteriorHud_HidesHud(g_localPlayer) && !g_inHangarReady &&
+				!g_players[g_localPlayer].mapCameraState) {
 				Hud_DrawReticle2D();
 				Hud_UpdateThreatIndicators();
 				if (!g_players[g_localPlayer].mfd.enabled[0] && g_hudElementEnabled[0].enabled) {
@@ -7996,18 +7387,14 @@ int Hud_UpdateHUD(void) {
 			if (g_players[g_localPlayer].hyperspacePhase == PLAYER_HYPERSPACE_PHASE_NONE &&
 				!g_players[g_localPlayer].mapCameraState &&
 				(!g_filmPlaybackMode || g_filmOverlayActive != 1)) {
-				goto draw_offscreen;
+				Hud_DrawOffscreenTargetIndicator2D();
 			}
 		}
-		goto finish;
-	}
-
-	if (!g_useHardware3D && (!g_filmPlaybackMode || g_filmOverlayActive != 1) && HUD_EXTERIOR_HIDES_HUD()) {
-	draw_offscreen:
+	} else if (!g_useHardware3D && (!g_filmPlaybackMode || g_filmOverlayActive != 1) &&
+			   XwaExteriorHud_HidesHud(g_localPlayer)) {
 		Hud_DrawOffscreenTargetIndicator2D();
 	}
 
-finish:
 	Hud_DrawNetworkStatusIndicators();
 	Hud_DrawFilmRecordingIndicator();
 	if (g_filmPlaybackMode && g_filmOverlayMfdVisible) {
@@ -8016,15 +7403,13 @@ finish:
 		Mfd_DrawFilmRightOptionsPage();
 	}
 
-	result = g_useHardware3D;
 	if (!g_useHardware3D) {
-		return FlightSurface_Unlock();
+		FlightSurface_Unlock();
 	}
-	return result;
 }
 
 // FUNCTION: XWA 0x46DE50
-CraftData* Hud_GetCraftPointer(void) {
+extern __inline CraftData* Hud_GetCraftPointer(void) {
 	int objectIndex;
 	MobileObject* mobj;
 
@@ -8036,135 +7421,401 @@ CraftData* Hud_GetCraftPointer(void) {
 		}
 	}
 
-	XWA_HUD_OUTPUT_DEBUG_STRING("GetCraftPointer() returned NULL in HUD.c\n");
+	OutputDebugStringA("GetCraftPointer() returned NULL in HUD.c\n");
 	return NULL;
-}
-
-static void Hud_DrawChargeSprite2D(FlightTexQuad quads[16], int slot, uint16_t spriteId) {
-	Hud_SetupResourceData(10000, spriteId);
-	if (g_curImage != NULL) {
-		int drawX = quads[slot].screenX - ((uint16_t)g_curImageWidth >> 1);
-		int drawY = quads[slot].screenY - ((uint16_t)g_curImageHeight >> 1);
-
-		Hud_DrawImageToDIB((int16_t)drawX, (int16_t)drawY);
-	}
 }
 
 // FUNCTION: XWA 0x46DEA0
 void Hud_DrawLaserCharge2D(void) {
-	enum {
-		HUD_LASER_CHARGE_GROUP = 10000,
-		HUD_LASER_CHARGE_DUAL_SPRITE_BASE = 2300,
-		HUD_LASER_CHARGE_TRIPLE_SPRITE_BASE = 2500,
-		HUD_LASER_CHARGE_REQUIRED_FEATURES = 0x0006
-	};
+	enum { HUD_LASER_CHARGE_SPRITE = 2300, HUD_LASER_CHARGE_TRIPLE_SPRITE = 2500 };
 	CraftData* craft;
-	int laserCount;
-	int ionCount;
-	int weaponSlot;
+	int order[10];
+	uint16_t hardpointCount;
+	uint16_t slot;
+	int ionOffsetY;
+	int leftX;
+	int centerX;
+	int rightX;
+	int upperY;
+	int lowerY;
+	int firstIon;
+	int swap;
+	int16_t drawX;
+	int16_t drawY;
 	int i;
+	int j;
 
-	if (!g_hudElementEnabled[0].enabled) {
-		return;
-	}
-
+	ionOffsetY = 0;
 	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		DebugPrintf("NULL craft data pointer in DrawLaserCharge3D()!\n");
+		OutputDebugStringA("NULL craft data pointer in DrawLaserCharge3D()!\n");
 		return;
 	}
 
-	laserCount = 0;
-	ionCount = 0;
-	for (weaponSlot = 0; (uint16_t)weaponSlot < (uint16_t)g_reticleLaserHardpointCount; ++weaponSlot) {
-		if (craft->warheadData[weaponSlot].weaponType == 1) {
-			++laserCount;
-		} else if (craft->warheadData[weaponSlot].weaponType == 2) {
-			++ionCount;
-		}
+	for (i = 0; i < 10; ++i) {
+		order[i] = i;
 	}
 
-	if ((craft->installedHudFeatureMask & HUD_LASER_CHARGE_REQUIRED_FEATURES) !=
-		HUD_LASER_CHARGE_REQUIRED_FEATURES) {
-		return;
-	}
+	if ((craft->installedHudFeatureMask & 2) && (craft->installedHudFeatureMask & 4)) {
+		if (!g_hudLaserChargeDisplayDrawn) {
+			g_hudLaserBankCount = 0;
+			g_hudIonBankCount = 0;
+			for (i = 0; i < XWA_CRAFT_WEAPON_SLOT_COUNT; ++i) {
+				memset(&g_hudLaserChargeQuads[i], 0, sizeof(g_hudLaserChargeQuads[i]));
+				g_hudLaserChargeQuads[i].screenX = 0;
+				g_hudLaserChargeQuads[i].screenY = 0;
+				g_hudLaserChargeQuads[i].depthZ = 1;
+				g_hudLaserChargeQuads[i].rotationAngle = 0;
+				g_hudLaserChargeQuads[i].screenSize = 256;
+			}
+			for (i = 0; i < XWA_CRAFT_WEAPON_SLOT_COUNT; ++i) {
+				memset(&g_hudIonChargeQuads[i], 0, sizeof(g_hudIonChargeQuads[i]));
+				g_hudIonChargeQuads[i].screenX = 0;
+				g_hudIonChargeQuads[i].screenY = 0;
+				g_hudIonChargeQuads[i].depthZ = 1;
+				g_hudIonChargeQuads[i].rotationAngle = 0;
+				g_hudIonChargeQuads[i].screenSize = 256;
+			}
 
-	if (laserCount > 6 || ionCount > 4) {
-		DebugPrintf("Craft has more than MAX laser hardpoints in DrawLaserCharge2D()!\n");
-		return;
-	}
+			hardpointCount = g_reticleLaserHardpointCount;
+			for (slot = 0; slot < hardpointCount; ++slot) {
+				if (craft->warheadData[slot].weaponType == 1) {
+					++g_hudLaserBankCount;
+				} else if (craft->warheadData[slot].weaponType == 2) {
+					++g_hudIonBankCount;
+				}
+			}
+			if (g_hudLaserBankCount > 6 || g_hudIonBankCount > 4) {
+				OutputDebugStringA("Craft has more than MAX laser hardpoints in DrawLaserCharge2D()!\n");
+				return;
+			}
 
-	Hud_SetupLaserChargePositions3D();
+			if (g_hudLaserBankCount != 0) {
+				if (g_hudLaserBankCount == 1) {
+					centerX = g_hudCenterX;
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+					g_hudLaserChargeQuads[1].screenX = centerX;
+					g_hudLaserChargeQuads[1].screenY = g_screenHeight - 126;
+					drawX = centerX - (g_curImageWidth >> 1);
+					drawY = g_screenHeight - 126 - (g_curImageHeight >> 1);
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_DrawEnergyBar2D(g_hudEnergyBankLaserSelector, g_hudLaserBankCount);
+					ionOffsetY = 0;
+				} else if (g_hudLaserBankCount == 2) {
+					leftX = g_hudCenterX - 36;
+					rightX = g_hudCenterX + 38;
+					upperY = g_screenHeight - 126;
+					if (g_reticleLaserAimPoints[0].x < g_reticleLaserAimPoints[1].x) {
+						Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+						g_hudLaserChargeQuads[1].screenX = leftX;
+						g_hudLaserChargeQuads[1].screenY = upperY;
+						drawX = leftX - (g_curImageWidth >> 1);
+						drawY = upperY - (g_curImageHeight >> 1);
+						Hud_DrawImageToDIB(drawX, drawY);
+						Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+						g_hudLaserChargeQuads[2].screenX = rightX;
+						g_hudLaserChargeQuads[2].screenY = upperY;
+						drawX = rightX - (g_curImageWidth >> 1);
+						drawY = upperY - (g_curImageHeight >> 1);
+						Hud_DrawImageToDIB(drawX, drawY);
+					} else {
+						Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+						g_hudLaserChargeQuads[1].screenX = rightX;
+						g_hudLaserChargeQuads[1].screenY = upperY;
+						Hud_DrawImageToDIB(rightX, upperY);
+						Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+						g_hudLaserChargeQuads[2].screenX = leftX;
+						g_hudLaserChargeQuads[2].screenY = upperY;
+						Hud_DrawImageToDIB(leftX, upperY);
+					}
+					Hud_DrawEnergyBar2D(g_hudEnergyBankLaserSelector, g_hudLaserBankCount);
+					ionOffsetY = 0;
+				} else if (g_hudLaserBankCount == 3) {
+					leftX = g_hudCenterX - 49;
+					centerX = g_hudCenterX + 1;
+					rightX = g_hudCenterX + 50;
+					upperY = g_screenHeight - 126;
+					for (i = 2; i >= 0; --i) {
+						for (j = 0; j < i; ++j) {
+							if (g_reticleLaserAimPoints[order[j]].x >
+								g_reticleLaserAimPoints[order[j + 1]].x) {
+								swap = order[j];
+								order[j] = order[j + 1];
+								order[j + 1] = swap;
+							}
+						}
+					}
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_TRIPLE_SPRITE);
+					g_hudLaserChargeQuads[order[0] + 1].screenX = leftX;
+					g_hudLaserChargeQuads[order[0] + 1].screenY = upperY;
+					drawX = leftX - (g_curImageWidth >> 1);
+					drawY = upperY - (g_curImageHeight >> 1);
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_TRIPLE_SPRITE);
+					g_hudLaserChargeQuads[order[1] + 1].screenX = centerX;
+					g_hudLaserChargeQuads[order[1] + 1].screenY = upperY;
+					drawX = centerX - (g_curImageWidth >> 1);
+					drawY = upperY - (g_curImageHeight >> 1);
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_TRIPLE_SPRITE);
+					g_hudLaserChargeQuads[order[2] + 1].screenX = rightX;
+					g_hudLaserChargeQuads[order[2] + 1].screenY = upperY;
+					drawX = rightX - (g_curImageWidth >> 1);
+					drawY = upperY - (g_curImageHeight >> 1);
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_DrawEnergyBar2D(g_hudEnergyBankLaserSelector, g_hudLaserBankCount);
+					ionOffsetY = 0;
+				} else if (g_hudLaserBankCount == 4) {
+					leftX = g_hudCenterX - 36;
+					rightX = g_hudCenterX + 38;
+					upperY = g_screenHeight - 133;
+					lowerY = g_screenHeight - 126;
+					for (i = 3; i >= 0; --i) {
+						for (j = 0; j < i; ++j) {
+							if (g_reticleLaserAimPoints[order[j]].y >
+								g_reticleLaserAimPoints[order[j + 1]].y) {
+								swap = order[j];
+								order[j] = order[j + 1];
+								order[j + 1] = swap;
+							}
+						}
+					}
+					j = 0;
+					for (i = 0; i < 2; ++i) {
+						if (g_reticleLaserAimPoints[order[j]].x > g_reticleLaserAimPoints[order[j + 1]].x) {
+							swap = order[j];
+							order[j] = order[j + 1];
+							order[j + 1] = swap;
+						}
+						j = 2;
+					}
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+					g_hudLaserChargeQuads[order[0] + 1].screenX = leftX;
+					g_hudLaserChargeQuads[order[0] + 1].screenY = upperY;
+					drawX = leftX - (g_curImageWidth >> 1);
+					drawY = upperY - (g_curImageHeight >> 1);
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+					g_hudLaserChargeQuads[order[1] + 1].screenX = rightX;
+					g_hudLaserChargeQuads[order[1] + 1].screenY = upperY;
+					drawX = rightX - (g_curImageWidth >> 1);
+					drawY = upperY - (g_curImageHeight >> 1);
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+					g_hudLaserChargeQuads[order[2] + 1].screenX = leftX;
+					g_hudLaserChargeQuads[order[2] + 1].screenY = lowerY;
+					drawX = leftX - (g_curImageWidth >> 1);
+					drawY = lowerY - (g_curImageHeight >> 1);
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+					g_hudLaserChargeQuads[order[3] + 1].screenX = rightX;
+					g_hudLaserChargeQuads[order[3] + 1].screenY = lowerY;
+					drawX = rightX - (g_curImageWidth >> 1);
+					drawY = lowerY - (g_curImageHeight >> 1);
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_DrawEnergyBar2D(g_hudEnergyBankLaserSelector, g_hudLaserBankCount);
+					ionOffsetY = 7;
+				} else {
+					return;
+				}
+			}
 
-	if (laserCount != 0) {
-		uint16_t spriteId;
-
-		if (laserCount == 3 || laserCount == 6) {
-			spriteId = HUD_LASER_CHARGE_TRIPLE_SPRITE_BASE;
+			if (g_hudIonBankCount != 0) {
+				if (g_hudIonBankCount == 1) {
+					centerX = g_hudCenterX;
+					upperY = ionOffsetY + g_screenHeight - 133;
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+					g_hudIonChargeQuads[1].screenX = centerX;
+					g_hudIonChargeQuads[1].screenY = upperY;
+					drawX = centerX - (g_curImageWidth >> 1);
+					drawY = upperY - (g_curImageHeight >> 1);
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_DrawEnergyBar2D(g_hudEnergyBankIonSelector, g_hudIonBankCount);
+				} else if (g_hudIonBankCount == 2) {
+					leftX = g_hudCenterX - 36;
+					rightX = g_hudCenterX + 38;
+					upperY = ionOffsetY + g_screenHeight - 133;
+					if (g_reticleLaserAimPoints[hardpointCount - 2].x <
+						g_reticleLaserAimPoints[hardpointCount - 1].x) {
+						Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+						g_hudIonChargeQuads[1].screenX = leftX;
+						g_hudIonChargeQuads[1].screenY = upperY;
+						drawX = leftX - (g_curImageWidth >> 1);
+						drawY = upperY - (g_curImageHeight >> 1);
+						Hud_DrawImageToDIB(drawX, drawY);
+						Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+						g_hudIonChargeQuads[2].screenX = rightX;
+						g_hudIonChargeQuads[2].screenY = upperY;
+						drawX = rightX - (g_curImageWidth >> 1);
+						drawY = upperY - (g_curImageHeight >> 1);
+						Hud_DrawImageToDIB(drawX, drawY);
+					} else {
+						Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+						g_hudIonChargeQuads[1].screenX = rightX;
+						g_hudIonChargeQuads[1].screenY = upperY;
+						drawX = rightX - (g_curImageWidth >> 1);
+						drawY = upperY - (g_curImageHeight >> 1);
+						Hud_DrawImageToDIB(drawX, drawY);
+						Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+						g_hudIonChargeQuads[2].screenX = leftX;
+						g_hudIonChargeQuads[2].screenY = upperY;
+						drawX = leftX - (g_curImageWidth >> 1);
+						drawY = upperY - (g_curImageHeight >> 1);
+						Hud_DrawImageToDIB(drawX, drawY);
+					}
+					Hud_DrawEnergyBar2D(g_hudEnergyBankIonSelector, g_hudIonBankCount);
+				} else if (g_hudIonBankCount == 3) {
+					leftX = g_hudCenterX - 49;
+					centerX = g_hudCenterX + 1;
+					rightX = g_hudCenterX + 50;
+					upperY = ionOffsetY + g_screenHeight - 133;
+					for (i = g_hudLaserBankCount; i < hardpointCount - 1; ++i) {
+						for (j = i + 1; j < hardpointCount; ++j) {
+							if (g_reticleLaserAimPoints[order[j]].x < g_reticleLaserAimPoints[order[i]].x) {
+								swap = order[j];
+								order[j] = order[i];
+								order[i] = swap;
+							}
+						}
+					}
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_TRIPLE_SPRITE);
+					g_hudIonChargeQuads[order[g_hudLaserBankCount] - g_hudLaserBankCount + 1].screenX = leftX;
+					g_hudIonChargeQuads[order[g_hudLaserBankCount] - g_hudLaserBankCount + 1].screenY =
+						upperY;
+					drawX = leftX - g_curImageWidth;
+					drawY = upperY - g_curImageHeight;
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_TRIPLE_SPRITE);
+					g_hudIonChargeQuads[order[g_hudLaserBankCount + 1] - g_hudLaserBankCount + 1].screenX =
+						centerX;
+					g_hudIonChargeQuads[order[g_hudLaserBankCount + 1] - g_hudLaserBankCount + 1].screenY =
+						upperY;
+					drawX = centerX - g_curImageWidth;
+					drawY = upperY - g_curImageHeight;
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_TRIPLE_SPRITE);
+					g_hudIonChargeQuads[order[g_hudLaserBankCount + 2] - g_hudLaserBankCount + 1].screenX =
+						rightX;
+					g_hudIonChargeQuads[order[g_hudLaserBankCount + 2] - g_hudLaserBankCount + 1].screenY =
+						upperY;
+					drawX = rightX - g_curImageWidth;
+					drawY = upperY - g_curImageHeight;
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_DrawEnergyBar2D(g_hudEnergyBankIonSelector, g_hudIonBankCount);
+				} else {
+					leftX = g_hudCenterX - 36;
+					rightX = g_hudCenterX + 38;
+					upperY = ionOffsetY + g_screenHeight - 140;
+					lowerY = ionOffsetY + g_screenHeight - 133;
+					firstIon = hardpointCount - g_hudIonBankCount;
+					for (i = hardpointCount - 1; i >= firstIon; --i) {
+						for (j = firstIon; j < i; ++j) {
+							if (g_reticleLaserAimPoints[order[j]].y >
+								g_reticleLaserAimPoints[order[j + 1]].y) {
+								swap = order[j];
+								order[j] = order[j + 1];
+								order[j + 1] = swap;
+							}
+						}
+					}
+					j = firstIon;
+					for (i = 0; i < 2; ++i) {
+						if (g_reticleLaserAimPoints[order[j]].x > g_reticleLaserAimPoints[order[j + 1]].x) {
+							swap = order[j];
+							order[j] = order[j + 1];
+							order[j + 1] = swap;
+						}
+						j += 2;
+					}
+					/* The original reads the order one entry too far for a craft with four ion cannons. */
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+					g_hudIonChargeQuads[order[hardpointCount - 3] - g_hudIonBankCount].screenX = leftX;
+					g_hudIonChargeQuads[order[hardpointCount - 3] - g_hudIonBankCount].screenY = upperY;
+					drawX = leftX - (g_curImageWidth >> 1);
+					drawY = upperY - (g_curImageHeight >> 1);
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+					g_hudIonChargeQuads[order[hardpointCount - 2] - g_hudIonBankCount].screenX = rightX;
+					g_hudIonChargeQuads[order[hardpointCount - 2] - g_hudIonBankCount].screenY = upperY;
+					drawX = rightX - (g_curImageWidth >> 1);
+					drawY = upperY - (g_curImageHeight >> 1);
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+					g_hudIonChargeQuads[order[hardpointCount - 1] - g_hudIonBankCount].screenX = leftX;
+					g_hudIonChargeQuads[order[hardpointCount - 1] - g_hudIonBankCount].screenY = lowerY;
+					drawX = leftX - (g_curImageWidth >> 1);
+					drawY = lowerY - (g_curImageHeight >> 1);
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_SetupResourceData(10000, HUD_LASER_CHARGE_SPRITE);
+					g_hudIonChargeQuads[order[hardpointCount] - g_hudIonBankCount].screenX = rightX;
+					g_hudIonChargeQuads[order[hardpointCount] - g_hudIonBankCount].screenY = lowerY;
+					drawX = rightX - (g_curImageWidth >> 1);
+					drawY = lowerY - (g_curImageHeight >> 1);
+					Hud_DrawImageToDIB(drawX, drawY);
+					Hud_DrawEnergyBar2D(g_hudEnergyBankIonSelector, g_hudIonBankCount);
+				}
+			}
+			g_hudLaserChargeDisplayDrawn = 1;
 		} else {
-			spriteId = HUD_LASER_CHARGE_DUAL_SPRITE_BASE;
+			if (g_hudLaserBankCount != 0) {
+				Hud_SetupResourceData(10000, g_hudLaserBankCount == 3 ? HUD_LASER_CHARGE_TRIPLE_SPRITE
+																	  : HUD_LASER_CHARGE_SPRITE);
+				for (i = 1; i <= g_hudLaserBankCount; ++i) {
+					Hud_DrawImageToDIB(g_hudLaserChargeQuads[i].screenX - (g_curImageWidth >> 1),
+									   g_hudLaserChargeQuads[i].screenY - (g_curImageHeight >> 1));
+				}
+				Hud_DrawEnergyBar2D(g_hudEnergyBankLaserSelector, g_hudLaserBankCount);
+			}
+			if (g_hudIonBankCount != 0) {
+				Hud_SetupResourceData(10000, g_hudIonBankCount == 3 ? HUD_LASER_CHARGE_TRIPLE_SPRITE
+																	: HUD_LASER_CHARGE_SPRITE);
+				for (i = 1; i <= g_hudIonBankCount; ++i) {
+					Hud_DrawImageToDIB(g_hudIonChargeQuads[i].screenX - (g_curImageWidth >> 1),
+									   g_hudIonChargeQuads[i].screenY - (g_curImageHeight >> 1));
+				}
+				Hud_DrawEnergyBar2D(g_hudEnergyBankIonSelector, g_hudIonBankCount);
+			}
 		}
-
-		for (i = 0; i < laserCount; ++i) {
-			Hud_DrawChargeSprite2D(g_hudLaserChargeQuads, i + 1, spriteId);
-		}
-
-		Hud_DrawEnergyBar2D(g_hudEnergyBankLaserSelector, laserCount);
 	}
-
-	if (ionCount != 0) {
-		uint16_t spriteId;
-
-		if (ionCount == 3) {
-			spriteId = HUD_LASER_CHARGE_TRIPLE_SPRITE_BASE;
-		} else {
-			spriteId = HUD_LASER_CHARGE_DUAL_SPRITE_BASE;
-		}
-
-		for (i = 0; i < ionCount; ++i) {
-			Hud_DrawChargeSprite2D(g_hudIonChargeQuads, i + 1, spriteId);
-		}
-
-		Hud_DrawEnergyBar2D(g_hudEnergyBankIonSelector, ionCount);
-	}
-}
-
-static void Hud_DrawEnergyBarSprite2D(uint16_t spriteId, int x, int y) {
-	Hud_SetupResourceData(10000, spriteId);
-	Hud_DrawImageToDIB((int16_t)x, (int16_t)y);
 }
 
 // FUNCTION: XWA 0x4700A0
 void Hud_DrawEnergyBar2D(int isIonBank, int bankWeaponCount) {
 	enum {
-		HUD_ENERGY_BAR_GROUP = 10000,
-		HUD_ENERGY_BAR_LASER_BASE_SPRITE = 12700,
-		HUD_ENERGY_BAR_ALT_LASER_SPRITE_DELTA = 0x38,
-		HUD_ENERGY_BAR_ION_BASE_SPRITE = 12900,
-		HUD_ENERGY_BAR_OVERCHARGE_BASE = 64,
-		HUD_ENERGY_BAR_SEGMENT_CHARGE = 10,
-		HUD_ENERGY_BAR_REQUIRED_FEATURES = 0x0006,
-		HUD_ENERGY_BAR_REQUIRED_SUBSYSTEM = 0x0010
+		HUD_ENERGY_BAR_REBEL_LASER_SPRITE = 12700,
+		HUD_ENERGY_BAR_IMPERIAL_LASER_SPRITE = 12500,
+		HUD_ENERGY_BAR_ION_SPRITE = 12900
 	};
 	FlightTexQuad chargeQuads[XWA_CRAFT_WEAPON_SLOT_COUNT];
 	CraftData* craft;
 	uint16_t startWeapon;
 	uint16_t endWeapon;
+	uint16_t weaponSlot;
+	uint16_t hardpointCount;
+	uint16_t displayCharge;
+	int16_t charge;
+	int16_t drawX;
+	int16_t drawY;
 	int spriteBase;
+	int chargeSpriteOffset;
 	int segmentStepX;
 	int firstSegmentBackstepX;
 	int bankSlot;
-	int i;
-	uint16_t weaponSlot;
+	uint32_t filledSegments;
+	uint32_t emptySegments;
 	uint32_t segment;
+	int i;
 
+	drawX = 0;
+	drawY = 0;
 	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		DebugPrintf("NULL craft data pointer in DrawEnergyBar2D()!\n");
+		OutputDebugStringA("NULL craft data pointer in DrawEnergyBar2D()!\n");
 		return;
 	}
 
 	for (i = 0; i < XWA_CRAFT_WEAPON_SLOT_COUNT; ++i) {
+		memset(&chargeQuads[i], 0, sizeof(chargeQuads[i]));
 		chargeQuads[i].screenX = 0;
 		chargeQuads[i].screenY = 0;
 		chargeQuads[i].depthZ = 1;
@@ -8172,141 +7823,116 @@ void Hud_DrawEnergyBar2D(int isIonBank, int bankWeaponCount) {
 		chargeQuads[i].screenSize = 256;
 	}
 
+	hardpointCount = craft->laserSlotCount;
 	if (isIonBank == g_hudEnergyBankLaserSelector) {
 		memcpy(chargeQuads, g_hudLaserChargeQuads, sizeof(chargeQuads));
 		startWeapon = 0;
-		endWeapon = (uint16_t)bankWeaponCount;
-		spriteBase = HUD_ENERGY_BAR_LASER_BASE_SPRITE;
-		if (craft->laserProjectileTypeId[0] != OBJ_LaserRebel) {
-			spriteBase += HUD_ENERGY_BAR_ALT_LASER_SPRITE_DELTA;
-		}
+		endWeapon = bankWeaponCount;
+		spriteBase = craft->laserProjectileTypeId[0] == OBJ_LaserRebel ? HUD_ENERGY_BAR_REBEL_LASER_SPRITE
+																	   : HUD_ENERGY_BAR_IMPERIAL_LASER_SPRITE;
 	} else {
 		memcpy(chargeQuads, g_hudIonChargeQuads, sizeof(chargeQuads));
-		endWeapon = craft->laserSlotCount;
-		startWeapon = (uint16_t)(craft->laserSlotCount - bankWeaponCount);
-		spriteBase = HUD_ENERGY_BAR_ION_BASE_SPRITE;
+		startWeapon = hardpointCount - bankWeaponCount;
+		endWeapon = hardpointCount;
+		spriteBase = HUD_ENERGY_BAR_ION_SPRITE;
 	}
 
 	if (bankWeaponCount == 3) {
-		segmentStepX = g_hudEnergyChargeTripleSegmentStepX;
-		firstSegmentBackstepX = g_hudEnergyChargeTripleInitialBackstepX;
+		segmentStepX = 7;
+		firstSegmentBackstepX = 17;
 	} else {
-		segmentStepX = g_hudEnergyChargeNonTripleSegmentStepX;
-		firstSegmentBackstepX = g_hudEnergyChargeNonTripleInitialBackstepX;
+		segmentStepX = 10;
+		firstSegmentBackstepX = 24;
 	}
 
 	bankSlot = 1;
-	for (weaponSlot = startWeapon; weaponSlot < endWeapon; ++weaponSlot, ++bankSlot) {
-		int8_t rawCharge;
-		int16_t chargePlusOne;
-		uint16_t displayCharge;
-		uint32_t filledSegments;
-		uint32_t emptySegments;
-		int chargeSpriteOffset;
-		int barSpriteId;
-		int drawX;
-		int drawY;
-
-		rawCharge = (int8_t)craft->warheadData[weaponSlot].laserCharge;
-		if ((craft->activeHudFeatureMask & HUD_ENERGY_BAR_REQUIRED_FEATURES) !=
-				HUD_ENERGY_BAR_REQUIRED_FEATURES ||
-			rawCharge <= 0 || (craft->workingSubsystems & HUD_ENERGY_BAR_REQUIRED_SUBSYSTEM) == 0) {
-			continue;
-		}
-
-		chargePlusOne = (int16_t)(rawCharge + 1);
-		displayCharge = (uint16_t)chargePlusOne;
-		if (chargePlusOne > HUD_ENERGY_BAR_OVERCHARGE_BASE) {
-			displayCharge = (uint16_t)(chargePlusOne - HUD_ENERGY_BAR_OVERCHARGE_BASE);
-			chargeSpriteOffset = g_hudEnergyBarHighChargeSpriteOffset;
-		} else {
-			chargeSpriteOffset = g_hudEnergyBarLowChargeSpriteOffset;
-		}
-
-		filledSegments = displayCharge / HUD_ENERGY_BAR_SEGMENT_CHARGE;
-		if (filledSegments == 0 && (chargePlusOne < HUD_ENERGY_BAR_SEGMENT_CHARGE ||
-									chargePlusOne > HUD_ENERGY_BAR_OVERCHARGE_BASE)) {
-			filledSegments = 1;
-		}
-		if (filledSegments > g_hudEnergyBarMaxSegments) {
-			filledSegments = g_hudEnergyBarMaxSegments;
-		}
-
+	for (weaponSlot = startWeapon; weaponSlot < endWeapon; ++weaponSlot) {
 		emptySegments = 0;
-		if (chargePlusOne > HUD_ENERGY_BAR_OVERCHARGE_BASE) {
-			emptySegments = g_hudEnergyBarMaxSegments - filledSegments;
-		}
+		charge = craft->warheadData[weaponSlot].laserCharge;
+		if ((craft->activeHudFeatureMask & 2) && (craft->activeHudFeatureMask & 4) && charge > 0 &&
+			(craft->workingSubsystems & 0x10)) {
+			++charge;
+			displayCharge = charge;
+			if (charge <= 64) {
+				chargeSpriteOffset = g_hudEnergyBarLowChargeSpriteOffset;
+			} else {
+				chargeSpriteOffset = g_hudEnergyBarHighChargeSpriteOffset;
+				displayCharge = charge - 64;
+			}
 
-		barSpriteId = spriteBase + chargeSpriteOffset;
-		if (bankWeaponCount == 3) {
-			barSpriteId += g_hudEnergyBarTripleBankSpriteOffset;
-		}
+			filledSegments = displayCharge / 10;
+			if (filledSegments == 0 && (charge < 10 || charge > 64)) {
+				filledSegments = 1;
+			}
+			if (filledSegments > g_hudEnergyBarMaxSegments) {
+				filledSegments = g_hudEnergyBarMaxSegments;
+			}
+			if (charge > 64) {
+				emptySegments = g_hudEnergyBarMaxSegments - filledSegments;
+			}
 
-		drawX = 0;
-		drawY = 0;
-		for (segment = 1; segment <= filledSegments; ++segment) {
-			Hud_SetupResourceData(HUD_ENERGY_BAR_GROUP, (uint16_t)barSpriteId);
-			if (g_curImage != NULL) {
+			for (segment = 1; segment <= filledSegments; ++segment) {
+				if (bankWeaponCount == 3) {
+					Hud_SetupResourceData(10000, spriteBase + chargeSpriteOffset +
+													 g_hudEnergyBarTripleBankSpriteOffset);
+				} else {
+					Hud_SetupResourceData(10000, spriteBase + chargeSpriteOffset);
+				}
 				if (segment == 1) {
-					drawX = chargeQuads[bankSlot].screenX - ((uint16_t)g_curImageWidth >> 1) -
-							firstSegmentBackstepX;
-					drawY = chargeQuads[bankSlot].screenY - ((uint16_t)g_curImageHeight >> 1);
+					drawX = chargeQuads[bankSlot].screenX - (g_curImageWidth >> 1) - firstSegmentBackstepX;
+					drawY = chargeQuads[bankSlot].screenY - (g_curImageHeight >> 1);
 				} else {
 					drawX += segmentStepX;
 				}
-				Hud_DrawImageToDIB((int16_t)drawX, (int16_t)drawY);
+				Hud_DrawImageToDIB(drawX, drawY);
+			}
+
+			for (segment = emptySegments; segment >= 1; --segment) {
+				drawX += segmentStepX;
+				if (bankWeaponCount == 3) {
+					Hud_SetupResourceData(10000, spriteBase + g_hudEnergyBarLowChargeSpriteOffset +
+													 g_hudEnergyBarTripleBankSpriteOffset);
+				} else {
+					Hud_SetupResourceData(10000, spriteBase + g_hudEnergyBarLowChargeSpriteOffset);
+				}
+				Hud_DrawImageToDIB(drawX, drawY);
 			}
 		}
-
-		if (emptySegments == 0) {
-			continue;
-		}
-
-		barSpriteId = spriteBase + g_hudEnergyBarLowChargeSpriteOffset;
-		if (bankWeaponCount == 3) {
-			barSpriteId += g_hudEnergyBarTripleBankSpriteOffset;
-		}
-
-		while (emptySegments != 0) {
-			drawX = (int16_t)(drawX + segmentStepX);
-			Hud_DrawEnergyBarSprite2D((uint16_t)barSpriteId, drawX, drawY);
-			--emptySegments;
-		}
+		++bankSlot;
 	}
 }
 
 // FUNCTION: XWA 0x470860
 void Hud_DrawReticle2D(void) {
 	enum {
-		HUD_RETICLE_GROUP = 10000,
-		HUD_RETICLE_LASER_SPRITE = 500,
-		HUD_RETICLE_HIT_SPRITE = 600,
+		HUD_RETICLE_LASER_FRAME = 5,
+		HUD_RETICLE_HIT_FRAME = 6,
 		HUD_RETICLE_WARHEAD_SPRITE = 700,
 		HUD_RETICLE_LOCKING_SPRITE = 13700,
-		HUD_RETICLE_LOCKED_SPRITE = 13800,
-		HUD_RETICLE_LASER_READY_BASE = 900
+		HUD_RETICLE_LOCKED_SPRITE = 13800
 	};
-
 	CraftData* craft;
-	PlayerData* player;
-	ObjectTypeId objectType;
-	uint16_t reticleSprite;
+	uint16_t objectType;
+	uint16_t reticleFrame;
 	uint8_t inRange;
+	int16_t laserReadyState;
+	int drawX;
+	int drawY;
 	int laserSlot;
+	int linkGroup;
 
-	g_reticleDrawY = g_reticleCenterY;
 	g_reticleDrawX = g_reticleCenterX;
-	reticleSprite = HUD_RETICLE_LASER_SPRITE;
+	g_reticleDrawY = g_reticleCenterY;
+	reticleFrame = HUD_RETICLE_LASER_FRAME;
 	inRange = 0;
 
-	player = &g_players[g_localPlayer];
 	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		DebugPrintf("NULL craft data pointer in DrawReticle2D()!\n");
+		OutputDebugStringA("NULL craft data pointer in DrawReticle2D()!\n");
 		return;
 	}
 
-	objectType = g_objectTable[player->objectIndex].objectType;
+	objectType = g_objectTable[g_players[g_localPlayer].objectIndex].objectType;
 	if (objectType == OBJ_None) {
 		return;
 	}
@@ -8317,28 +7943,22 @@ void Hud_DrawReticle2D(void) {
 		return;
 	}
 
-	if (Hud_AbsLookDegreesFromOffset(player->lookYawOffset) >= 45 ||
-		Hud_AbsLookDegreesFromOffset(player->lookPitchOffset) >= 45) {
+	if (abs(g_players[g_localPlayer].lookYawOffset / 182) >= 45 ||
+		abs(g_players[g_localPlayer].lookPitchOffset / 182) >= 45) {
 		return;
 	}
 
-	if (player->lookYawOffset || player->lookPitchOffset) {
-		ObjectRecord* playerObj;
-		PlayerViewState* viewState;
-		int relX;
-		int relY;
-		int relZ;
+	if (g_players[g_localPlayer].lookYawOffset || g_players[g_localPlayer].lookPitchOffset) {
+		int worldZ;
 
-		pai_RotateLocalVectorToWorldScratch(&g_objectTable[player->objectIndex], 0, 0, 1000000);
-		playerObj = &g_objectTable[player->objectIndex];
-		viewState = &player->viewState;
-		relX = g_rotatedX + playerObj->world_x - viewState->savedTargetX;
-		relY = g_rotatedY + playerObj->world_y - viewState->savedTargetY;
-		relZ = g_rotatedZ + playerObj->world_z - viewState->savedTargetZ;
-
-		g_camRelWorldX = relX;
-		g_camRelWorldY = relY;
-		g_camRelWorldZ = relZ;
+		pai_RotateLocalVectorToWorldScratch(&g_objectTable[g_players[g_localPlayer].objectIndex], 0, 0,
+											1000000);
+		g_camRelWorldX = g_objectTable[g_players[g_localPlayer].objectIndex].world_x + g_rotatedX;
+		g_camRelWorldY = g_objectTable[g_players[g_localPlayer].objectIndex].world_y + g_rotatedY;
+		worldZ = g_objectTable[g_players[g_localPlayer].objectIndex].world_z + g_rotatedZ;
+		g_camRelWorldX -= g_players[g_localPlayer].viewState.savedTargetX;
+		g_camRelWorldY -= g_players[g_localPlayer].viewState.savedTargetY;
+		g_camRelWorldZ = worldZ - g_players[g_localPlayer].viewState.savedTargetZ;
 		viewX = TRANSFM2_CamMatDotRow0(g_camRelWorldX, g_camRelWorldY, g_camRelWorldZ);
 		viewY = TRANSFM2_CamMatDotRow1(g_camRelWorldX, g_camRelWorldY, g_camRelWorldZ);
 		viewZ = TRANSFM2_CamMatDotRow2(g_camRelWorldX, g_camRelWorldY, g_camRelWorldZ);
@@ -8346,23 +7966,18 @@ void Hud_DrawReticle2D(void) {
 		g_reticleDrawY = TRANSFM2_ProjectScreenY(viewY, viewZ);
 	}
 
-	if (player->selectedWeaponMode == 0) {
+	if (g_players[g_localPlayer].selectedWeaponMode == 0) {
 		for (laserSlot = 0; laserSlot < g_reticleLaserHardpointCount; ++laserSlot) {
 			if (g_reticleLaserHardpointIndices[laserSlot] != -1) {
-				int16_t laserReadyState;
-				int linkGroup;
-
 				laserReadyState = 10;
 				linkGroup = laserSlot > g_modelDefs[craft->modelDefIndex].laserGroupLastSlot[0];
-				if ((int8_t)craft->warheadData[laserSlot].laserCharge > 0 &&
-					player->selectedWarhead == linkGroup) {
+				if (craft->warheadData[laserSlot].laserCharge <= 0) {
+					laserReadyState = 10;
+				} else if (g_players[g_localPlayer].selectedWeaponMode == 0 &&
+						   g_players[g_localPlayer].selectedWarhead == linkGroup) {
 					switch (craft->laserLinkMode[linkGroup]) {
-						case 0:
-							laserReadyState = 10;
-							break;
 						case 1:
-							laserReadyState =
-								(int16_t)((craft->laserLinkNextSlot[linkGroup] != laserSlot) + 9);
+							laserReadyState = (craft->laserLinkNextSlot[linkGroup] != laserSlot) + 9;
 							break;
 						case 2:
 							if (craft->laserLinkNextSlot[linkGroup] == laserSlot) {
@@ -8378,373 +7993,303 @@ void Hud_DrawReticle2D(void) {
 						case 4:
 							laserReadyState = 9;
 							break;
-						default:
+						case 0:
+							laserReadyState = 10;
 							break;
 					}
 				}
 
-				if (player->currentSeatIdx == 0) {
-					int drawX;
-					int drawY;
-
-					Hud_SetupResourceData(HUD_RETICLE_GROUP, (uint16_t)(HUD_RETICLE_LASER_READY_BASE +
-																		(laserReadyState - 9) * 100));
-					drawX = (int16_t)(g_reticleDrawX + g_reticleLaserAimPoints[laserSlot].x -
-									  ((uint16_t)g_curImageWidth >> 1) - g_reticleCenterX);
-					drawY = (int16_t)(g_reticleDrawY + g_reticleLaserAimPoints[laserSlot].y -
-									  ((uint16_t)g_curImageHeight >> 1) - g_reticleCenterY);
+				Hud_SetupResourceData(10000, laserReadyState * 100);
+				drawX = (int16_t)(g_reticleDrawX + g_reticleLaserAimPoints[laserSlot].x -
+								  (g_curImageWidth >> 1) - g_reticleCenterX);
+				drawY = (int16_t)(g_reticleDrawY + g_reticleLaserAimPoints[laserSlot].y -
+								  (g_curImageHeight >> 1) - g_reticleCenterY);
+				if (g_players[g_localPlayer].currentSeatIdx == 0) {
 					Hud_DrawImageToDIB(drawX, drawY);
 				}
 
-				if ((craft->workingSubsystems & 4u) != 0 && laserReadyState != 10 &&
-					player->currentTargetObjectIdx != 0xffffu &&
-					(uint16_t)collide_targetinrange((uint16_t)player->objectIndex,
-													(uint16_t)player->currentTargetObjectIdx,
-													(uint16_t)laserSlot) != 0) {
-					reticleSprite = HUD_RETICLE_HIT_SPRITE;
+				if ((craft->workingSubsystems & 4) && laserReadyState != 10 &&
+					g_players[g_localPlayer].currentTargetObjectIdx != 0xffff &&
+					collide_targetinrange(g_players[g_localPlayer].objectIndex,
+										  g_players[g_localPlayer].currentTargetObjectIdx, laserSlot)) {
+					reticleFrame = HUD_RETICLE_HIT_FRAME;
 					inRange = 1;
 				}
 			}
 		}
 
-		fsfx_UpdateTargetingTone(inRange != 0);
-	}
-
-	Hud_SetupResourceData(HUD_RETICLE_GROUP, reticleSprite);
-	{
-		int drawX;
-		int drawY;
-
-		drawX = (int16_t)(g_reticleCenterX - ((uint16_t)g_curImageWidth >> 1));
-		drawY = (int16_t)(g_reticleCenterY - ((uint16_t)g_curImageHeight >> 1));
-		if (player->lookYawOffset || player->lookPitchOffset) {
-			drawX = (int16_t)(drawX + g_reticleDrawX - g_reticleCenterX);
-			drawY = (int16_t)(drawY + g_reticleDrawY - g_reticleCenterY);
-		}
-
-		if (player->selectedWeaponMode == 0) {
-			Hud_DrawImageToDIB(drawX, drawY);
-			return;
-		}
-		if (player->selectedWeaponMode != 1) {
-			return;
-		}
-
-		Hud_SetupResourceData(HUD_RETICLE_GROUP, HUD_RETICLE_WARHEAD_SPRITE);
-		Hud_DrawImageToDIB(drawX, drawY);
-
-		if (player->currentTargetObjectIdx == 0xffffu) {
+		if (inRange) {
+			fsfx_UpdateTargetingTone(1);
+		} else {
 			fsfx_UpdateTargetingTone(0);
-			return;
 		}
-		if (player->missileLockState == 2) {
-			Hud_SetupResourceData(HUD_RETICLE_GROUP, HUD_RETICLE_LOCKING_SPRITE);
-			drawX = (int16_t)(g_reticleCenterX - ((uint16_t)g_curImageWidth >> 1));
-			drawY = (int16_t)(g_reticleCenterY - ((uint16_t)g_curImageHeight >> 1));
-			if (player->lookYawOffset || player->lookPitchOffset) {
-				drawX = (int16_t)(drawX + g_reticleDrawX - g_reticleCenterX);
-				drawY = (int16_t)(drawY + g_reticleDrawY - g_reticleCenterY);
+	}
+
+	Hud_SetupResourceData(10000, reticleFrame * 100);
+	drawX = (int16_t)(g_reticleCenterX - (g_curImageWidth >> 1));
+	drawY = (int16_t)(g_reticleCenterY - (g_curImageHeight >> 1));
+	if (g_players[g_localPlayer].lookYawOffset || g_players[g_localPlayer].lookPitchOffset) {
+		drawX += g_reticleDrawX - g_reticleCenterX;
+		drawY += g_reticleDrawY - g_reticleCenterY;
+	}
+
+	if (g_players[g_localPlayer].selectedWeaponMode == 0) {
+		Hud_DrawImageToDIB(drawX, drawY);
+	} else if (g_players[g_localPlayer].selectedWeaponMode == 1) {
+		Hud_SetupResourceData(10000, HUD_RETICLE_WARHEAD_SPRITE);
+		Hud_DrawImageToDIB(drawX, drawY);
+		if (g_players[g_localPlayer].currentTargetObjectIdx != 0xffff) {
+			if (g_players[g_localPlayer].missileLockState == 2) {
+				Hud_SetupResourceData(10000, HUD_RETICLE_LOCKING_SPRITE);
+				drawX = (int16_t)(g_reticleCenterX - (g_curImageWidth >> 1));
+				drawY = (int16_t)(g_reticleCenterY - (g_curImageHeight >> 1));
+				if (g_players[g_localPlayer].lookYawOffset || g_players[g_localPlayer].lookPitchOffset) {
+					drawX += g_reticleDrawX - g_reticleCenterX;
+					drawY += g_reticleDrawY - g_reticleCenterY;
+				}
+				Hud_DrawImageToDIB(drawX, drawY);
+				fsfx_UpdateTargetingTone(2);
+			} else if (g_players[g_localPlayer].missileLockState == 3) {
+				Hud_SetupResourceData(10000, HUD_RETICLE_LOCKED_SPRITE);
+				drawX = (int16_t)(g_reticleCenterX - (g_curImageWidth >> 1));
+				drawY = (int16_t)(g_reticleCenterY - (g_curImageHeight >> 1));
+				if (g_players[g_localPlayer].lookYawOffset || g_players[g_localPlayer].lookPitchOffset) {
+					drawX += g_reticleDrawX - g_reticleCenterX;
+					drawY += g_reticleDrawY - g_reticleCenterY;
+				}
+				Hud_DrawImageToDIB(drawX, drawY);
+				fsfx_UpdateTargetingTone(3);
+			} else {
+				fsfx_UpdateTargetingTone(0);
 			}
-			Hud_DrawImageToDIB(drawX, drawY);
-			fsfx_UpdateTargetingTone(2);
-			return;
-		}
-		if (player->missileLockState == 3) {
-			Hud_SetupResourceData(HUD_RETICLE_GROUP, HUD_RETICLE_LOCKED_SPRITE);
-			drawX = (int16_t)(g_reticleCenterX - ((uint16_t)g_curImageWidth >> 1));
-			drawY = (int16_t)(g_reticleCenterY - ((uint16_t)g_curImageHeight >> 1));
-			if (player->lookYawOffset || player->lookPitchOffset) {
-				drawX = (int16_t)(drawX + g_reticleDrawX - g_reticleCenterX);
-				drawY = (int16_t)(drawY + g_reticleDrawY - g_reticleCenterY);
-			}
-			Hud_DrawImageToDIB(drawX, drawY);
-			fsfx_UpdateTargetingTone(3);
-			return;
-		}
-	}
-
-	fsfx_UpdateTargetingTone(0);
-}
-
-static int Hud_OffscreenTargetDistanceWidth(void) {
-	return (int)FlightText_MeasureStringWidth(g_hudTargetDistanceWhole >= 10u ? "00.00" : "0.00") + 2;
-}
-
-static void Hud_ClampProjectedOffscreenMarker(int screenX, int screenY, int targetBehind,
-											  HudOffscreenTargetMarker* marker) {
-	int screenWidth;
-	int screenHeight;
-
-	screenWidth = (int16_t)g_screenWidth;
-	screenHeight = (int16_t)g_screenHeight;
-	marker->x = screenX;
-	marker->y = screenY;
-	marker->spriteId = 0;
-	marker->drawText = 1;
-	marker->targetBehind = (uint8_t)targetBehind;
-
-	if (screenY < 0) {
-		marker->y = 0;
-		marker->spriteId = 16500;
-	} else if (screenY > screenHeight) {
-		marker->y = g_screenHeight - 16;
-		marker->spriteId = 16600;
-	}
-
-	if (screenX < 0) {
-		marker->x = 0;
-		marker->spriteId = 16700;
-	} else if (screenX > screenWidth) {
-		marker->x = g_screenWidth - 16;
-		marker->spriteId = 16800;
-	}
-
-	if (marker->x + 16 > screenWidth) {
-		marker->x = g_screenWidth - 16;
-	}
-	if (marker->y + 16 > screenHeight) {
-		marker->y = g_screenHeight - 16;
-	}
-
-	if (marker->x == 0 && marker->y == 0) {
-		marker->spriteId = 16900;
-	}
-	if (marker->x == screenWidth - 16 && marker->y == 0) {
-		marker->spriteId = 17000;
-	}
-	if (marker->x == 0 && marker->y == screenHeight - 16) {
-		marker->spriteId = 17100;
-	}
-	if (marker->x == screenWidth - 16 && marker->y == screenHeight - 16) {
-		marker->spriteId = 17200;
-	}
-}
-
-static void Hud_ClampPadlockOffscreenMarker(int screenX, int screenY, HudOffscreenTargetMarker* marker) {
-	int screenWidth;
-	int screenHeight;
-
-	screenWidth = (int16_t)g_screenWidth;
-	screenHeight = (int16_t)g_screenHeight;
-	marker->x = screenX;
-	marker->y = screenY;
-	marker->spriteId = 0;
-	marker->drawText = 1;
-	marker->targetBehind = 0;
-
-	if (screenY < 0) {
-		marker->y = 0;
-		marker->spriteId = 16600;
-	} else if (screenY > screenHeight) {
-		marker->y = g_screenHeight - 16;
-		marker->spriteId = 16500;
-	}
-
-	if (screenX < 0) {
-		marker->x = 0;
-		marker->spriteId = 16800;
-	} else if (screenX > screenWidth) {
-		marker->x = g_screenWidth - 16;
-		marker->spriteId = 16700;
-	}
-
-	if (marker->x + 16 > screenWidth) {
-		marker->x = g_screenWidth - 16;
-	}
-	if (marker->y + 16 > screenHeight) {
-		marker->y = g_screenHeight - 16;
-	}
-
-	if (marker->x == 0 && marker->y == 0) {
-		marker->spriteId = 17200;
-	}
-	if (marker->x == screenWidth - 16 && marker->y == 0) {
-		marker->spriteId = 17100;
-	}
-	if (marker->x == 0 && marker->y == screenHeight - 16) {
-		marker->spriteId = 17000;
-	}
-	if (marker->x == screenWidth - 16 && marker->y == screenHeight - 16) {
-		marker->spriteId = 16900;
-	}
-}
-
-static void Hud_DrawOffscreenTargetMarker(const HudOffscreenTargetMarker* marker) {
-	Hud_SetupResourceData(10000, marker->spriteId);
-	Hud_DrawImageToDIB(marker->x, marker->y);
-}
-
-static void Hud_DrawOffscreenTargetReadout(const HudOffscreenTargetMarker* marker, int distanceWidth) {
-	int nameWidth;
-	int nameX;
-	int nameY;
-	int distanceX;
-	int distanceY;
-	int markerHalfWidth;
-	int screenWidth;
-	int screenHeight;
-	int wholeDigitsWidth;
-
-	nameWidth = FlightText_MeasureStringWidth(g_hudTargetNameText);
-	screenWidth = (int16_t)g_screenWidth;
-	screenHeight = (int16_t)g_screenHeight;
-
-	if (marker->x != 0 && marker->x != screenWidth - 16) {
-		if (marker->y == screenHeight - 16) {
-			markerHalfWidth = (uint16_t)g_curImageWidth >> 1;
-			nameX = markerHalfWidth + marker->x - (nameWidth >> 1);
-			nameY = marker->y - 2 * g_flightFontLineHeight - g_hudOffscreenTargetTextMargin;
-			distanceX = markerHalfWidth + marker->x - distanceWidth / 2;
-			distanceY = marker->y - 2 * g_flightFontLineHeight + g_flightFontLineHeight - 2;
-		} else if (marker->y == 0) {
-			markerHalfWidth = (uint16_t)g_curImageWidth >> 1;
-			nameX = markerHalfWidth + marker->x - (nameWidth >> 1);
-			nameY = g_hudOffscreenTargetTextMargin + (uint16_t)g_curImageHeight;
-			distanceX = markerHalfWidth + marker->x - distanceWidth / 2;
-			distanceY = g_flightFontLineHeight + nameY + g_hudOffscreenTargetTextMargin;
 		} else {
-			return;
+			fsfx_UpdateTargetingTone(0);
 		}
-	} else {
-		if (marker->x != 0) {
-			nameX = marker->x - g_hudOffscreenTargetTextMargin - nameWidth;
-		} else {
-			nameX = g_hudOffscreenTargetTextMargin + (uint16_t)g_curImageWidth;
-		}
-		nameY = marker->y;
-		distanceX = nameX + (nameWidth >> 1) - distanceWidth / 2;
-		distanceY = g_flightFontLineHeight + g_hudOffscreenTargetTextMargin + marker->y;
 	}
-
-	if (nameX < 0) {
-		distanceX -= nameX;
-		nameX = 0;
-	}
-	if (nameX + nameWidth > screenWidth) {
-		distanceX += g_screenWidth - nameX - nameWidth;
-		nameX = g_screenWidth - nameWidth;
-	}
-	if (distanceY + g_flightFontLineHeight > screenHeight) {
-		nameY += g_screenHeight - distanceY - g_flightFontLineHeight;
-		distanceY = g_screenHeight - g_flightFontLineHeight;
-	}
-
-	FlightText_SetCursor((int16_t)nameX, (int16_t)nameY);
-	FlightText_DrawString(g_hudTargetNameText);
-	FlightText_SetCursor((int16_t)distanceX, (int16_t)distanceY);
-	FlightText_SetFontTier(0);
-	FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
-	FlightText_SetColor(marker->targetBehind ? 0x4Du : 0x4Eu);
-	if (g_hudTargetDistanceWhole >= 10u) {
-		FlightText_DrawDecimalNumber(g_hudTargetDistanceWhole, 2u, 2u);
-		wholeDigitsWidth = distanceX + 2 * g_flightFontHalfHeight;
-	} else {
-		FlightText_DrawDecimalNumber(g_hudTargetDistanceWhole, 1u, 1u);
-		wholeDigitsWidth = distanceX + g_flightFontHalfHeight;
-	}
-	FlightText_SetCursor((int16_t)(wholeDigitsWidth + 2), (int16_t)distanceY);
-	g_flightDrawCharFn('.');
-	FlightText_SetCursor((int16_t)(g_flightFontHalfHeight + wholeDigitsWidth), (int16_t)distanceY);
-	FlightText_DrawDecimalNumber(g_hudTargetDistanceFrac, 2u, 2u);
 }
 
 // FUNCTION: XWA 0x471A30
 void Hud_DrawOffscreenTargetIndicator2D(void) {
 	CraftData* craft;
-	PlayerData* player;
-	HudOffscreenTargetMarker marker;
+	int markerX = 0;
+	int markerY = 0;
+	uint8_t drawText = 0;
+	int spriteId = 0;
+	uint8_t targetBehind = 0;
+	int nameX = 0;
+	int nameY = 0;
+	int distanceX = 0;
+	int distanceY = 0;
 	int distanceWidth;
 	int screenX;
 	int screenY;
+	int halfWidth;
 
-	memset(&marker, 0, sizeof(marker));
 	if (g_inHangarReady) {
 		return;
 	}
-
 	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
 		return;
 	}
 
 	FlightSw_SetRenderTarget(NULL, 0, 0, 0);
-	FlightText_SetClipRect(0, 0, (uint16_t)g_screenWidth, (uint16_t)g_screenHeight);
+	FlightText_SetClipRect(0, 0, g_screenWidth, g_screenHeight);
 	FlightText_SetFontTier(0);
 	FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
 	FlightText_SetShadowEnabled(0);
-	if ((craft->workingSubsystems & 4u) == 0) {
+	if ((craft->workingSubsystems & 4) == 0) {
+		return;
+	}
+	if (g_players[g_localPlayer].currentTargetObjectIdx == 0xffff) {
 		return;
 	}
 
-	player = &g_players[g_localPlayer];
-	if (player->currentTargetObjectIdx == 0xffffu) {
-		return;
-	}
-
-	FlightView_ComputeObjectViewPosition((uint16_t)player->currentTargetObjectIdx);
+	FlightView_ComputeObjectViewPosition(g_players[g_localPlayer].currentTargetObjectIdx);
 	TRANSFM2_ProjectScreenX(viewX, viewZ);
 	TRANSFM2_ProjectScreenY(viewY, viewZ);
-	distanceWidth = Hud_OffscreenTargetDistanceWidth();
+	if (g_hudTargetDistanceWhole < 10) {
+		distanceWidth = FlightText_MeasureStringWidth("0.00") + 2;
+	} else {
+		distanceWidth = FlightText_MeasureStringWidth("00.00") + 2;
+	}
 
-	if (!player->padlockActive) {
-		int targetBehind;
-		int projectZ;
-
-		targetBehind = 0;
-		projectZ = viewZ;
-		if (projectZ < 0) {
-			projectZ = -projectZ;
+	if (g_players[g_localPlayer].padlockActive) {
+		if (g_players[g_localPlayer].lookYawOffset == 0 && g_players[g_localPlayer].lookPitchOffset == 0) {
+			screenX = g_reticleCenterX;
+			screenY = g_reticleCenterY;
+		} else {
+			screenX =
+				g_reticleCenterX - (int)(g_players[g_localPlayer].lookYawOffset * g_hudPadlockYawScreenScale);
+			screenY = g_reticleCenterY -
+					  (int)(g_players[g_localPlayer].lookPitchOffset * g_hudPadlockPitchScreenScale);
+		}
+		if (screenX < 0 || screenX > (int)g_screenWidth || screenY < 0 || screenY > (int)g_screenHeight) {
+			drawText = 1;
+			markerX = screenX;
+			markerY = screenY;
+			if (screenY < 0) {
+				markerY = 0;
+				spriteId = 16600;
+			} else if (screenY > (int16_t)g_screenHeight) {
+				markerY = g_screenHeight - 16;
+				spriteId = 16500;
+			}
+			if (screenX < 0) {
+				markerX = 0;
+				spriteId = 16800;
+			} else if (screenX > (int16_t)g_screenWidth) {
+				markerX = g_screenWidth - 16;
+				spriteId = 16700;
+			}
+			if (markerX + 16 > (int16_t)g_screenWidth) {
+				markerX = g_screenWidth - 16;
+			}
+			if (markerY + 16 > (int16_t)g_screenHeight) {
+				markerY = g_screenHeight - 16;
+			}
+			if (markerX == 0 && markerY == 0) {
+				spriteId = 17200;
+			}
+			if (markerX == (int16_t)g_screenWidth - 16 && markerY == 0) {
+				spriteId = 17100;
+			}
+			if (markerX == 0 && markerY == (int16_t)g_screenHeight - 16) {
+				spriteId = 17000;
+			}
+			if (markerX == (int16_t)g_screenWidth - 16 && markerY == (int16_t)g_screenHeight - 16) {
+				spriteId = 16900;
+			}
+			Hud_SetupResourceData(10000, spriteId);
+			Hud_DrawImageToDIB(markerX, markerY);
+		}
+	} else {
+		if (viewZ < 0) {
 			targetBehind = 1;
 			viewZ = -viewZ;
 		}
-
-		screenX = TRANSFM2_ProjectScreenX(viewX, projectZ);
+		screenX = TRANSFM2_ProjectScreenX(viewX, viewZ);
 		screenY = TRANSFM2_ProjectScreenY(viewY, viewZ);
-		if (screenX >= 0 && screenX <= (int16_t)g_screenWidth && screenY >= 0 &&
-			screenY <= (int16_t)g_screenHeight) {
-			if (!targetBehind) {
-				return;
+		if (screenX >= 0 && screenX <= (int)g_screenWidth && screenY >= 0 && screenY <= (int)g_screenHeight) {
+			if (targetBehind) {
+				markerX = screenX;
+				markerY = g_reticleCenterY > 0 ? g_screenHeight : 0;
+				Hud_SetupResourceData(10000, markerY != 0 ? 16600 : 16500);
+				Hud_DrawImageToDIB(markerX, markerY);
 			}
-			marker.x = screenX;
-			marker.y = g_reticleCenterY <= 0 ? 0 : g_screenHeight;
-			marker.spriteId = marker.y != 0 ? 16600 : 16500;
-			marker.drawText = 0;
-			marker.targetBehind = 1;
 		} else {
-			Hud_ClampProjectedOffscreenMarker(screenX, screenY, targetBehind, &marker);
+			drawText = 1;
+			markerX = screenX;
+			markerY = screenY;
+			if (screenY < 0) {
+				markerY = 0;
+				spriteId = 16500;
+			} else if (screenY > (int16_t)g_screenHeight) {
+				markerY = g_screenHeight - 16;
+				spriteId = 16600;
+			}
+			if (screenX < 0) {
+				markerX = 0;
+				spriteId = 16700;
+			} else if (screenX > (int16_t)g_screenWidth) {
+				markerX = g_screenWidth - 16;
+				spriteId = 16800;
+			}
+			if (markerX + 16 > (int16_t)g_screenWidth) {
+				markerX = g_screenWidth - 16;
+			}
+			if (markerY + 16 > (int16_t)g_screenHeight) {
+				markerY = g_screenHeight - 16;
+			}
+			if (markerX == 0 && markerY == 0) {
+				spriteId = 16900;
+			}
+			if (markerX == (int16_t)g_screenWidth - 16 && markerY == 0) {
+				spriteId = 17000;
+			}
+			if (markerX == 0 && markerY == (int16_t)g_screenHeight - 16) {
+				spriteId = 17100;
+			}
+			if (markerX == (int16_t)g_screenWidth - 16 && markerY == (int16_t)g_screenHeight - 16) {
+				spriteId = 17200;
+			}
+			Hud_SetupResourceData(10000, spriteId);
+			Hud_DrawImageToDIB(markerX, markerY);
 		}
+	}
+
+	if (!drawText) {
+		return;
+	}
+
+	if (markerX == 0 || markerX == g_screenWidth - 16) {
+		if (markerX == 0) {
+			nameX = g_curImage->width + g_hudOffscreenTargetTextMargin;
+		} else {
+			nameX =
+				markerX - g_hudOffscreenTargetTextMargin - FlightText_MeasureStringWidth(g_hudTargetNameText);
+		}
+		nameY = markerY;
+		distanceX = nameX + (FlightText_MeasureStringWidth(g_hudTargetNameText) >> 1) - distanceWidth / 2;
+		distanceY = markerY + g_hudOffscreenTargetTextMargin + g_flightFontLineHeight;
+	} else if (markerY == (int16_t)g_screenHeight - 16) {
+		halfWidth = g_curImage->width >> 1;
+		nameX = markerX - (FlightText_MeasureStringWidth(g_hudTargetNameText) >> 1) + halfWidth;
+		nameY = markerY - g_flightFontLineHeight * 2 - g_hudOffscreenTargetTextMargin;
+		distanceX = markerX - distanceWidth / 2 + halfWidth;
+		distanceY = nameY + g_hudOffscreenTargetTextMargin + g_flightFontLineHeight - 2;
+	} else if (markerY == 0) {
+		halfWidth = g_curImage->width >> 1;
+		nameX = markerX - (FlightText_MeasureStringWidth(g_hudTargetNameText) >> 1) + halfWidth;
+		nameY = g_curImage->height + g_hudOffscreenTargetTextMargin;
+		distanceX = markerX - distanceWidth / 2 + halfWidth;
+		distanceY = nameY + g_hudOffscreenTargetTextMargin + g_flightFontLineHeight;
+	}
+
+	if (nameX < 0) {
+		distanceX -= nameX;
+		nameX = 0;
+	}
+	if (nameX + FlightText_MeasureStringWidth(g_hudTargetNameText) > (int16_t)g_screenWidth) {
+		distanceX += g_screenWidth - nameX - FlightText_MeasureStringWidth(g_hudTargetNameText);
+		nameX = g_screenWidth - FlightText_MeasureStringWidth(g_hudTargetNameText);
+	}
+	if (distanceY + g_flightFontLineHeight > (int16_t)g_screenHeight) {
+		nameY += g_screenHeight - distanceY - g_flightFontLineHeight;
+		distanceY = g_screenHeight - g_flightFontLineHeight;
+	}
+
+	FlightText_SetCursor(nameX, nameY);
+	FlightText_DrawString(g_hudTargetNameText);
+	FlightText_SetCursor(distanceX, distanceY);
+	FlightText_SetFontTier(0);
+	FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
+	if (targetBehind) {
+		FlightText_SetColor(0x4d);
 	} else {
-		if (player->lookYawOffset != 0 || player->lookPitchOffset != 0) {
-			screenX =
-				(int)(g_reticleCenterX - (int64_t)((double)player->lookYawOffset * 0.05405405405405406));
-			screenY =
-				(int)(g_reticleCenterY - (int64_t)((double)player->lookPitchOffset * -0.05405405405405406));
-		} else {
-			screenX = g_reticleCenterX;
-			screenY = g_reticleCenterY;
-		}
-
-		if (screenX >= 0 && screenX <= (int16_t)g_screenWidth && screenY >= 0 &&
-			screenY <= (int16_t)g_screenHeight) {
-			return;
-		}
-		Hud_ClampPadlockOffscreenMarker(screenX, screenY, &marker);
+		FlightText_SetColor(0x4e);
 	}
-
-	Hud_DrawOffscreenTargetMarker(&marker);
-	if (marker.drawText) {
-		Hud_DrawOffscreenTargetReadout(&marker, distanceWidth);
+	if (g_hudTargetDistanceWhole < 10) {
+		FlightText_DrawDecimalNumber(g_hudTargetDistanceWhole, 1, 1);
+		distanceX += g_flightFontHalfHeight;
+	} else {
+		FlightText_DrawDecimalNumber(g_hudTargetDistanceWhole, 2, 2);
+		distanceX += g_flightFontHalfHeight * 2;
 	}
+	FlightText_SetCursor(distanceX + 2, distanceY);
+	g_flightDrawCharFn('.');
+	FlightText_SetCursor(distanceX + g_flightFontHalfHeight, distanceY);
+	FlightText_DrawDecimalNumber(g_hudTargetDistanceFrac, 2, 2);
 }
 
 // FUNCTION: XWA 0x472DC0
 void Hud_DrawFilmRecordingIndicator(void) {
 #ifndef XWA_MODERN
-	HudLocalTime localTime;
+	SYSTEMTIME localTime;
 	char blinkVisible = 0;
 
-	g_GetLocalTime(&localTime);
-	if (localTime.milliseconds > 500u) {
+	GetLocalTime(&localTime);
+	if (localTime.wMilliseconds > 500u) {
 		blinkVisible = 1;
 	}
 	if (!g_filmRecording || !blinkVisible) {
@@ -8755,8 +8300,9 @@ void Hud_DrawFilmRecordingIndicator(void) {
 		return;
 	}
 #endif
-	HUD_PANE_PUSH(XWA_HUD_PANE_FILM_RECORDING, g_hudFilmRecTextX, g_hudFilmRecTextY,
-				  g_hudFilmRecordingIndicatorSurfaceWidth, g_hudFilmRecordingIndicatorSurfaceHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_FILM_RECORDING, g_hudFilmRecTextX, g_hudFilmRecTextY,
+							g_hudFilmRecordingIndicatorSurfaceWidth,
+							g_hudFilmRecordingIndicatorSurfaceHeight);
 
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset((int16_t)g_hudFilmRecTextX, (int16_t)g_hudFilmRecTextY);
@@ -8793,7 +8339,7 @@ void Hud_DrawFilmRecordingIndicator(void) {
 								  surfaceWidth * g_flight16bppBytesPerPixel);
 		}
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x472F30
@@ -9101,7 +8647,7 @@ void Hud_UpdateTargetInfoCache(void) {
 			FlightText_AppendScratchChar(')');
 		}
 	}
-	HUD_TARGET_TEXT_COPY(g_hudTargetNameText, g_flightTextScratchBuffer);
+	XwaBoundedText_Copy(g_hudTargetNameText, sizeof(g_hudTargetNameText), g_flightTextScratchBuffer);
 
 	if (g_objectTable[targetObjIdx].genusId != 0) {
 		const char* statusText;
@@ -9135,29 +8681,33 @@ void Hud_UpdateTargetInfoCache(void) {
 						ModelDefIndex modelIndex;
 
 						if (statusText[0] != '\0') {
-							HUD_TARGET_TEXT_COPY(g_hudTargetStatusText, statusText);
-							HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText, ", ");
+							XwaBoundedText_Copy(g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
+												statusText);
+							XwaBoundedText_Append(g_hudTargetStatusText, sizeof(g_hudTargetStatusText), ", ");
 						}
 
 						if (g_objectTable[targetCraft->carriedObjectIndex].objectType == OBJ_None ||
 							(modelIndex = GetModelDefIndexFromType(
 								 g_objectTable[targetCraft->carriedObjectIndex].objectType)) == 0xffffu) {
-							HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText, g_strWarheadUnknown);
+							XwaBoundedText_Append(g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
+												  g_strWarheadUnknown);
 						} else {
-							HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText, g_modelDefs[modelIndex].shortName);
+							XwaBoundedText_Append(g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
+												  g_modelDefs[modelIndex].shortName);
 						}
 						statusText = NULL;
-						HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText, " : ");
+						XwaBoundedText_Append(g_hudTargetStatusText, sizeof(g_hudTargetStatusText), " : ");
 						carriedCraft = g_objectTable[targetCraft->carriedObjectIndex].mobj->pCraft;
 						if (carriedCraft->cargoIndex != 0xffu) {
-							HUD_TARGET_TEXT_APPEND(
-								g_hudTargetStatusText,
+							XwaBoundedText_Append(
+								g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
 								g_missionHeader.body.globalCargos[carriedCraft->cargoIndex].name);
 						} else if (carriedCraft->specialCargoName[0] != '\0') {
-							HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText, carriedCraft->specialCargoName);
+							XwaBoundedText_Append(g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
+												  carriedCraft->specialCargoName);
 						} else {
-							HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText,
-												   g_strPanelStrings[PANEL_STRING_NO_CARGO]);
+							XwaBoundedText_Append(g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
+												  g_strPanelStrings[PANEL_STRING_NO_CARGO]);
 						}
 					}
 				}
@@ -9165,7 +8715,7 @@ void Hud_UpdateTargetInfoCache(void) {
 		}
 
 		if (statusText != NULL) {
-			HUD_TARGET_TEXT_COPY(g_hudTargetStatusText, statusText);
+			XwaBoundedText_Copy(g_hudTargetStatusText, sizeof(g_hudTargetStatusText), statusText);
 		}
 	} else {
 		memset(g_hudTargetStatusText, 0, sizeof(g_hudTargetStatusText));
@@ -9313,201 +8863,427 @@ void Hud_UpdateTargetInfoCache(void) {
 	}
 }
 
-static __inline int Hud_AbsLookDegreesFromOffset(int16_t offset) {
-	int degrees;
+// FUNCTION: XWA 0x473D00
+void Hud_UpdateHUDText(void) {
+	CraftData* craft;
+	uint16_t speed;
+	uint16_t throttlePercent;
+	uint16_t labelWidth;
+	uint16_t nowSeconds;
+	uint16_t warheadLauncherCount;
+	uint16_t objectType;
+	uint16_t modelIndex;
+	uint16_t launcherSlotCount;
+	uint16_t cursorX;
+	uint16_t cmAmmoCount;
+	int useElapsedClock;
+	int minutes;
+	int seconds;
 
-	degrees = offset / 182;
-	return abs(degrees);
-}
-
-static __inline void Hud_BeginTopTextPanel(HUD_PANE_PARAM void* surface, uint32_t width, uint32_t height,
-										   int x, int y) {
-	HUD_PANE_PUSH(pane, x, y, width, height);
-	if (g_useHardware3D) {
-		FlightText_SetRenderOffset((int16_t)x, (int16_t)y);
-	} else {
-		FlightSw_SetRenderTarget(surface, (uint16_t)width, (uint16_t)height,
-								 (uint16_t)(width * g_flight16bppBytesPerPixel));
+	craft = Hud_GetCraftPointer();
+	if (craft == NULL) {
+		OutputDebugStringA("NULL craft data pointer in UpdateHUDText()!\n");
+		return;
 	}
 
-	FlightText_SetClipRect(0, 0, (uint16_t)width, (uint16_t)height);
+	speed = MATH2_fraction(g_objectTable[g_players[g_localPlayer].objectIndex].mobj->speed, 0x71c7);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_SPEED, g_hudSpeedTextX, g_hudSpeedTextY,
+							g_hudSpeedTextSurfaceWidth, g_hudSpeedTextSurfaceHeight);
+	if (g_useHardware3D) {
+		FlightText_SetRenderOffset(g_hudSpeedTextX, g_hudSpeedTextY);
+	} else {
+		FlightSw_SetRenderTarget(hudTex9, (uint16_t)g_hudSpeedTextSurfaceWidth,
+								 (uint16_t)g_hudSpeedTextSurfaceHeight,
+								 (uint16_t)g_hudSpeedTextSurfaceWidth * g_flight16bppBytesPerPixel);
+	}
+	FlightText_SetClipRect(0, 0, g_hudSpeedTextSurfaceWidth, g_hudSpeedTextSurfaceHeight);
 	FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
 	if (!g_useHardware3D) {
 		g_flightFillClipRectFn();
 	}
-	FlightText_SetColor(0x43u);
+	FlightText_SetColor(0x43);
 	FlightText_SetFontTier(0);
 	FlightText_SetCursor(0, 0);
-}
-
-static __inline void Hud_EndTopTextPanel(void* surface, uint32_t width, uint32_t height, uint16_t dstX,
-										 uint16_t dstY) {
-	if (g_useHardware3D) {
-		(void)surface;
-		(void)width;
-		(void)height;
-		(void)dstX;
-		(void)dstY;
-		FlightText_SetRenderOffset(0, 0);
-		HUD_PANE_POP();
-		return;
-	}
-
-	FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-	Blit16ToFlightSurface(surface, g_flightColorEscapeBypassChar, 0, 0, dstX, dstY, (uint16_t)width,
-						  (uint16_t)height, (uint16_t)(g_flight16bppBytesPerPixel * width));
-	HUD_PANE_POP();
-}
-
-static __inline void Hud_DrawSpeedTextPanel(MobileObject* playerMobj) {
-	uint16_t labelWidth;
-	uint16_t spaceWidth;
-	uint16_t speed;
-
-	speed = (uint16_t)MATH2_fraction(playerMobj->speed, 0x71c7u);
-	Hud_BeginTopTextPanel(HUD_PANE_ARG(XWA_HUD_PANE_TOP_SPEED) hudTex9, g_hudSpeedTextSurfaceWidth,
-						  g_hudSpeedTextSurfaceHeight, g_hudSpeedTextX, g_hudSpeedTextY);
 	FlightText_DrawString(g_strOverlayStrings[1]);
 	labelWidth = FlightText_MeasureStringWidth(g_strOverlayStrings[3]);
-	spaceWidth = FlightText_MeasureStringWidth(" ");
-	FlightText_SetCursor((int16_t)(labelWidth + spaceWidth), 0);
+	FlightText_SetCursor(labelWidth + FlightText_MeasureStringWidth(" "), 0);
 	if (g_players[g_localPlayer].hyperspacePhase == PLAYER_HYPERSPACE_REGION_TRANSFER) {
-		FlightText_DrawDecimalNumber(999u, 3u, 1u);
+		FlightText_DrawDecimalNumber(999, 3, 1);
 		FlightText_DrawString("+");
 	} else {
-		FlightText_DrawDecimalNumber(speed, 3u, 1u);
+		FlightText_DrawDecimalNumber(speed, 3, 1);
 	}
-	Hud_EndTopTextPanel(hudTex9, g_hudSpeedTextSurfaceWidth, g_hudSpeedTextSurfaceHeight,
-						(uint16_t)(g_hudCenterX - 160), 2u);
-}
+	if (g_useHardware3D) {
+		FlightText_SetRenderOffset(0, 0);
+	} else {
+		FlightSw_SetRenderTarget(NULL, 320, 200, 0);
+		Blit16ToFlightSurface(hudTex9, g_flightColorEscapeBypassChar, 0, 0, g_hudCenterX - 160, 2,
+							  g_hudSpeedTextSurfaceWidth, g_hudSpeedTextSurfaceHeight,
+							  g_hudSpeedTextSurfaceWidth * g_flight16bppBytesPerPixel);
+	}
+	XwaSnapshotHud_PopPane();
 
-static __inline void Hud_DrawThrottleTextPanel(CraftData* craft) {
-	uint16_t labelWidth;
-	uint16_t spaceWidth;
-	uint16_t throttlePercent;
-
-	if ((craft->activeHudFeatureMask & 0x40u) == 0) {
-		return;
+	if (craft->activeHudFeatureMask & 0x40) {
+		throttlePercent = craft->throttleSpeed / 655;
+		if (craft->slamActive) {
+			throttlePercent <<= 1;
+		}
+		XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_THROTTLE, g_hudThrottleTextX, g_hudThrottleTextY,
+								g_hudThrottleTextSurfaceWidth, g_hudThrottleTextSurfaceHeight);
+		if (g_useHardware3D) {
+			FlightText_SetRenderOffset(g_hudThrottleTextX, g_hudThrottleTextY);
+		} else {
+			FlightSw_SetRenderTarget(hudTex10, (uint16_t)g_hudThrottleTextSurfaceWidth,
+									 (uint16_t)g_hudThrottleTextSurfaceHeight,
+									 (uint16_t)g_hudThrottleTextSurfaceWidth * g_flight16bppBytesPerPixel);
+		}
+		FlightText_SetClipRect(0, 0, g_hudThrottleTextSurfaceWidth, g_hudThrottleTextSurfaceHeight);
+		FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
+		if (!g_useHardware3D) {
+			g_flightFillClipRectFn();
+		}
+		FlightText_SetColor(0x43);
+		FlightText_SetFontTier(0);
+		FlightText_SetCursor(0, 0);
+		labelWidth = FlightText_MeasureStringWidth(g_strOverlayStrings[3]);
+		FlightText_DrawString(g_strOverlayStrings[3]);
+		FlightText_SetCursor(labelWidth + FlightText_MeasureStringWidth(" "), 0);
+		FlightText_DrawDecimalNumber(throttlePercent, 3, 1);
+		g_flightDrawCharFn('%');
+		if (g_useHardware3D) {
+			FlightText_SetRenderOffset(0, 0);
+		} else {
+			FlightSw_SetRenderTarget(NULL, 320, 200, 0);
+			Blit16ToFlightSurface(hudTex10, g_flightColorEscapeBypassChar, 0, 0, g_hudCenterX - 160, 11,
+								  g_hudThrottleTextSurfaceWidth, g_hudThrottleTextSurfaceHeight,
+								  g_hudThrottleTextSurfaceWidth * g_flight16bppBytesPerPixel);
+		}
+		XwaSnapshotHud_PopPane();
 	}
 
-	throttlePercent = (uint16_t)(craft->throttleSpeed / 655u);
-	if (craft->slamActive != 0) {
-		throttlePercent = (uint16_t)(2u * throttlePercent);
+	Hud_AppendObjectDisplayName(g_players[g_localPlayer].objectIndex, 3);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_CRAFT_NAME, g_hudCraftNameTextX, g_hudCraftNameTextY,
+							g_hudCraftNameTextSurfaceWidth, g_hudCraftNameTextSurfaceHeight);
+	if (g_useHardware3D) {
+		FlightText_SetRenderOffset(g_hudCraftNameTextX, g_hudCraftNameTextY);
+	} else {
+		FlightSw_SetRenderTarget(hudTex11, (uint16_t)g_hudCraftNameTextSurfaceWidth,
+								 (uint16_t)g_hudCraftNameTextSurfaceHeight,
+								 (uint16_t)g_hudCraftNameTextSurfaceWidth * g_flight16bppBytesPerPixel);
 	}
-
-	Hud_BeginTopTextPanel(HUD_PANE_ARG(XWA_HUD_PANE_TOP_THROTTLE) hudTex10, g_hudThrottleTextSurfaceWidth,
-						  g_hudThrottleTextSurfaceHeight, g_hudThrottleTextX, g_hudThrottleTextY);
-	labelWidth = FlightText_MeasureStringWidth(g_strOverlayStrings[3]);
-	FlightText_DrawString(g_strOverlayStrings[3]);
-	spaceWidth = FlightText_MeasureStringWidth(" ");
-	FlightText_SetCursor((int16_t)(labelWidth + spaceWidth), 0);
-	FlightText_DrawDecimalNumber(throttlePercent, 3u, 1u);
-	g_flightDrawCharFn('%');
-	Hud_EndTopTextPanel(hudTex10, g_hudThrottleTextSurfaceWidth, g_hudThrottleTextSurfaceHeight,
-						(uint16_t)(g_hudCenterX - 160), 11u);
-}
-
-static __inline void Hud_DrawCraftNameTextPanel(void) {
-	Hud_AppendObjectDisplayName((uint16_t)g_players[g_localPlayer].objectIndex, 3);
-	Hud_BeginTopTextPanel(HUD_PANE_ARG(XWA_HUD_PANE_TOP_CRAFT_NAME) hudTex11, g_hudCraftNameTextSurfaceWidth,
-						  g_hudCraftNameTextSurfaceHeight, g_hudCraftNameTextX, g_hudCraftNameTextY);
+	FlightText_SetClipRect(0, 0, g_hudCraftNameTextSurfaceWidth, g_hudCraftNameTextSurfaceHeight);
+	FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
+	if (!g_useHardware3D) {
+		g_flightFillClipRectFn();
+	}
+	FlightText_SetColor(0x43);
+	FlightText_SetFontTier(0);
+	FlightText_SetCursor(0, 0);
 	FlightText_DrawString(g_flightTextScratchBuffer);
-	Hud_EndTopTextPanel(hudTex11, g_hudCraftNameTextSurfaceWidth, g_hudCraftNameTextSurfaceHeight,
-						(uint16_t)(g_hudCenterX + 100), 2u);
-}
+	if (g_useHardware3D) {
+		FlightText_SetRenderOffset(0, 0);
+	} else {
+		FlightSw_SetRenderTarget(NULL, 320, 200, 0);
+		Blit16ToFlightSurface(hudTex11, g_flightColorEscapeBypassChar, 0, 0, g_hudCenterX + 100, 2,
+							  g_hudCraftNameTextSurfaceWidth, g_hudCraftNameTextSurfaceHeight,
+							  g_hudCraftNameTextSurfaceWidth * g_flight16bppBytesPerPixel);
+	}
+	XwaSnapshotHud_PopPane();
 
-static __inline int Hud_ShouldUseElapsedMissionClock(void) {
-	return g_provingGroundsModeActive && !g_yardContext.playerChallengeStates[g_localPlayer].finished;
-}
-
-static __inline void Hud_DrawMissionClockTextPanel(void) {
-	uint16_t labelWidth;
-	uint16_t spaceWidth;
-	int useElapsedClock;
-
-	Hud_BeginTopTextPanel(HUD_PANE_ARG(XWA_HUD_PANE_TOP_CLOCK) hudTex12, g_hudMissionClockTextSurfaceWidth,
-						  g_hudMissionClockTextSurfaceHeight, g_hudMissionClockTextX, g_hudMissionClockTextY);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_CLOCK, g_hudMissionClockTextX, g_hudMissionClockTextY,
+							g_hudMissionClockTextSurfaceWidth, g_hudMissionClockTextSurfaceHeight);
+	if (g_useHardware3D) {
+		FlightText_SetRenderOffset(g_hudMissionClockTextX, g_hudMissionClockTextY);
+	} else {
+		FlightSw_SetRenderTarget(hudTex12, (uint16_t)g_hudMissionClockTextSurfaceWidth,
+								 (uint16_t)g_hudMissionClockTextSurfaceHeight,
+								 (uint16_t)g_hudMissionClockTextSurfaceWidth * g_flight16bppBytesPerPixel);
+	}
+	FlightText_SetClipRect(0, 0, g_hudMissionClockTextSurfaceWidth, g_hudMissionClockTextSurfaceHeight);
+	FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
+	if (!g_useHardware3D) {
+		g_flightFillClipRectFn();
+	}
+	FlightText_SetColor(0x43);
+	FlightText_SetFontTier(0);
+	FlightText_SetCursor(0, 0);
 	FlightText_DrawString(g_strOverlayStrings[4]);
 	labelWidth = FlightText_MeasureStringWidth(g_strOverlayStrings[4]);
-	spaceWidth = FlightText_MeasureStringWidth(" ");
-	useElapsedClock = Hud_ShouldUseElapsedMissionClock();
-	FlightText_SetCursor((int16_t)(labelWidth + spaceWidth), 0);
+	FlightText_SetCursor(labelWidth + FlightText_MeasureStringWidth(" "), 0);
+	useElapsedClock = 0;
+	if (g_provingGroundsModeActive && !g_yardContext.playerChallengeStates[g_localPlayer].finished) {
+		useElapsedClock = 1;
+	}
 	if (!g_missionTimeLimitActive || useElapsedClock) {
-		FlightText_DrawDecimalNumber(g_missionElapsedClock.minutes, 2u, 1u);
+		FlightText_DrawDecimalNumber(g_missionElapsedClock.time[1], 2, 1);
 	} else {
-		FlightText_DrawDecimalNumber(g_missionCountdownClock.minutes, 2u, 2u);
+		FlightText_DrawDecimalNumber(g_missionCountdownClock.time[1], 2, 2);
 	}
 	g_flightDrawCharFn(':');
 	if (!g_missionTimeLimitActive || useElapsedClock) {
-		FlightText_DrawDecimalNumber(g_missionElapsedClock.seconds, 2u, 2u);
+		FlightText_DrawDecimalNumber(g_missionElapsedClock.time[2], 2, 2);
 	} else {
-		FlightText_DrawDecimalNumber(g_missionCountdownClock.seconds, 2u, 2u);
+		FlightText_DrawDecimalNumber(g_missionCountdownClock.time[2], 2, 2);
 	}
-	Hud_EndTopTextPanel(hudTex12, g_hudMissionClockTextSurfaceWidth, g_hudMissionClockTextSurfaceHeight,
-						(uint16_t)g_hudMissionClockTextX, (uint16_t)g_hudMissionClockTextY);
-}
+	if (g_useHardware3D) {
+		FlightText_SetRenderOffset(0, 0);
+	} else {
+		FlightSw_SetRenderTarget(NULL, 320, 200, 0);
+		Blit16ToFlightSurface(hudTex12, g_flightColorEscapeBypassChar, 0, 0, g_hudMissionClockTextX,
+							  g_hudMissionClockTextY, g_hudMissionClockTextSurfaceWidth,
+							  g_hudMissionClockTextSurfaceHeight,
+							  g_hudMissionClockTextSurfaceWidth * g_flight16bppBytesPerPixel);
+	}
+	XwaSnapshotHud_PopPane();
 
-static __inline void Hud_DrawProvingGroundStatusTextPanel(void) {
-	YardPlayerChallengeState* state;
-	uint16_t nowSeconds;
+	if (g_provingGroundsModeActive) {
+		XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_PROVING_STATUS, g_hudProvingGroundStatusTextX,
+								g_hudProvingGroundStatusTextY, g_hudProvingGroundStatusTextSurfaceWidth,
+								g_hudProvingGroundStatusTextSurfaceHeight);
+		if (g_useHardware3D) {
+			FlightText_SetRenderOffset(g_hudProvingGroundStatusTextX, g_hudProvingGroundStatusTextY);
+		} else {
+			FlightSw_SetRenderTarget(hudTex15, (uint16_t)g_hudProvingGroundStatusTextSurfaceWidth,
+									 (uint16_t)g_hudProvingGroundStatusTextSurfaceHeight,
+									 (uint16_t)g_hudProvingGroundStatusTextSurfaceWidth *
+										 g_flight16bppBytesPerPixel);
+		}
+		FlightText_SetClipRect(0, 0, g_hudProvingGroundStatusTextSurfaceWidth,
+							   g_hudProvingGroundStatusTextSurfaceHeight);
+		FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
+		if (!g_useHardware3D) {
+			g_flightFillClipRectFn();
+		}
+		FlightText_SetFontTier(0);
+		FlightText_SetCursor(0, 0);
+		nowSeconds = Mission_GameTimeToSeconds(g_missionElapsedClock.time[0], g_missionElapsedClock.time[1],
+											   g_missionElapsedClock.time[2]);
+		if (g_yardContext.playerChallengeStates[g_localPlayer].penaltyUntilSeconds > nowSeconds) {
+			FlightText_SetColor(0x43);
+			FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_YARD_HUD_PENALTY]);
+			FlightText_DrawString(":  ");
+			FlightText_DrawDecimalNumber(
+				g_yardContext.playerChallengeStates[g_localPlayer].penaltyUntilSeconds - nowSeconds, 4, 1);
+		} else if (g_yardContext.playerChallengeStates[g_localPlayer].finished) {
+			FlightText_SetColor(0x4b);
+			minutes = g_yardContext.playerChallengeStates[g_localPlayer].finishTimeSeconds / 60;
+			seconds = g_yardContext.playerChallengeStates[g_localPlayer].finishTimeSeconds % 60;
+			FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_COMPLETED]);
+			FlightText_DrawDecimalNumber(minutes, 2, 1);
+			g_flightDrawCharFn(':');
+			FlightText_DrawDecimalNumber(seconds, 2, 2);
+		} else if (g_yardChallengeMode < 6) {
+			FlightText_SetColor(0x4a);
+			FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_YARD_HUD_RINGS]);
+			FlightText_DrawDecimalNumber(
+				g_yardContext.playerChallengeStates[g_localPlayer].remainingCheckpointCount, 3, 1);
+			FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_YARD_HUD_LAPS]);
+			FlightText_DrawDecimalNumber(g_yardContext.playerChallengeStates[g_localPlayer].lapsRemaining, 3,
+										 1);
+		} else if (g_yardContext.playerChallengeStates[g_localPlayer].carriedObjectPickedUp) {
+			FlightText_SetColor(0x4b);
+			FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_YARD_HUD_GOT_R2]);
+		}
+		FlightText_SetColor(0x43);
+		if (g_useHardware3D) {
+			FlightText_SetRenderOffset(0, 0);
+		} else {
+			FlightSw_SetRenderTarget(NULL, 320, 200, 0);
+			Blit16ToFlightSurface(hudTex15, g_flightColorEscapeBypassChar, 0, 0, 275, 11,
+								  g_hudProvingGroundStatusTextSurfaceWidth,
+								  g_hudProvingGroundStatusTextSurfaceHeight,
+								  g_hudProvingGroundStatusTextSurfaceWidth * g_flight16bppBytesPerPixel);
+		}
+		XwaSnapshotHud_PopPane();
+	}
 
 	if (!g_provingGroundsModeActive) {
-		return;
-	}
-
-	state = &g_yardContext.playerChallengeStates[g_localPlayer];
-	nowSeconds = (uint16_t)Mission_GameTimeToSeconds(
-		g_missionElapsedClock.hours, g_missionElapsedClock.minutes, g_missionElapsedClock.seconds);
-	Hud_BeginTopTextPanel(HUD_PANE_ARG(XWA_HUD_PANE_TOP_PROVING_STATUS) hudTex15,
-						  g_hudProvingGroundStatusTextSurfaceWidth, g_hudProvingGroundStatusTextSurfaceHeight,
-						  g_hudProvingGroundStatusTextX, g_hudProvingGroundStatusTextY);
-	if (state->penaltyUntilSeconds <= nowSeconds) {
-		if (state->finished) {
-			int minutes;
-			int seconds;
-
-			minutes = state->finishTimeSeconds / 60;
-			seconds = state->finishTimeSeconds % 60;
-			FlightText_SetColor(0x4Bu);
-			FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_COMPLETED]);
-			FlightText_DrawDecimalNumber((uint16_t)minutes, 2u, 1u);
-			g_flightDrawCharFn(':');
-			FlightText_DrawDecimalNumber((uint16_t)seconds, 2u, 2u);
-		} else if (g_yardChallengeMode >= 6u) {
-			if (state->carriedObjectPickedUp) {
-				FlightText_SetColor(0x4Bu);
-				FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_YARD_HUD_GOT_R2]);
+		warheadLauncherCount = craft->warheadLauncherCount;
+		objectType = g_objectTable[g_players[g_localPlayer].objectIndex].objectType;
+		if (objectType != OBJ_None) {
+			modelIndex = GetModelDefIndexFromType(objectType);
+			if (modelIndex != 0xffff) {
+				launcherSlotCount = g_modelDefs[modelIndex].warheadLauncherSlotCount[0] +
+									g_modelDefs[modelIndex].warheadLauncherSlotCount[1];
+				if (warheadLauncherCount == 0 || launcherSlotCount == 0) {
+					XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_WEAPONS, g_hudWarheadCountTextX,
+											g_hudWarheadCountTextY, g_hudWarheadCountTextSurfaceWidth,
+											g_hudWarheadCountTextSurfaceHeight);
+					if (g_useHardware3D) {
+						FlightText_SetRenderOffset(g_hudWarheadCountTextX, g_hudWarheadCountTextY);
+					} else {
+						FlightSw_SetRenderTarget(hudTex6, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
+												 (uint16_t)g_hudWarheadCountTextSurfaceHeight,
+												 (uint16_t)g_hudWarheadCountTextSurfaceWidth *
+													 g_flight16bppBytesPerPixel);
+					}
+					FlightText_SetClipRect(0, 0, g_hudWarheadCountTextSurfaceWidth,
+										   g_hudWarheadCountTextSurfaceHeight);
+					FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
+					if (!g_useHardware3D) {
+						g_flightFillClipRectFn();
+					}
+					FlightText_SetColor(0x43);
+					FlightText_SetFontTier(0);
+					FlightText_SetCursor(0, 0);
+					FlightText_DrawDecimalNumber(0, 2, 1);
+					if (g_useHardware3D) {
+						FlightText_SetRenderOffset(0, 0);
+					} else {
+						FlightSw_SetRenderTarget(NULL, 320, 200, 0);
+						Blit16ToFlightSurface(hudTex6, g_flightColorEscapeBypassChar, 0, 0, g_hudCenterX - 25,
+											  11, g_hudWarheadCountTextSurfaceWidth,
+											  g_hudWarheadCountTextSurfaceHeight,
+											  g_hudWarheadCountTextSurfaceWidth * g_flight16bppBytesPerPixel);
+					}
+					XwaSnapshotHud_PopPane();
+				} else if (warheadLauncherCount == 1) {
+					XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_WEAPONS, g_hudWarheadCountTextX,
+											g_hudWarheadCountTextY, g_hudWarheadCountTextSurfaceWidth,
+											g_hudWarheadCountTextSurfaceHeight);
+					if (g_useHardware3D) {
+						FlightText_SetRenderOffset(g_hudWarheadCountTextX, g_hudWarheadCountTextY);
+					} else {
+						FlightSw_SetRenderTarget(hudTex6, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
+												 (uint16_t)g_hudWarheadCountTextSurfaceHeight,
+												 (uint16_t)g_hudWarheadCountTextSurfaceWidth *
+													 g_flight16bppBytesPerPixel);
+					}
+					FlightText_SetClipRect(0, 0, g_hudWarheadCountTextSurfaceWidth,
+										   g_hudWarheadCountTextSurfaceHeight);
+					FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
+					if (!g_useHardware3D) {
+						g_flightFillClipRectFn();
+					}
+					FlightText_SetColor(0x43);
+					FlightText_SetFontTier(0);
+					g_flightTextShadowEnabled = 0;
+					FlightText_SetCursor(0, 0);
+					FlightText_DrawDecimalNumber(
+						craft->warheadData[g_modelDefs[modelIndex].warheadLauncherFirstSlot[0]].count, 2, 1);
+					FlightText_SetCursor(FlightText_MeasureStringWidth("00 "), 0);
+					FlightText_DrawString(":");
+					FlightText_SetCursor(FlightText_MeasureStringWidth("00 : "), 0);
+					FlightText_DrawDecimalNumber(
+						craft->warheadData[g_modelDefs[modelIndex].warheadLauncherLastSlot[0]].count, 2, 1);
+					if (g_useHardware3D) {
+						FlightText_SetRenderOffset(0, 0);
+					} else {
+						FlightSw_SetRenderTarget(NULL, 320, 200, 0);
+						Blit16ToFlightSurface(hudTex6, g_flightColorEscapeBypassChar, 0, 0, g_hudCenterX - 25,
+											  11, g_hudWarheadCountTextSurfaceWidth,
+											  g_hudWarheadCountTextSurfaceHeight,
+											  g_hudWarheadCountTextSurfaceWidth * g_flight16bppBytesPerPixel);
+					}
+					XwaSnapshotHud_PopPane();
+				} else if (warheadLauncherCount == 2) {
+					XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_WEAPONS, g_hudDualWarheadCountTextX,
+											g_hudWarheadCountTextY, g_hudWarheadCountTextSurfaceWidth,
+											g_hudWarheadCountTextSurfaceHeight);
+					if (g_useHardware3D) {
+						FlightText_SetRenderOffset(g_hudDualWarheadCountTextX, g_hudWarheadCountTextY);
+					} else {
+						FlightSw_SetRenderTarget(hudTex6, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
+												 (uint16_t)g_hudWarheadCountTextSurfaceHeight,
+												 (uint16_t)g_hudWarheadCountTextSurfaceWidth *
+													 g_flight16bppBytesPerPixel);
+					}
+					FlightText_SetClipRect(0, 0, g_hudWarheadCountTextSurfaceWidth,
+										   g_hudWarheadCountTextSurfaceHeight);
+					FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
+					if (!g_useHardware3D) {
+						g_flightFillClipRectFn();
+					}
+					FlightText_SetColor(0x43);
+					FlightText_SetFontTier(0);
+					FlightText_SetCursor(0, 0);
+					FlightText_DrawDecimalNumber(
+						craft->warheadData[g_modelDefs[modelIndex].warheadLauncherFirstSlot[0]].count, 2, 1);
+					cursorX = FlightText_MeasureStringWidth("00");
+					FlightText_SetCursor(cursorX, 0);
+					FlightText_DrawString(":");
+					cursorX += FlightText_MeasureStringWidth(":");
+					FlightText_SetCursor(cursorX, 0);
+					FlightText_DrawDecimalNumber(
+						craft->warheadData[g_modelDefs[modelIndex].warheadLauncherLastSlot[0]].count, 2, 1);
+					cursorX += FlightText_MeasureStringWidth("00") + FlightText_MeasureStringWidth("-");
+					FlightText_SetCursor(cursorX, 0);
+					FlightText_DrawDecimalNumber(
+						craft->warheadData[g_modelDefs[modelIndex].warheadLauncherFirstSlot[1]].count, 2, 1);
+					cursorX += FlightText_MeasureStringWidth("00");
+					FlightText_SetCursor(cursorX, 0);
+					FlightText_DrawString(":");
+					cursorX += FlightText_MeasureStringWidth(":");
+					FlightText_SetCursor(cursorX, 0);
+					FlightText_DrawDecimalNumber(
+						craft->warheadData[g_modelDefs[modelIndex].warheadLauncherLastSlot[1]].count, 2, 1);
+					if (g_useHardware3D) {
+						FlightText_SetRenderOffset(0, 0);
+					} else {
+						FlightSw_SetRenderTarget(NULL, 320, 200, 0);
+						Blit16ToFlightSurface(hudTex6, g_flightColorEscapeBypassChar, 0, 0, g_hudCenterX - 32,
+											  11, g_hudWarheadCountTextSurfaceWidth,
+											  g_hudWarheadCountTextSurfaceHeight,
+											  g_hudWarheadCountTextSurfaceWidth * g_flight16bppBytesPerPixel);
+					}
+					XwaSnapshotHud_PopPane();
+				}
 			}
-		} else {
-			FlightText_SetColor(0x4Au);
-			FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_YARD_HUD_RINGS]);
-			FlightText_DrawDecimalNumber((uint16_t)state->remainingCheckpointCount, 3u, 1u);
-			FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_YARD_HUD_LAPS]);
-			FlightText_DrawDecimalNumber((uint16_t)state->lapsRemaining, 3u, 1u);
 		}
-	} else {
-		FlightText_SetColor(0x43u);
-		FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_YARD_HUD_PENALTY]);
-		FlightText_DrawString(":  ");
-		FlightText_DrawDecimalNumber((uint16_t)((uint16_t)state->penaltyUntilSeconds - nowSeconds), 4u, 1u);
+
+		cmAmmoCount = craft->cmAmmoCount;
+		XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_COUNTERMEASURE, g_hudCountermeasureCountTextX,
+								g_hudCountermeasureCountTextY, g_hudCountermeasureCountTextSurfaceWidth,
+								g_hudCountermeasureCountTextSurfaceHeight);
+		if (g_useHardware3D) {
+			FlightText_SetRenderOffset(g_hudCountermeasureCountTextX, g_hudCountermeasureCountTextY);
+		} else {
+			FlightSw_SetRenderTarget(hudTex13, (uint16_t)g_hudCountermeasureCountTextSurfaceWidth,
+									 (uint16_t)g_hudCountermeasureCountTextSurfaceHeight,
+									 (uint16_t)g_hudCountermeasureCountTextSurfaceWidth *
+										 g_flight16bppBytesPerPixel);
+		}
+		FlightText_SetClipRect(0, 0, g_hudCountermeasureCountTextSurfaceWidth,
+							   g_hudCountermeasureCountTextSurfaceHeight);
+		FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
+		if (!g_useHardware3D) {
+			g_flightFillClipRectFn();
+		}
+		FlightText_SetColor(0x43);
+		FlightText_SetFontTier(0);
+		FlightText_SetCursor(0, 0);
+		FlightText_DrawDecimalNumber(cmAmmoCount, 2, 1);
+		if (g_useHardware3D) {
+			FlightText_SetRenderOffset(0, 0);
+		} else {
+			FlightSw_SetRenderTarget(NULL, 320, 200, 0);
+			Blit16ToFlightSurface(hudTex13, g_flightColorEscapeBypassChar, 0, 0, g_hudCenterX + 47, 11,
+								  g_hudCountermeasureCountTextSurfaceWidth,
+								  g_hudCountermeasureCountTextSurfaceHeight,
+								  g_hudCountermeasureCountTextSurfaceWidth * g_flight16bppBytesPerPixel);
+		}
+		XwaSnapshotHud_PopPane();
+
+		if (!g_provingGroundsModeActive && !g_useHardware3D) {
+			Hud_SetupResourceData(10000, 4900);
+			Hud_DrawImageToDIB(g_hudCenterX - 62, 10);
+			Hud_SetupResourceData(10000, 5000);
+			Hud_DrawImageToDIB(g_hudCenterX + 20, 10);
+		}
 	}
-	FlightText_SetColor(0x43u);
-	Hud_EndTopTextPanel(hudTex15, g_hudProvingGroundStatusTextSurfaceWidth,
-						g_hudProvingGroundStatusTextSurfaceHeight, 0x113u, 11u);
 }
 
+// FUNCTION: XWA 0x475A20
 void Hud_DrawRadarBlips(void) {
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	CraftData* playerCraft;
 	uint32_t objIdx;
 
-	debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
 #ifdef XWA_MODERN
 	XwaSnapshotHud_BeginRadar(g_radarEllipseClampRadius);
 #endif
-	playerCraft = Hud_GetCraftPointerInlinedWithDebug(debugOutput);
+	playerCraft = Hud_GetCraftPointer();
 	if (playerCraft == NULL) {
-		debugOutput("NULL craft data pointer in DrawRadarBlips()!\n");
+		OutputDebugStringA("NULL craft data pointer in DrawRadarBlips()!\n");
 		return;
 	}
 
@@ -9518,11 +9294,11 @@ void Hud_DrawRadarBlips(void) {
 		return;
 	}
 
-	g_radarForePrevBlipCount = g_radarForeBlipCount.lowWord;
-	g_radarAftPrevBlipCount = g_radarAftBlipCount.lowWord;
+	g_radarForePrevBlipCount = g_radarForeBlipCount;
+	g_radarAftPrevBlipCount = g_radarAftBlipCount;
 	g_radarTargetMarkerRestoreX = g_radarTargetMarkerDrawX;
-	g_radarAftBlipCount.lowWord = 0;
-	g_radarForeBlipCount.lowWord = 0;
+	g_radarAftBlipCount = 0;
+	g_radarForeBlipCount = 0;
 	g_radarTargetMarkerRestoreY = g_radarTargetMarkerDrawY;
 	if (g_radarBlipBufferParity) {
 		g_radarForeEraseBlips = g_radarForeBlipBufferB;
@@ -9591,14 +9367,14 @@ void Hud_DrawRadarBlips(void) {
 	if (g_radarForePrevBlipCount && !g_useHardware3D) {
 		g_flightDrawPointArrayMaskedFn(&g_radarForeEraseBlips->x, g_radarForePrevBlipCount);
 	}
-	if (g_radarForeBlipCount.lowWord) {
-		g_flightDrawPointArrayFn(&g_radarForeDrawBlips->x, g_radarForeBlipCount.lowWord);
+	if (g_radarForeBlipCount) {
+		g_flightDrawPointArrayFn(&g_radarForeDrawBlips->x, g_radarForeBlipCount);
 	}
 	if (g_radarAftPrevBlipCount && !g_useHardware3D) {
 		g_flightDrawPointArrayMaskedFn(&g_radarAftEraseBlips->x, g_radarAftPrevBlipCount);
 	}
-	if (g_radarAftBlipCount.lowWord) {
-		g_flightDrawPointArrayFn(&g_radarAftDrawBlips->x, g_radarAftBlipCount.lowWord);
+	if (g_radarAftBlipCount) {
+		g_flightDrawPointArrayFn(&g_radarAftDrawBlips->x, g_radarAftBlipCount);
 	}
 
 	if (g_players[g_localPlayer].currentTargetObjectIdx != 0xffffu) {
@@ -9639,25 +9415,25 @@ void Hud_AddBlipToRadar(uint16_t targetObjIdx) {
 	}
 
 	if (g_players[g_localPlayer].currentSeatIdx) {
-		depth = Xwa_Q15MulReuseFirstSlot(relWorldX, g_players[g_localPlayer].turretCamMat[0]) +
-				Xwa_Q15MulReuseFirstSlot(relWorldY, g_players[g_localPlayer].turretCamMat[1]) +
-				Xwa_Q15MulReuseFirstSlot(relWorldZ, g_players[g_localPlayer].turretCamMat[2]);
-		radarRelX = Xwa_Q15MulReuseFirstSlot(relWorldX, g_players[g_localPlayer].turretCamMat[3]) +
-					Xwa_Q15MulReuseFirstSlot(relWorldY, g_players[g_localPlayer].turretCamMat[4]) +
-					Xwa_Q15MulReuseFirstSlot(relWorldZ, g_players[g_localPlayer].turretCamMat[5]);
-		radarRelY = Xwa_Q15MulReuseFirstSlot(relWorldX, g_players[g_localPlayer].turretCamMat[6]) +
-					Xwa_Q15MulReuseFirstSlot(relWorldY, g_players[g_localPlayer].turretCamMat[7]) +
-					Xwa_Q15MulReuseFirstSlot(relWorldZ, g_players[g_localPlayer].turretCamMat[8]);
+		depth = Math_MulQ15(relWorldX, g_players[g_localPlayer].turretCamMat[0]) +
+				Math_MulQ15(relWorldY, g_players[g_localPlayer].turretCamMat[1]) +
+				Math_MulQ15(relWorldZ, g_players[g_localPlayer].turretCamMat[2]);
+		radarRelX = Math_MulQ15(relWorldX, g_players[g_localPlayer].turretCamMat[3]) +
+					Math_MulQ15(relWorldY, g_players[g_localPlayer].turretCamMat[4]) +
+					Math_MulQ15(relWorldZ, g_players[g_localPlayer].turretCamMat[5]);
+		radarRelY = Math_MulQ15(relWorldX, g_players[g_localPlayer].turretCamMat[6]) +
+					Math_MulQ15(relWorldY, g_players[g_localPlayer].turretCamMat[7]) +
+					Math_MulQ15(relWorldZ, g_players[g_localPlayer].turretCamMat[8]);
 	} else {
-		depth = Xwa_Q15MulReuseFirstSlot(relWorldX, g_objectTable[playerObjIdx].mobj->cachedFwdX) +
-				Xwa_Q15MulReuseFirstSlot(relWorldY, g_objectTable[playerObjIdx].mobj->cachedFwdY) +
-				Xwa_Q15MulReuseFirstSlot(relWorldZ, g_objectTable[playerObjIdx].mobj->cachedFwdZ);
-		radarRelX = Xwa_Q15MulReuseFirstSlot(relWorldX, g_objectTable[playerObjIdx].mobj->cachedSideX) +
-					Xwa_Q15MulReuseFirstSlot(relWorldY, g_objectTable[playerObjIdx].mobj->cachedSideY) +
-					Xwa_Q15MulReuseFirstSlot(relWorldZ, g_objectTable[playerObjIdx].mobj->cachedSideZ);
-		radarRelY = -(Xwa_Q15MulReuseFirstSlot(relWorldX, g_objectTable[playerObjIdx].mobj->cachedUpX) +
-					  Xwa_Q15MulReuseFirstSlot(relWorldY, g_objectTable[playerObjIdx].mobj->cachedUpY) +
-					  Xwa_Q15MulReuseFirstSlot(relWorldZ, g_objectTable[playerObjIdx].mobj->cachedUpZ));
+		depth = Math_MulQ15(relWorldX, g_objectTable[playerObjIdx].mobj->cachedFwdX) +
+				Math_MulQ15(relWorldY, g_objectTable[playerObjIdx].mobj->cachedFwdY) +
+				Math_MulQ15(relWorldZ, g_objectTable[playerObjIdx].mobj->cachedFwdZ);
+		radarRelX = Math_MulQ15(relWorldX, g_objectTable[playerObjIdx].mobj->cachedSideX) +
+					Math_MulQ15(relWorldY, g_objectTable[playerObjIdx].mobj->cachedSideY) +
+					Math_MulQ15(relWorldZ, g_objectTable[playerObjIdx].mobj->cachedSideZ);
+		radarRelY = -(Math_MulQ15(relWorldX, g_objectTable[playerObjIdx].mobj->cachedUpX) +
+					  Math_MulQ15(relWorldY, g_objectTable[playerObjIdx].mobj->cachedUpY) +
+					  Math_MulQ15(relWorldZ, g_objectTable[playerObjIdx].mobj->cachedUpZ));
 	}
 
 	if (depth < 0) {
@@ -9724,7 +9500,7 @@ void Hud_AddBlipToRadar(uint16_t targetObjIdx) {
 		uint16_t blipX;
 
 #ifdef XWA_MODERN
-		uint16_t blipIdx = g_radarForeBlipCount.lowWord;
+		uint16_t blipIdx = g_radarForeBlipCount;
 		if (blipIdx + 1u < XwaObjectLimits_RadarBlips()) {
 			XwaSnapshotHud_NoteRadarBlip(targetObjIdx, g_objectTable[targetObjIdx].objectSignature, 0,
 										 targetObjIdx ==
@@ -9741,22 +9517,22 @@ void Hud_AddBlipToRadar(uint16_t targetObjIdx) {
 		if (radary < 0) {
 			radary = 0;
 		}
-		g_radarForeDrawBlips[(uint16_t)g_radarForeBlipCount.value].x = blipX;
-		g_radarForeDrawBlips[(uint16_t)g_radarForeBlipCount.value].y = (uint16_t)radary;
-		g_radarForeDrawBlips[(uint16_t)g_radarForeBlipCount.value].color = (uint16_t)color;
-		g_radarForeBlipCount.lowWord += 1;
+		g_radarForeDrawBlips[g_radarForeBlipCount].x = blipX;
+		g_radarForeDrawBlips[g_radarForeBlipCount].y = (uint16_t)radary;
+		g_radarForeDrawBlips[g_radarForeBlipCount].color = (uint16_t)color;
+		g_radarForeBlipCount += 1;
 #ifdef XWA_MODERN
-		if (g_radarForeBlipCount.lowWord == XwaObjectLimits_RadarBlips()) {
-			g_radarForeBlipCount.lowWord = (uint16_t)(XwaObjectLimits_RadarBlips() - 1u);
+		if (g_radarForeBlipCount == XwaObjectLimits_RadarBlips()) {
+			g_radarForeBlipCount = (uint16_t)(XwaObjectLimits_RadarBlips() - 1u);
 		}
 #else
-		if (g_radarForeBlipCount.lowWord == 48u) {
-			g_radarForeBlipCount.lowWord = 47;
+		if (g_radarForeBlipCount == 48u) {
+			g_radarForeBlipCount = 47;
 		}
 #endif
 	} else if (!foreRadar && g_hudElementEnabled[2].enabled) {
 #ifdef XWA_MODERN
-		uint16_t blipIdx = g_radarAftBlipCount.lowWord;
+		uint16_t blipIdx = g_radarAftBlipCount;
 		if (blipIdx + 1u < XwaObjectLimits_RadarBlips()) {
 			XwaSnapshotHud_NoteRadarBlip(targetObjIdx, g_objectTable[targetObjIdx].objectSignature, 1,
 										 targetObjIdx ==
@@ -9772,17 +9548,17 @@ void Hud_AddBlipToRadar(uint16_t targetObjIdx) {
 		if (radary < 0) {
 			radary = 0;
 		}
-		g_radarAftDrawBlips[(uint16_t)g_radarAftBlipCount.value].x = (uint16_t)radarx;
-		g_radarAftDrawBlips[(uint16_t)g_radarAftBlipCount.value].y = (uint16_t)radary;
-		g_radarAftDrawBlips[(uint16_t)g_radarAftBlipCount.value].color = (uint16_t)color;
-		g_radarAftBlipCount.lowWord += 1;
+		g_radarAftDrawBlips[g_radarAftBlipCount].x = (uint16_t)radarx;
+		g_radarAftDrawBlips[g_radarAftBlipCount].y = (uint16_t)radary;
+		g_radarAftDrawBlips[g_radarAftBlipCount].color = (uint16_t)color;
+		g_radarAftBlipCount += 1;
 #ifdef XWA_MODERN
-		if (g_radarAftBlipCount.lowWord == XwaObjectLimits_RadarBlips()) {
-			g_radarAftBlipCount.lowWord = (uint16_t)(XwaObjectLimits_RadarBlips() - 1u);
+		if (g_radarAftBlipCount == XwaObjectLimits_RadarBlips()) {
+			g_radarAftBlipCount = (uint16_t)(XwaObjectLimits_RadarBlips() - 1u);
 		}
 #else
-		if (g_radarAftBlipCount.lowWord == 48u) {
-			g_radarAftBlipCount.lowWord = 47;
+		if (g_radarAftBlipCount == 48u) {
+			g_radarAftBlipCount = 47;
 		}
 #endif
 	}
@@ -9825,8 +9601,8 @@ void Hud_UpdateShieldPercentLabels(void) {
 	if (((*playerMobileObject)->pCraft->activeHudFeatureMask & 0x20u) == 0) {
 		return;
 	}
-	HUD_PANE_PUSH(XWA_HUD_PANE_LEFT_SUBSYSTEM, 0, 0, (int)(40.0f * g_flightHudScaleFactor),
-				  (int)(200.0f * g_flightHudScaleFactor));
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_LEFT_SUBSYSTEM, 0, 0, (int)(40.0f * g_flightHudScaleFactor),
+							(int)(200.0f * g_flightHudScaleFactor));
 
 	FlightText_SetClipRect(0, 0,
 						   (uint16_t)(int)((double)(uint16_t)g_hudShieldPercentTextSurfaceWidth *
@@ -9947,20 +9723,18 @@ void Hud_UpdateShieldPercentLabels(void) {
 							  (uint16_t)width, (uint16_t)g_hudShieldPercentTextSurfaceHeight,
 							  width * g_flight16bppBytesPerPixel);
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x476940
 void Hud_UpdateWarheadCnt(void) {
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	CraftData* craft;
 	uint16_t objectType;
 	int16_t modelIndex;
 
-	debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-	craft = Hud_GetCraftPointerInlinedWithDebug(debugOutput);
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		debugOutput("NULL Craft Data Pointer in UpdateWarheadCnt()!\n");
+		OutputDebugStringA("NULL Craft Data Pointer in UpdateWarheadCnt()!\n");
 		return;
 	}
 
@@ -10002,7 +9776,6 @@ void Hud_UpdateWarheadCnt(void) {
 
 // FUNCTION: XWA 0x476AA0
 void Hud_OutputWarheadCount(uint16_t warheadSlotIdx, int16_t displaySlot, int16_t warheadBank) {
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	int16_t padlockYaw;
 	int16_t padlockPitch;
 	uint16_t objectType;
@@ -10016,20 +9789,19 @@ void Hud_OutputWarheadCount(uint16_t warheadSlotIdx, int16_t displaySlot, int16_
 	int16_t highlightTier;
 	uint8_t warheadFlags;
 
-	debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-	craft = Hud_GetCraftPointerInlinedWithDebug(debugOutput);
+	craft = Hud_GetCraftPointer();
 	if (craft == NULL) {
-		debugOutput("NULL Craft data pointer in OutputWarheadCount()!\n");
+		OutputDebugStringA("NULL Craft data pointer in OutputWarheadCount()!\n");
 		return;
 	}
 
 	padlockYaw = g_players[g_localPlayer].lookYawOffset;
-	if (Hud_AbsLookDegreesFromOffset(padlockYaw) >= 10) {
+	if (abs(padlockYaw / 182) >= 10) {
 		return;
 	}
 
 	padlockPitch = g_players[g_localPlayer].lookPitchOffset;
-	if (Hud_AbsLookDegreesFromOffset(padlockPitch) >= 10) {
+	if (abs(padlockPitch / 182) >= 10) {
 		return;
 	}
 
@@ -10093,8 +9865,9 @@ void Hud_OutputWarheadCount(uint16_t warheadSlotIdx, int16_t displaySlot, int16_
 	if (!count) {
 		return;
 	}
-	HUD_RELATIVE_PANE_PUSH(XWA_HUD_PANE_RETICLE_COUNTS, g_reticleDrawX, g_reticleDrawY,
-						   g_hudReticleWarheadCountSurfaceWidth, g_hudReticleWarheadCountSurfaceHeight);
+	XwaSnapshotHud_PushRelativePane(XWA_HUD_PANE_RETICLE_COUNTS, g_reticleDrawX, g_reticleDrawY,
+									g_hudReticleWarheadCountSurfaceWidth,
+									g_hudReticleWarheadCountSurfaceHeight);
 
 	if (g_players[g_localPlayer].selectedWeaponMode != 1) {
 		highlightTier = 1;
@@ -10151,17 +9924,7 @@ void Hud_OutputWarheadCount(uint16_t warheadSlotIdx, int16_t displaySlot, int16_
 								  (uint16_t)g_hudReticleWarheadCountSurfaceHeight, sourcePitch);
 		}
 	}
-	HUD_PANE_POP();
-}
-
-static void Hud_DrawThreatIndicatorSprite(uint16_t spriteId, int offsetX, int offsetY) {
-	int drawX;
-	int drawY;
-
-	Hud_SetupResourceData(10000, spriteId);
-	drawX = g_reticleDrawX - ((uint16_t)g_curImageWidth >> 1) + offsetX;
-	drawY = g_reticleDrawY - ((uint16_t)g_curImageHeight >> 1) + offsetY;
-	Hud_DrawImageToDIB(drawX, drawY);
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x476FB0
@@ -10234,8 +9997,8 @@ void Hud_UpdateThreatIndicators(void) {
 				int currentSeconds;
 
 				currentSeconds =
-					Mission_GameTimeToSeconds(g_missionElapsedClock.hours, g_missionElapsedClock.minutes,
-											  g_missionElapsedClock.seconds);
+					Mission_GameTimeToSeconds(g_missionElapsedClock.time[0], g_missionElapsedClock.time[1],
+											  g_missionElapsedClock.time[2]);
 				if ((uint16_t)currentSeconds - localCraft->lastHitTimestamp < 5) {
 					laserThreatState = 1;
 				}
@@ -10385,59 +10148,95 @@ void Hud_UpdateThreatIndicators(void) {
 
 // FUNCTION: XWA 0x477600
 void Hud_DrawThreatIndicator2D(HudThreatIndicatorSlot indicatorSlot, int state) {
-	enum { HUD_THREAT_2D_ALERT_FRAME_OFFSET = 100, HUD_THREAT_2D_LOCK_FRAME_OFFSET = 200 };
-
-	PlayerData* player;
-	int laserMode;
+	uint8_t laserMode;
 	int frameOffset;
+	int16_t drawX;
+	int16_t drawY;
 
-	player = &g_players[g_localPlayer];
-	if (Hud_AbsLookDegreesFromOffset(player->lookYawOffset) >= 45 ||
-		Hud_AbsLookDegreesFromOffset(player->lookPitchOffset) >= 45) {
-		return;
+	laserMode = 0;
+	if (g_players[g_localPlayer].selectedWeaponMode == 0) {
+		laserMode = 1;
 	}
 
-	laserMode = player->selectedWeaponMode == 0;
-	if (indicatorSlot == g_hudThreatIndicatorSlotLaser) {
-		frameOffset = state != 0 ? HUD_THREAT_2D_ALERT_FRAME_OFFSET : 0;
-		if (laserMode) {
-			Hud_DrawThreatIndicatorSprite((uint16_t)(10700 + frameOffset), -18, -28);
-		} else {
-			Hud_DrawThreatIndicatorSprite((uint16_t)(11600 + frameOffset), -19, -34);
+	if (abs(g_players[g_localPlayer].lookYawOffset / 182) < 45 &&
+		abs(g_players[g_localPlayer].lookPitchOffset / 182) < 45) {
+		if (indicatorSlot == g_hudThreatIndicatorSlotLaser) {
+			if (state != 0) {
+				frameOffset = 100;
+			} else {
+				frameOffset = 0;
+			}
+			if (laserMode) {
+				Hud_SetupResourceData(10000, frameOffset + 10700);
+				drawX = g_reticleCenterX - (g_curImageWidth >> 1) - 18;
+				drawY = g_reticleCenterY - (g_curImageHeight >> 1) - 28;
+			} else {
+				Hud_SetupResourceData(10000, frameOffset + 11600);
+				drawX = g_reticleCenterX - (g_curImageWidth >> 1) - 19;
+				drawY = g_reticleCenterY - (g_curImageHeight >> 1) - 34;
+			}
+			drawX += g_reticleDrawX - g_reticleCenterX;
+			drawY += g_reticleDrawY - g_reticleCenterY;
+			Hud_DrawImageToDIB(drawX, drawY);
 		}
-	}
-
-	if (indicatorSlot == g_hudThreatIndicatorSlotTurret) {
-		frameOffset = state != 0 ? HUD_THREAT_2D_ALERT_FRAME_OFFSET : 0;
-		if (laserMode) {
-			Hud_DrawThreatIndicatorSprite((uint16_t)(10900 + frameOffset), -8, -33);
-		} else {
-			Hud_DrawThreatIndicatorSprite((uint16_t)(11800 + frameOffset), -6, -32);
+		if (indicatorSlot == g_hudThreatIndicatorSlotTurret) {
+			if (state != 0) {
+				frameOffset = 100;
+			} else {
+				frameOffset = 0;
+			}
+			if (laserMode) {
+				Hud_SetupResourceData(10000, frameOffset + 10900);
+				drawX = g_reticleCenterX - (g_curImageWidth >> 1) - 8;
+				drawY = g_reticleCenterY - (g_curImageHeight >> 1) - 33;
+			} else {
+				Hud_SetupResourceData(10000, frameOffset + 11800);
+				drawX = g_reticleCenterX - (g_curImageWidth >> 1) - 6;
+				drawY = g_reticleCenterY - (g_curImageHeight >> 1) - 32;
+			}
+			drawX += g_reticleDrawX - g_reticleCenterX;
+			drawY += g_reticleDrawY - g_reticleCenterY;
+			Hud_DrawImageToDIB(drawX, drawY);
 		}
-	}
-
-	if (indicatorSlot == g_hudThreatIndicatorSlotBeam) {
-		frameOffset = state != 0 ? HUD_THREAT_2D_ALERT_FRAME_OFFSET : 0;
-		if (laserMode) {
-			Hud_DrawThreatIndicatorSprite((uint16_t)(11100 + frameOffset), 9, -33);
-		} else {
-			Hud_DrawThreatIndicatorSprite((uint16_t)(12000 + frameOffset), 7, -32);
+		if (indicatorSlot == g_hudThreatIndicatorSlotBeam) {
+			if (state != 0) {
+				frameOffset = 100;
+			} else {
+				frameOffset = 0;
+			}
+			if (laserMode) {
+				Hud_SetupResourceData(10000, frameOffset + 11100);
+				drawX = g_reticleCenterX - (g_curImageWidth >> 1) + 9;
+				drawY = g_reticleCenterY - (g_curImageHeight >> 1) - 33;
+			} else {
+				Hud_SetupResourceData(10000, frameOffset + 12000);
+				drawX = g_reticleCenterX - (g_curImageWidth >> 1) + 7;
+				drawY = g_reticleCenterY - (g_curImageHeight >> 1) - 32;
+			}
+			drawX += g_reticleDrawX - g_reticleCenterX;
+			drawY += g_reticleDrawY - g_reticleCenterY;
+			Hud_DrawImageToDIB(drawX, drawY);
 		}
-	}
-
-	if (indicatorSlot == g_hudThreatIndicatorSlotWarhead) {
-		if (state == 0) {
-			frameOffset = 0;
-		} else if (state == 1) {
-			frameOffset = HUD_THREAT_2D_ALERT_FRAME_OFFSET;
-		} else {
-			frameOffset = HUD_THREAT_2D_LOCK_FRAME_OFFSET;
-		}
-
-		if (laserMode) {
-			Hud_DrawThreatIndicatorSprite((uint16_t)(11300 + frameOffset), 19, -28);
-		} else {
-			Hud_DrawThreatIndicatorSprite((uint16_t)(12200 + frameOffset), 19, -34);
+		if (indicatorSlot == g_hudThreatIndicatorSlotWarhead) {
+			if (state == 0) {
+				frameOffset = 0;
+			} else if (state == 1) {
+				frameOffset = 100;
+			} else {
+				frameOffset = 200;
+			}
+			if (laserMode) {
+				Hud_SetupResourceData(10000, frameOffset + 11300);
+				drawX = g_reticleCenterX - (g_curImageWidth >> 1) + 19;
+				drawY = g_reticleCenterY - (g_curImageHeight >> 1) - 28;
+			} else {
+				Hud_SetupResourceData(10000, frameOffset + 12200);
+				drawX = g_reticleCenterX - (g_curImageWidth >> 1) + 19;
+				drawY = g_reticleCenterY - (g_curImageHeight >> 1) - 34;
+			}
+			drawX += g_reticleDrawX - g_reticleCenterX;
+			drawY += g_reticleDrawY - g_reticleCenterY;
+			Hud_DrawImageToDIB(drawX, drawY);
 		}
 	}
 }
@@ -10483,8 +10282,8 @@ void Hud_DrawThreatIndicator3D(HudThreatIndicatorSlot indicatorSlot, int state) 
 	if (g_players[localPlayer].selectedWeaponMode == 0) {
 		laserMode = 1;
 	}
-	if (Hud_AbsLookDegreesFromOffset(g_players[localPlayer].lookYawOffset) >= 45 ||
-		Hud_AbsLookDegreesFromOffset(g_players[localPlayer].lookPitchOffset) >= 45) {
+	if (abs(g_players[localPlayer].lookYawOffset / 182) >= 45 ||
+		abs(g_players[localPlayer].lookPitchOffset / 182) >= 45) {
 		return;
 	}
 
@@ -10568,47 +10367,6 @@ void Hud_DrawThreatIndicator3D(HudThreatIndicatorSlot indicatorSlot, int state) 
 	}
 }
 
-static inline CraftData* Hud_GetCraftPointerInlined(void) {
-	int objectIndex;
-	MobileObject* mobj;
-	CraftData* craft;
-
-	objectIndex = g_players[g_localPlayer].objectIndex;
-	if (objectIndex != 0xffff) {
-		mobj = g_objectTable[objectIndex].mobj;
-		if (mobj != NULL) {
-			craft = mobj->pCraft;
-			if (craft != NULL) {
-				return craft;
-			}
-		}
-	}
-
-	XWA_HUD_OUTPUT_DEBUG_STRING("GetCraftPointer() returned NULL in HUD.c\n");
-	return NULL;
-}
-
-static __inline CraftData*
-Hud_GetCraftPointerInlinedWithDebug(void(XWA_HUD_STDCALL* debugOutput)(const char*)) {
-	int objectIndex;
-	MobileObject* mobj;
-	CraftData* craft;
-
-	objectIndex = g_players[g_localPlayer].objectIndex;
-	if (objectIndex != 0xffff) {
-		mobj = g_objectTable[objectIndex].mobj;
-		if (mobj != NULL) {
-			craft = mobj->pCraft;
-			if (craft != NULL) {
-				return craft;
-			}
-		}
-	}
-
-	debugOutput("GetCraftPointer() returned NULL in HUD.c\n");
-	return NULL;
-}
-
 // FUNCTION: XWA 0x478200
 void Hud_DrawCMD3D(void) {
 	enum {
@@ -10618,7 +10376,6 @@ void Hud_DrawCMD3D(void) {
 		HUD_CMD_FRAME_D3D_FLAGS = 0x9612
 	};
 
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	FlightTexQuad quad;
 	CraftData* craft;
 	ObjectTypeInfo* objectTypeInfo;
@@ -10636,10 +10393,9 @@ void Hud_DrawCMD3D(void) {
 	}
 
 	if (!g_players[g_localPlayer].mapCameraState) {
-		debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
-		craft = Hud_GetCraftPointerInlinedWithDebug(debugOutput);
+		craft = Hud_GetCraftPointer();
 		if (craft == NULL) {
-			debugOutput("NULL craft data pointer in DrawCMD3D()!\n");
+			OutputDebugStringA("NULL craft data pointer in DrawCMD3D()!\n");
 			return;
 		}
 	}
@@ -10678,10 +10434,10 @@ void Hud_DrawCMD3D(void) {
 
 // FUNCTION: XWA 0x478360
 void Hud_DrawHudTargetInsetIfEnabled(int playerIdx) {
-	int insetHeight;
+	uint16_t insetHeight;
 	uint16_t insetWidth;
-	int insetY;
-	int insetX;
+	uint16_t insetY;
+	uint16_t insetX;
 
 	insetX = g_hudCenterX;
 	insetY = g_screenHeight;
@@ -10690,7 +10446,8 @@ void Hud_DrawHudTargetInsetIfEnabled(int playerIdx) {
 	insetX -= insetWidth >> 1;
 	insetY -= insetHeight;
 
-	if (!HUD_VISIBLE() || !g_hudElementEnabled[0].enabled || playerIdx != g_localPlayer ||
+	if (!XwaExteriorHud_HudVisible(g_localPlayer) || !g_hudElementEnabled[0].enabled ||
+		playerIdx != g_localPlayer ||
 		(!g_inHangarReady && (g_players[g_localPlayer].regionSessionId || g_flightMissionEndPending)) ||
 		g_players[g_localPlayer].hyperspacePhase != PLAYER_HYPERSPACE_PHASE_NONE) {
 		return;
@@ -10782,7 +10539,7 @@ void Hud_Update3DCrt(uint16_t x, uint16_t y, uint16_t width, uint16_t height, in
 		capturedCrt.projectile_exclude_slots[0] = 0xffffu;
 		capturedCrt.projectile_exclude_slots[1] = 0xffffu;
 		if (!g_replayViewMode) {
-			if (!HUD_EXTERIOR_HIDES_HUD()) {
+			if (!XwaExteriorHud_HidesHud(g_localPlayer)) {
 				capturedCrt.projectile_exclude_slots[0] =
 					(uint16_t)g_players[g_localPlayer].viewState.cameraFocusObjIdx;
 			}
@@ -10954,7 +10711,7 @@ void Hud_Update3DCrt(uint16_t x, uint16_t y, uint16_t width, uint16_t height, in
 				int maxBoundsExtent;
 				int16_t genusId;
 				if ((objIdx == (uint32_t)g_players[g_localPlayer].viewState.cameraFocusObjIdx &&
-					 !HUD_EXTERIOR_HIDES_HUD() && !g_replayViewMode) ||
+					 !XwaExteriorHud_HidesHud(g_localPlayer) && !g_replayViewMode) ||
 					(g_filmPlaybackMode && g_filmOverlayActive == 1 &&
 					 objIdx == (uint32_t)g_filmOverlayViewState.cameraFocusObjIdx &&
 					 !g_filmOverlayViewState.externalCameraActive && !g_replayViewMode) ||
@@ -11232,31 +10989,31 @@ int Hud_PointCamera(uint16_t targetObjIdx, int16_t fitDistanceFlag, int playerId
 
 			targetObj = &g_objectTable[resolvedTargetIdx];
 			g_camMatR1_X = -targetObj->mobj->cachedFwdX;
-			g_viewMtx10 = (float)g_camMatR1_X * flt_5A99B4;
+			g_viewMtx10 = (float)g_camMatR1_X * g_hudCameraQ15ToFloatScale;
 			g_camMatR1_Y = -targetObj->mobj->cachedFwdY;
-			g_viewMtx11 = (float)g_camMatR1_Y * flt_5A99B4;
+			g_viewMtx11 = (float)g_camMatR1_Y * g_hudCameraQ15ToFloatScale;
 			g_camMatR1_Z = -targetObj->mobj->cachedFwdZ;
-			g_viewMtx12 = (float)g_camMatR1_Z * flt_5A99B4;
+			g_viewMtx12 = (float)g_camMatR1_Z * g_hudCameraQ15ToFloatScale;
 			g_fviewFwdX_Q15 = targetObj->mobj->cachedFwdX;
 			g_fviewFwdY_Q15 = targetObj->mobj->cachedFwdY;
 			g_fviewFwdZ_Q15 = targetObj->mobj->cachedFwdZ;
 
 			g_camMatR0_X = -targetObj->mobj->cachedSideX;
-			g_viewMtx00 = (float)g_camMatR0_X * flt_5A99B4;
+			g_viewMtx00 = (float)g_camMatR0_X * g_hudCameraQ15ToFloatScale;
 			g_camMatR0_Y = -targetObj->mobj->cachedSideY;
-			g_viewMtx01 = (float)g_camMatR0_Y * flt_5A99B4;
+			g_viewMtx01 = (float)g_camMatR0_Y * g_hudCameraQ15ToFloatScale;
 			g_camMatR0_Z = -targetObj->mobj->cachedSideZ;
-			g_viewMtx02 = (float)g_camMatR0_Z * flt_5A99B4;
+			g_viewMtx02 = (float)g_camMatR0_Z * g_hudCameraQ15ToFloatScale;
 
 			g_fviewUpX_Q15 = targetObj->mobj->cachedUpX;
 			g_fviewUpY_Q15 = targetObj->mobj->cachedUpY;
 			g_fviewUpZ_Q15 = targetObj->mobj->cachedUpZ;
 			g_camMatR2_X = -targetObj->mobj->cachedUpX;
-			g_viewMtx20 = (float)g_camMatR2_X * flt_5A99B4;
+			g_viewMtx20 = (float)g_camMatR2_X * g_hudCameraQ15ToFloatScale;
 			g_camMatR2_Y = -targetObj->mobj->cachedUpY;
-			g_viewMtx21 = (float)g_camMatR2_Y * flt_5A99B4;
+			g_viewMtx21 = (float)g_camMatR2_Y * g_hudCameraQ15ToFloatScale;
 			g_camMatR2_Z = -targetObj->mobj->cachedUpZ;
-			g_viewMtx22 = (float)g_camMatR2_Z * flt_5A99B4;
+			g_viewMtx22 = (float)g_camMatR2_Z * g_hudCameraQ15ToFloatScale;
 
 			q15One = 0x7fff;
 			g_curMatR2_X = -g_fviewFwdX_Q15;
@@ -11300,12 +11057,12 @@ int Hud_PointCamera(uint16_t targetObjIdx, int16_t fitDistanceFlag, int playerId
 									(int16_t)g_players[playerIdx].viewState.viewPitch,
 									(int16_t)g_players[playerIdx].viewState.viewYaw, 0, 0, 0, NULL, -1);
 
-			localX = Xwa_WrappedMulAdd3Q15(g_camMatR0_Z, (int16_t)normRelZ, g_camMatR0_X, (int16_t)normRelX,
-										   g_camMatR0_Y, (int16_t)normRelY);
-			localZ = Xwa_Dot3Q15Wrapped(g_camMatR2_X, g_camMatR2_Y, g_camMatR2_Z, (int16_t)normRelX,
-										(int16_t)normRelY, (int16_t)normRelZ);
-			localY = Xwa_Dot3Q15Wrapped(g_camMatR1_X, g_camMatR1_Y, g_camMatR1_Z, (int16_t)normRelX,
-										(int16_t)normRelY, (int16_t)normRelZ);
+			localX = Math_Dot3Q15Wrapped((int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ,
+										 g_camMatR0_X, g_camMatR0_Y, g_camMatR0_Z);
+			localZ = Math_Dot3Q15Wrapped((int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ,
+										 g_camMatR2_X, g_camMatR2_Y, g_camMatR2_Z);
+			localY = Math_Dot3Q15Wrapped((int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ,
+										 g_camMatR1_X, g_camMatR1_Y, g_camMatR1_Z);
 
 			trig2_ctop(localX, localZ, localY);
 			FVIEW_BuildCameraOrient(g_players[playerIdx].viewState.viewRoll,
@@ -11325,21 +11082,14 @@ int Hud_PointCamera(uint16_t targetObjIdx, int16_t fitDistanceFlag, int playerId
 
 			playerObj = &g_objectTable[g_players[playerIdx].objectIndex];
 			playerMobj = playerObj->mobj;
-#ifdef XWA_MODERN
-			localX =
-				Xwa_WrappedMulAdd3Q15(playerMobj->cachedSideY, (int16_t)normRelY, playerMobj->cachedSideX,
-									  (int16_t)normRelX, playerMobj->cachedSideZ, (int16_t)normRelZ);
-#else
-			localX = playerMobj->cachedSideZ * (int16_t)normRelZ +
-					 playerMobj->cachedSideY * (int16_t)normRelY +
-					 playerMobj->cachedSideX * (int16_t)normRelX;
-			localX = Xwa_SaturateWrappedQ30ToQ15(localX);
-#endif
+			localX = Math_Dot3Q15Wrapped((int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ,
+										 playerMobj->cachedSideX, playerMobj->cachedSideY,
+										 playerMobj->cachedSideZ);
 			localZ =
-				Xwa_Dot3Q15Wrapped(playerMobj->cachedFwdX, playerMobj->cachedFwdY, playerMobj->cachedFwdZ,
-								   (int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ);
-			localY = Xwa_Dot3Q15Wrapped(playerMobj->cachedUpX, playerMobj->cachedUpY, playerMobj->cachedUpZ,
-										(int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ);
+				Math_Dot3Q15Wrapped((int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ,
+									playerMobj->cachedFwdX, playerMobj->cachedFwdY, playerMobj->cachedFwdZ);
+			localY = Math_Dot3Q15Wrapped((int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ,
+										 playerMobj->cachedUpX, playerMobj->cachedUpY, playerMobj->cachedUpZ);
 
 			trig2_ctop(localX, localZ, localY);
 			playerObj = &g_objectTable[g_players[playerIdx].objectIndex];
@@ -11411,9 +11161,9 @@ int Hud_PointCamera(uint16_t targetObjIdx, int16_t fitDistanceFlag, int playerId
 		 * the camera rotates. */
 		g_hudCrtCameraDistance = (int32_t)((uint32_t)cameraDistance << (uint8_t)fitDistanceShift);
 #endif
-		g_players[playerIdx].viewState.savedTargetX = Xwa_Q15MulReuseFirstSlot(cameraDistance, g_camMatR2_X);
-		g_players[playerIdx].viewState.savedTargetY = Xwa_Q15MulReuseFirstSlot(cameraDistance, g_camMatR2_Y);
-		g_players[playerIdx].viewState.savedTargetZ = Xwa_Q15MulReuseFirstSlot(cameraDistance, g_camMatR2_Z);
+		g_players[playerIdx].viewState.savedTargetX = Math_MulQ15(cameraDistance, g_camMatR2_X);
+		g_players[playerIdx].viewState.savedTargetY = Math_MulQ15(cameraDistance, g_camMatR2_Y);
+		g_players[playerIdx].viewState.savedTargetZ = Math_MulQ15(cameraDistance, g_camMatR2_Z);
 		if ((uint16_t)fitDistanceShift != 0) {
 			g_players[playerIdx].viewState.savedTargetX <<= fitDistanceShift;
 			g_players[playerIdx].viewState.savedTargetY <<= fitDistanceShift;
@@ -11433,7 +11183,7 @@ int Hud_PointCamera(uint16_t targetObjIdx, int16_t fitDistanceFlag, int playerId
 }
 
 // FUNCTION: XWA 0x479950
-void Hud_SetupResourceData(int group, uint16_t index) {
+extern __inline void Hud_SetupResourceData(int group, uint16_t index) {
 	uint8_t* palette;
 
 	if (g_hudUseAlphaSpriteAtlas10100) {
@@ -11443,24 +11193,20 @@ void Hud_SetupResourceData(int group, uint16_t index) {
 	}
 
 	if (g_curImage == NULL) {
-		XWA_HUD_OUTPUT_DEBUG_STRING("Null pointer to image in SetupResourceData()\n");
-		return;
-	}
+		OutputDebugStringA("Null pointer to image in SetupResourceData()\n");
+	} else {
 
-	g_curImageWidth = g_curImage->width;
-	g_curImageHeight = g_curImage->height;
-	g_curImageRLE = SpriteResource_GetRowData(g_curImage);
-#ifdef XWA_MODERN
-	palette = SpriteResource_GetMutableSpritePayload(g_curImage);
-#else
-	palette = g_curImage->pixels;
-#endif
-	g_curImagePalette = (uint16_t*)palette;
-	g_curImagePalette = (uint16_t*)(palette + ((SpritePayload*)palette)->palette16Offset);
+		g_curImageWidth = g_curImage->width;
+		g_curImageHeight = g_curImage->height;
+		g_curImageRLE = SpriteResource_GetRowData(g_curImage);
+		palette = g_curImage->pixels;
+		g_curImagePalette = (uint16_t*)palette;
+		g_curImagePalette = (uint16_t*)(palette + ((SpritePayload*)palette)->palette16Offset);
+	}
 }
 
 // FUNCTION: XWA 0x4799D0
-uint8_t* Hud_DrawTarget_GetPixelPtr(int x, int y) {
+extern __inline uint8_t* Hud_DrawTarget_GetPixelPtr(int x, int y) {
 	if (g_drawTarget->flipY == 1) {
 		return (uint8_t*)g_drawTarget->pixels + x * g_drawTarget->bytesPerPixel + y * g_drawTarget->pitch;
 	}
@@ -11469,1398 +11215,231 @@ uint8_t* Hud_DrawTarget_GetPixelPtr(int x, int y) {
 		   (g_drawTarget->maxY - y) * g_drawTarget->pitch;
 }
 
-#ifndef XWA_MODERN
-#pragma optimize("y", off)
-#endif
-// FUNCTION: XWA 0x479F40
-__inline uint8_t* Hud_BlitSpriteType23(int16_t x, int y) {
+// FUNCTION: XWA 0x479A20
+extern __inline void Hud_DrawImageToDIB(int16_t x, int16_t y) {
+	if (g_curImage == NULL) {
+		OutputDebugStringA("Null image pointer in DrawImageToDIB()!\n");
+	} else {
+
+		if (y < g_drawTarget->clipY1 && y + (int16_t)g_curImage->height >= g_drawTarget->clipY0 &&
+			x < g_drawTarget->clipX1 && x + (int16_t)g_curImage->width >= g_drawTarget->clipX0) {
+			switch (g_curImage->type) {
+				case 7:
+					Hud_BlitSpriteType7(x, y);
+					break;
+				case 23:
+					Hud_BlitSpriteType23(x, y);
+					break;
+			}
+		}
+	}
+}
+
+// FUNCTION: XWA 0x479CF0
+extern __inline void Hud_BlitSpriteType7(int16_t x, int16_t y) {
 	uint8_t* row;
-	HudDrawTarget* target;
 	int drawY;
 	int endY;
 	int visibleRows;
-	volatile int pixelBits;
-	volatile int paletteBias;
+	int left;
 
 	row = g_curImageRLE;
-	target = g_drawTarget;
-	drawY = (int16_t)y;
-	endY = (uint16_t)g_curImageHeight + drawY;
-	pixelBits = 16;
-	paletteBias = 0;
-	if (endY >= target->clipY1) {
-		endY = target->clipY1;
+	drawY = y;
+	endY = drawY + (uint16_t)g_curImageHeight;
+	if (endY >= g_drawTarget->clipY1) {
+		endY = g_drawTarget->clipY1;
 	}
-
 	visibleRows = endY - drawY;
-	if (drawY < target->clipY0) {
+	left = x;
+	if (drawY < g_drawTarget->clipY0) {
 		int skipRows;
 
-		skipRows = target->clipY0 - drawY;
-		drawY = target->clipY0;
+		skipRows = g_drawTarget->clipY0 - drawY;
+		drawY = g_drawTarget->clipY0;
 		visibleRows -= skipRows;
-		while (skipRows != 0) {
+		while (skipRows--) {
 			uint8_t runCount;
-			uint8_t runCountMinusOne;
 
 			runCount = *row++;
-			runCountMinusOne = (uint8_t)(runCount - 1);
-			if (runCount != 0) {
-				int remainingRuns;
+			while (runCount--) {
+				int control;
 
-				remainingRuns = runCountMinusOne + 1;
-				do {
-					int control;
-					int runLen;
-					int mode;
-
-					control = *row++;
-					runLen = control & 0x3f;
-					mode = control & 0xc0;
-					if (mode == 0) {
-						row += runLen;
-					} else if (mode == 0x80) {
-						row += 2 * runLen;
-					}
-					--remainingRuns;
-				} while (remainingRuns != 0);
+				control = *row++;
+				if ((control & 0x80) == 0) {
+					row += control;
+				}
 			}
-			--skipRows;
 		}
 	}
 
-	if (visibleRows == 0) {
-		return row;
-	}
-
-	while (visibleRows != 0) {
+	while (visibleRows--) {
 		uint8_t runCount;
-		uint8_t runCountMinusOne;
-		int dstX;
+		int drawX;
 
+		drawX = left;
 		runCount = *row++;
-		runCountMinusOne = (uint8_t)(runCount - 1);
-		dstX = x;
-		if (runCount != 0) {
-			int remainingRuns;
+		while (runCount--) {
+			int control;
+			int runLen;
+			int runEndX;
+			uint8_t* src;
 
-			remainingRuns = runCountMinusOne + 1;
-			do {
-				uint8_t* runData;
-				uint8_t* rowEnd;
+			control = *row++;
+			runLen = control & 0x7f;
+			runEndX = drawX + runLen;
+			src = row;
+			if ((control & 0x80) == 0) {
+				uint8_t* nextRun;
+
+				nextRun = row + runLen;
+				if (runEndX >= g_drawTarget->clipX0 && drawX < g_drawTarget->clipX1) {
+					uint8_t* dst;
+
+					if (drawX < g_drawTarget->clipX0) {
+						src += g_drawTarget->clipX0 - drawX;
+						runLen -= g_drawTarget->clipX0 - drawX;
+						drawX = g_drawTarget->clipX0;
+					}
+					if (runEndX >= g_drawTarget->clipX1) {
+						runLen -= runEndX - g_drawTarget->clipX1;
+					}
+					dst = Hud_DrawTarget_GetPixelPtr(drawX, drawY);
+					/* The original has more loops here for other color depths, which it never uses. */
+					while (runLen-- > 0) {
+						*(uint16_t*)dst = g_curImagePalette[*src++];
+						dst += 2;
+					}
+				}
+				row = nextRun;
+			}
+			drawX = runEndX;
+		}
+		++drawY;
+	}
+}
+
+// FUNCTION: XWA 0x479F40
+extern __inline void Hud_BlitSpriteType23(int16_t x, int16_t y) {
+	uint8_t* row;
+	int drawY;
+	int endY;
+	int visibleRows;
+	int left;
+
+	row = g_curImageRLE;
+	drawY = y;
+	endY = drawY + (uint16_t)g_curImageHeight;
+	if (endY >= g_drawTarget->clipY1) {
+		endY = g_drawTarget->clipY1;
+	}
+	visibleRows = endY - drawY;
+	left = x;
+	if (drawY < g_drawTarget->clipY0) {
+		int skipRows;
+
+		skipRows = g_drawTarget->clipY0 - drawY;
+		drawY = g_drawTarget->clipY0;
+		visibleRows -= skipRows;
+		while (skipRows--) {
+			uint8_t runCount;
+
+			runCount = *row++;
+			while (runCount--) {
 				int control;
 				int runLen;
 				int mode;
-				int runEndX;
 
 				control = *row++;
-				runData = row;
 				runLen = control & 0x3f;
 				mode = control & 0xc0;
-				runEndX = dstX + runLen;
-
-				if (mode != 0xc0) {
-					rowEnd = row + runLen;
-					if (mode == 0x80) {
-						rowEnd = row + 2 * runLen;
-					}
-
-					if (runEndX >= target->clipX0 && dstX < target->clipX1) {
-						int drawX;
-						int drawLen;
-
-						drawX = dstX;
-						drawLen = runLen;
-						if (drawX < target->clipX0) {
-							int clippedLeft;
-
-							clippedLeft = target->clipX0 - drawX;
-							runData += clippedLeft;
-							if (mode == 0x80) {
-								runData += clippedLeft;
-							}
-							drawLen -= clippedLeft;
-							drawX = target->clipX0;
-						}
-						if (runEndX >= target->clipX1) {
-							drawLen -= runEndX - target->clipX1;
-						}
-
-						target = g_drawTarget;
-						if (drawLen != 0) {
-							uint8_t* dstBytes;
-
-							if (target->flipY == 1) {
-								dstBytes = (uint8_t*)target->pixels + drawX * target->bytesPerPixel +
-										   drawY * target->pitch;
-							} else {
-								dstBytes = (uint8_t*)target->pixels + drawX * target->bytesPerPixel +
-										   target->pitch * (target->maxY - drawY);
-							}
-
-							g_curImageRunRemaining = drawLen;
-							if (mode == 0) {
-								uint8_t* src;
-								int remainingRunLen;
-
-								src = runData;
-								remainingRunLen = drawLen;
-								if (pixelBits == 16 || pixelBits == 15) {
-									uint8_t* palette;
-
-									palette = (uint8_t*)g_curImagePalette + 2 * paletteBias;
-									do {
-										uint32_t color;
-
-										memcpy(&color, palette + 2 * *src, sizeof(color));
-										dstBytes[0] = (uint8_t)color;
-										++src;
-										dstBytes[1] = (uint8_t)(color >> 8);
-										dstBytes += 2;
-										--remainingRunLen;
-									} while (remainingRunLen != 0);
-								} else if (pixelBits == 8) {
-									do {
-										*dstBytes++ =
-											(uint8_t)g_curImagePalette[(uint8_t)(paletteBias + *src++)];
-										--remainingRunLen;
-									} while (remainingRunLen != 0);
-								} else {
-									uint32_t* dstWords;
-
-									dstWords = (uint32_t*)dstBytes;
-									do {
-										*dstWords++ = ((uint32_t*)g_curImagePalette)[paletteBias + *src++];
-										--remainingRunLen;
-									} while (remainingRunLen != 0);
-								}
-							} else {
-								uint8_t* src;
-								uint16_t* dstPixels;
-								uint16_t* blendLut;
-
-								src = runData;
-								dstPixels = (uint16_t*)dstBytes;
-								blendLut = g_curImageBlendLut;
-								if (pixelBits == 16) {
-									do {
-										int alpha;
-
-										alpha = src[0];
-										if ((uint8_t)alpha == 0xff) {
-											*dstPixels = g_curImagePalette[src[1]];
-										} else if ((uint8_t)alpha >= 0x20u) {
-											uint16_t dstColor;
-											uint16_t srcColor;
-
-											alpha >>= 5;
-											dstColor = *dstPixels;
-											srcColor = g_curImagePalette[src[1]];
-											*dstPixels = blendLut[8 * srcColor + alpha] +
-														 blendLut[8 * dstColor + 8 - alpha];
-										}
-										src += 2;
-										++dstPixels;
-										--g_curImageRunRemaining;
-									} while (g_curImageRunRemaining != 0);
-								} else if (pixelBits == 8) {
-									uint8_t* dst;
-
-									dst = dstBytes;
-									do {
-										int alpha;
-
-										alpha = *src++;
-										if (alpha >= 0x80) {
-											*dst = g_curImagePalette[(uint8_t)(paletteBias + *src)];
-										}
-										++src;
-										++dst;
-										--g_curImageRunRemaining;
-									} while (g_curImageRunRemaining != 0);
-								}
-							}
-
-							target = g_drawTarget;
-						}
-					}
-
-					row = rowEnd;
+				if (mode == 0) {
+					row += runLen;
+				} else if (mode == 0x80) {
+					row += 2 * runLen;
 				}
-
-				dstX = runEndX;
-				--remainingRuns;
-			} while (remainingRuns != 0);
-		}
-
-		++drawY;
-		--visibleRows;
-	}
-
-	return row;
-}
-#ifndef XWA_MODERN
-#pragma optimize("y", on)
-#endif
-
-#ifndef XWA_MODERN
-#pragma optimize("y", off)
-#endif
-// FUNCTION: XWA 0x479A20
-void Hud_DrawImageToDIB(int16_t x, int16_t y) {
-	HudDrawTarget* target;
-	int drawY;
-	int clipY1;
-	int clipY0;
-	int imageWidth;
-	int imageHeight;
-	int spriteType;
-	uint8_t* row;
-	int endY;
-	volatile int pixelBits;
-	volatile int paletteBias;
-	uint8_t* volatile rowEnd;
-	int visibleRows;
-	int drawX;
-	int remainingRuns;
-	volatile int runEndX;
-	uint8_t* volatile dstBytes;
-	uint8_t* src;
-	int drawLen;
-
-	if (g_curImage == NULL) {
-		XWA_HUD_OUTPUT_DEBUG_STRING("Null image pointer in DrawImageToDIB()!\n");
-		return;
-	}
-
-	target = g_drawTarget;
-	drawY = (int16_t)y;
-	clipY1 = target->clipY1;
-	if (drawY >= clipY1) {
-		return;
-	}
-
-	imageHeight = (int16_t)g_curImage->height;
-	clipY0 = target->clipY0;
-	if (drawY + imageHeight < clipY0) {
-		return;
-	}
-	drawX = (int16_t)x;
-	if (drawX >= target->clipX1) {
-		return;
-	}
-	imageWidth = (int16_t)g_curImage->width;
-	if (drawX + imageWidth < target->clipX0) {
-		return;
-	}
-
-	spriteType = g_curImage->type;
-	if (spriteType != 7) {
-		if (spriteType != 23) {
-			return;
-		}
-		Hud_BlitSpriteType23((int16_t)x, y);
-		return;
-	}
-
-	row = g_curImageRLE;
-	endY = (uint16_t)g_curImageHeight + drawY;
-	pixelBits = 16;
-	paletteBias = 0;
-	if (endY >= clipY1) {
-		endY = clipY1;
-	}
-
-	visibleRows = endY - drawY;
-	y = drawY;
-	if (drawY < clipY0) {
-		int skipRows;
-
-		skipRows = clipY0 - drawY;
-		y = clipY0;
-		visibleRows -= skipRows;
-		while (skipRows != 0) {
-			uint8_t runCount;
-			uint8_t runCountMinusOne;
-
-			runCount = *row++;
-			runCountMinusOne = (uint8_t)(runCount - 1);
-			if (runCount != 0) {
-				remainingRuns = runCountMinusOne + 1;
-				do {
-					int control;
-
-					control = *row++;
-					if ((control & 0x80) == 0) {
-						row += control;
-					}
-					--remainingRuns;
-				} while (remainingRuns != 0);
 			}
-			--skipRows;
 		}
 	}
 
-	if (visibleRows != 0) {
-		do {
-			uint8_t runCount;
-			uint8_t runCountMinusOne;
-			int dstX;
-
-			runCount = *row++;
-			runCountMinusOne = (uint8_t)(runCount - 1);
-			dstX = drawX;
-			if (runCount != 0) {
-				remainingRuns = runCountMinusOne + 1;
-				do {
-					uint8_t control;
-					int runLen;
-
-					control = *row++;
-					runLen = control & 0x7f;
-					runEndX = dstX + runLen;
-					if ((control & 0x80u) == 0) {
-						src = row;
-						rowEnd = row + runLen;
-						if (runEndX >= target->clipX0 && dstX < target->clipX1) {
-							int drawRunX;
-
-							drawRunX = dstX;
-							drawLen = runLen;
-							if (drawRunX < target->clipX0) {
-								int clippedLeft;
-
-								clippedLeft = target->clipX0 - drawRunX;
-								src += clippedLeft;
-								drawLen -= clippedLeft;
-								drawRunX = target->clipX0;
-							}
-							if (runEndX >= target->clipX1) {
-								drawLen -= runEndX - target->clipX1;
-							}
-
-							{
-								if (target->flipY == 1) {
-									dstBytes = (uint8_t*)target->pixels + target->pitch * y +
-											   target->bytesPerPixel * drawRunX;
-								} else {
-									dstBytes = (uint8_t*)target->pixels + target->pitch * (target->maxY - y) +
-											   target->bytesPerPixel * drawRunX;
-								}
-
-								if (drawLen != 0) {
-									if (pixelBits != 16 && pixelBits != 15) {
-										if (pixelBits == 8) {
-											uint8_t* dst;
-											uint8_t* palette8;
-
-											dst = dstBytes;
-											palette8 = (uint8_t*)g_curImagePalette;
-											do {
-												*dst++ = palette8[(uint8_t)(paletteBias + *src++)];
-												--drawLen;
-											} while (drawLen != 0);
-										} else {
-											uint32_t* dstWords;
-
-											dstWords = (uint32_t*)dstBytes;
-											do {
-												*dstWords++ =
-													((uint32_t*)g_curImagePalette)[paletteBias + *src++];
-												--drawLen;
-											} while (drawLen != 0);
-										}
-									} else {
-										uint16_t* palette;
-
-										palette = g_curImagePalette;
-										if (paletteBias == 0) {
-											uint16_t* dstPixels;
-
-											dstPixels = (uint16_t*)dstBytes;
-											do {
-												uint16_t firstColor;
-
-												firstColor = palette[*src];
-												dstPixels += 2;
-												--drawLen;
-												if (drawLen == 0) {
-													++src;
-													dstPixels[-2] = firstColor;
-												} else {
-													dstPixels[-2] = firstColor;
-													dstPixels[-1] = palette[src[1]];
-													--drawLen;
-													src += 2;
-												}
-											} while (drawLen != 0);
-										} else {
-											uint16_t* dstPixels;
-
-											dstPixels = (uint16_t*)dstBytes;
-											do {
-												*dstPixels++ = palette[(uint8_t)(paletteBias + *src++)];
-												--drawLen;
-											} while (drawLen != 0);
-										}
-									}
-
-									target = g_drawTarget;
-								}
-							}
-						}
-
-						row = rowEnd;
-					}
-
-					dstX = runEndX;
-					--remainingRuns;
-				} while (remainingRuns != 0);
-			}
-
-			++y;
-			--visibleRows;
-		} while (visibleRows != 0);
-	}
-}
-
-#ifndef XWA_MODERN
-#pragma optimize("y", off)
-#endif
-// FUNCTION: XWA 0x479CF0
-void Hud_BlitSpriteType7(int16_t x, int y) {
-	uint8_t* row;
-	HudDrawTarget* target;
-	int drawY;
-	int endY;
-	int visibleRows;
-	volatile int pixelBits;
-	volatile int paletteBias;
-	volatile int drawXBase;
-	uint8_t* volatile rowEnd;
-	uint8_t* src;
-
-	row = g_curImageRLE;
-	target = g_drawTarget;
-	drawY = (int16_t)y;
-	endY = (uint16_t)g_curImageHeight + drawY;
-	pixelBits = 16;
-	paletteBias = 0;
-	if (endY >= target->clipY1) {
-		endY = target->clipY1;
-	}
-
-	visibleRows = endY - drawY;
-	drawXBase = x;
-	if (drawY < target->clipY0) {
-		int skipRows;
-
-		skipRows = target->clipY0 - drawY;
-		drawY = target->clipY0;
-		visibleRows -= skipRows;
-		while (skipRows != 0) {
-			uint8_t runCount;
-			uint8_t runCountMinusOne;
-
-			runCount = *row++;
-			runCountMinusOne = (uint8_t)(runCount - 1);
-			if (runCount != 0) {
-				int remainingRuns;
-
-				remainingRuns = runCountMinusOne + 1;
-				do {
-					int control;
-
-					control = *row++;
-					if ((control & 0x80) == 0) {
-						row += control;
-					}
-					--remainingRuns;
-				} while (remainingRuns != 0);
-			}
-			--skipRows;
-		}
-	}
-
-	if (visibleRows == 0) {
-		return;
-	}
-
-	while (visibleRows != 0) {
+	while (visibleRows--) {
 		uint8_t runCount;
-		uint8_t runCountMinusOne;
-		int dstX;
+		int drawX;
 
+		drawX = left;
 		runCount = *row++;
-		runCountMinusOne = (uint8_t)(runCount - 1);
-		dstX = drawXBase;
-		if (runCount != 0) {
-			int remainingRuns;
-
-			remainingRuns = runCountMinusOne + 1;
-			do {
-				uint8_t control;
-				int runLen;
-				int runEndX;
-
-				control = *row++;
-				runLen = control & 0x7f;
-				runEndX = dstX + runLen;
-				if ((control & 0x80u) == 0) {
-
-					src = row;
-					rowEnd = row + runLen;
-					if (runEndX >= target->clipX0 && dstX < target->clipX1) {
-						int drawX;
-						int drawLen;
-
-						drawX = dstX;
-						drawLen = runLen;
-						if (drawX < target->clipX0) {
-							int clippedLeft;
-
-							clippedLeft = target->clipX0 - drawX;
-							src += clippedLeft;
-							drawLen -= clippedLeft;
-							drawX = target->clipX0;
-						}
-						if (runEndX >= target->clipX1) {
-							drawLen -= runEndX - target->clipX1;
-						}
-
-						{
-							uint8_t* dstBytes;
-
-							if (target->flipY == 1) {
-								dstBytes = (uint8_t*)target->pixels + target->pitch * drawY +
-										   target->bytesPerPixel * drawX;
-							} else {
-								dstBytes = (uint8_t*)target->pixels + target->pitch * (target->maxY - drawY) +
-										   target->bytesPerPixel * drawX;
-							}
-
-							if (drawLen != 0) {
-								if (pixelBits != 16 && pixelBits != 15) {
-									if (pixelBits == 8) {
-										uint8_t* dst;
-										uint8_t* palette8;
-
-										dst = dstBytes;
-										palette8 = (uint8_t*)g_curImagePalette;
-										do {
-											*dst++ = palette8[(uint8_t)(paletteBias + *src++)];
-											--drawLen;
-										} while (drawLen != 0);
-									} else {
-										uint32_t* dstWords;
-
-										dstWords = (uint32_t*)dstBytes;
-										do {
-											*dstWords++ =
-												((uint32_t*)g_curImagePalette)[paletteBias + *src++];
-											--drawLen;
-										} while (drawLen != 0);
-									}
-								} else {
-									uint16_t* palette;
-
-									palette = g_curImagePalette;
-									if (paletteBias == 0) {
-										uint16_t* dstPixels;
-
-										dstPixels = (uint16_t*)dstBytes;
-										do {
-											uint16_t firstColor;
-
-											firstColor = palette[*src];
-											dstPixels += 2;
-											--drawLen;
-											if (drawLen == 0) {
-												++src;
-												dstPixels[-2] = firstColor;
-											} else {
-												dstPixels[-2] = firstColor;
-												dstPixels[-1] = palette[src[1]];
-												--drawLen;
-												src += 2;
-											}
-										} while (drawLen != 0);
-									} else {
-										int remainingPixels;
-										uint16_t* dstPixels;
-
-										remainingPixels = drawLen;
-										dstPixels = (uint16_t*)dstBytes;
-										do {
-											*dstPixels++ = palette[(uint8_t)(paletteBias + *src++)];
-											--remainingPixels;
-										} while (remainingPixels != 0);
-									}
-								}
-
-								target = g_drawTarget;
-							}
-						}
-					}
-
-					row = rowEnd;
-				}
-
-				dstX = runEndX;
-				--remainingRuns;
-			} while (remainingRuns != 0);
-		}
-
-		++drawY;
-		--visibleRows;
-	}
-}
-#ifndef XWA_MODERN
-#pragma optimize("y", on)
-#endif
-
-#ifndef XWA_MODERN
-#pragma optimize("y", off)
-#endif
-// FUNCTION: XWA 0x473D00
-void Hud_UpdateHUDText(void) {
-#ifdef XWA_MODERN
-	CraftData* craft;
-	MobileObject* playerMobj;
-
-	craft = Hud_GetCraftPointerInlined();
-	if (craft == NULL) {
-		OutputDebugStringA("NULL craft data pointer in UpdateHUDText()!\n");
-		return;
-	}
-
-	playerMobj = g_objectTable[g_players[g_localPlayer].objectIndex].mobj;
-	Hud_DrawSpeedTextPanel(playerMobj);
-	Hud_DrawThrottleTextPanel(craft);
-	Hud_DrawCraftNameTextPanel();
-	Hud_DrawMissionClockTextPanel();
-	if (g_provingGroundsModeActive) {
-		Hud_DrawProvingGroundStatusTextPanel();
-		return;
-	}
-
-	{
-		uint16_t warheadLauncherCount;
-		ObjectTypeId objectType;
-
-		warheadLauncherCount = craft->warheadLauncherCount;
-		objectType = (ObjectTypeId)g_objectTable[g_players[g_localPlayer].objectIndex].objectType;
-		if (objectType != OBJ_None) {
-			ModelDefIndex modelIndex;
-
-			modelIndex = GetModelDefIndexFromType(objectType);
-			if (modelIndex != 0xffffu) {
-				ModelDef* modelDef;
-				uint16_t launcherSlotCount;
-
-				modelDef = &g_modelDefs[modelIndex];
-				launcherSlotCount =
-					(uint16_t)(modelDef->warheadLauncherSlotCount[0] + modelDef->warheadLauncherSlotCount[1]);
-				if (warheadLauncherCount == 0 || launcherSlotCount == 0) {
-					HUD_PANE_PUSH(XWA_HUD_PANE_TOP_WEAPONS, g_hudWarheadCountTextX, g_hudWarheadCountTextY,
-								  g_hudWarheadCountTextSurfaceWidth, g_hudWarheadCountTextSurfaceHeight);
-					if (g_useHardware3D) {
-						FlightText_SetRenderOffset((int16_t)g_hudWarheadCountTextX,
-												   (int16_t)g_hudWarheadCountTextY);
-					} else {
-						FlightSw_SetRenderTarget(
-							hudTex6, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
-							(uint16_t)g_hudWarheadCountTextSurfaceHeight,
-							(uint16_t)(g_hudWarheadCountTextSurfaceWidth * g_flight16bppBytesPerPixel));
-					}
-					FlightText_SetClipRect(0, 0, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
-										   (uint16_t)g_hudWarheadCountTextSurfaceHeight);
-					FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
-					if (!g_useHardware3D) {
-						g_flightFillClipRectFn();
-					}
-					FlightText_SetColor(0x43u);
-					FlightText_SetFontTier(0);
-					FlightText_SetCursor(0, 0);
-					FlightText_DrawDecimalNumber(0, 2u, 1u);
-					if (g_useHardware3D) {
-						FlightText_SetRenderOffset(0, 0);
-					} else {
-						FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-						Blit16ToFlightSurface(
-							hudTex6, g_flightColorEscapeBypassChar, 0, 0, (uint16_t)(g_hudCenterX - 25), 11u,
-							(uint16_t)g_hudWarheadCountTextSurfaceWidth,
-							(uint16_t)g_hudWarheadCountTextSurfaceHeight,
-							(uint16_t)(g_flight16bppBytesPerPixel * g_hudWarheadCountTextSurfaceWidth));
-					}
-					HUD_PANE_POP();
-				} else if (warheadLauncherCount == 1u) {
-					HUD_PANE_PUSH(XWA_HUD_PANE_TOP_WEAPONS, g_hudWarheadCountTextX, g_hudWarheadCountTextY,
-								  g_hudWarheadCountTextSurfaceWidth, g_hudWarheadCountTextSurfaceHeight);
-					if (g_useHardware3D) {
-						FlightText_SetRenderOffset((int16_t)g_hudWarheadCountTextX,
-												   (int16_t)g_hudWarheadCountTextY);
-					} else {
-						FlightSw_SetRenderTarget(
-							hudTex6, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
-							(uint16_t)g_hudWarheadCountTextSurfaceHeight,
-							(uint16_t)(g_hudWarheadCountTextSurfaceWidth * g_flight16bppBytesPerPixel));
-					}
-					FlightText_SetClipRect(0, 0, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
-										   (uint16_t)g_hudWarheadCountTextSurfaceHeight);
-					FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
-					if (!g_useHardware3D) {
-						g_flightFillClipRectFn();
-					}
-					FlightText_SetColor(0x43u);
-					FlightText_SetFontTier(0);
-					g_flightTextShadowEnabled = 0;
-					FlightText_SetCursor(0, 0);
-					FlightText_DrawDecimalNumber(
-						craft->warheadData[modelDef->warheadLauncherFirstSlot[0]].count, 2u, 1u);
-					FlightText_SetCursor((int16_t)FlightText_MeasureStringWidth("00 "), 0);
-					FlightText_DrawString(":");
-					FlightText_SetCursor((int16_t)FlightText_MeasureStringWidth("00 : "), 0);
-					FlightText_DrawDecimalNumber(
-						craft->warheadData[modelDef->warheadLauncherLastSlot[0]].count, 2u, 1u);
-					if (g_useHardware3D) {
-						FlightText_SetRenderOffset(0, 0);
-					} else {
-						FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-						Blit16ToFlightSurface(
-							hudTex6, g_flightColorEscapeBypassChar, 0, 0, (uint16_t)(g_hudCenterX - 25), 11u,
-							(uint16_t)g_hudWarheadCountTextSurfaceWidth,
-							(uint16_t)g_hudWarheadCountTextSurfaceHeight,
-							(uint16_t)(g_flight16bppBytesPerPixel * g_hudWarheadCountTextSurfaceWidth));
-					}
-					HUD_PANE_POP();
-				} else if (warheadLauncherCount == 2u) {
-					uint16_t cursorX;
-
-					HUD_PANE_PUSH(XWA_HUD_PANE_TOP_WEAPONS, g_hudDualWarheadCountTextX,
-								  g_hudWarheadCountTextY, g_hudWarheadCountTextSurfaceWidth,
-								  g_hudWarheadCountTextSurfaceHeight);
-					if (g_useHardware3D) {
-						FlightText_SetRenderOffset((int16_t)g_hudDualWarheadCountTextX,
-												   (int16_t)g_hudWarheadCountTextY);
-					} else {
-						FlightSw_SetRenderTarget(
-							hudTex6, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
-							(uint16_t)g_hudWarheadCountTextSurfaceHeight,
-							(uint16_t)(g_hudWarheadCountTextSurfaceWidth * g_flight16bppBytesPerPixel));
-					}
-					FlightText_SetClipRect(0, 0, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
-										   (uint16_t)g_hudWarheadCountTextSurfaceHeight);
-					FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
-					if (!g_useHardware3D) {
-						g_flightFillClipRectFn();
-					}
-					FlightText_SetColor(0x43u);
-					FlightText_SetFontTier(0);
-					FlightText_SetCursor(0, 0);
-					FlightText_DrawDecimalNumber(
-						craft->warheadData[modelDef->warheadLauncherFirstSlot[0]].count, 2u, 1u);
-					cursorX = FlightText_MeasureStringWidth("00");
-					FlightText_SetCursor((int16_t)cursorX, 0);
-					FlightText_DrawString(":");
-					cursorX = (uint16_t)(cursorX + FlightText_MeasureStringWidth(":"));
-					FlightText_SetCursor((int16_t)cursorX, 0);
-					FlightText_DrawDecimalNumber(
-						craft->warheadData[modelDef->warheadLauncherLastSlot[0]].count, 2u, 1u);
-					cursorX = (uint16_t)(cursorX + FlightText_MeasureStringWidth("00") +
-										 FlightText_MeasureStringWidth("-"));
-					FlightText_SetCursor((int16_t)cursorX, 0);
-					FlightText_DrawDecimalNumber(
-						craft->warheadData[modelDef->warheadLauncherFirstSlot[1]].count, 2u, 1u);
-					cursorX = (uint16_t)(cursorX + FlightText_MeasureStringWidth("00"));
-					FlightText_SetCursor((int16_t)cursorX, 0);
-					FlightText_DrawString(":");
-					cursorX = (uint16_t)(cursorX + FlightText_MeasureStringWidth(":"));
-					FlightText_SetCursor((int16_t)cursorX, 0);
-					FlightText_DrawDecimalNumber(
-						craft->warheadData[modelDef->warheadLauncherLastSlot[1]].count, 2u, 1u);
-					if (g_useHardware3D) {
-						FlightText_SetRenderOffset(0, 0);
-					} else {
-						FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-						Blit16ToFlightSurface(
-							hudTex6, g_flightColorEscapeBypassChar, 0, 0, (uint16_t)(g_hudCenterX - 32), 11u,
-							(uint16_t)g_hudWarheadCountTextSurfaceWidth,
-							(uint16_t)g_hudWarheadCountTextSurfaceHeight,
-							(uint16_t)(g_flight16bppBytesPerPixel * g_hudWarheadCountTextSurfaceWidth));
-					}
-					HUD_PANE_POP();
-				}
-			}
-		}
-	}
-
-	{
-		uint16_t cmAmmoCount;
-
-		cmAmmoCount = craft->cmAmmoCount;
-		HUD_PANE_PUSH(XWA_HUD_PANE_TOP_COUNTERMEASURE, g_hudCountermeasureCountTextX,
-					  g_hudCountermeasureCountTextY, g_hudCountermeasureCountTextSurfaceWidth,
-					  g_hudCountermeasureCountTextSurfaceHeight);
-		if (g_useHardware3D) {
-			FlightText_SetRenderOffset((int16_t)g_hudCountermeasureCountTextX,
-									   (int16_t)g_hudCountermeasureCountTextY);
-		} else {
-			FlightSw_SetRenderTarget(
-				hudTex13, (uint16_t)g_hudCountermeasureCountTextSurfaceWidth,
-				(uint16_t)g_hudCountermeasureCountTextSurfaceHeight,
-				(uint16_t)(g_hudCountermeasureCountTextSurfaceWidth * g_flight16bppBytesPerPixel));
-		}
-		FlightText_SetClipRect(0, 0, (uint16_t)g_hudCountermeasureCountTextSurfaceWidth,
-							   (uint16_t)g_hudCountermeasureCountTextSurfaceHeight);
-		FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
-		if (!g_useHardware3D) {
-			g_flightFillClipRectFn();
-		}
-		FlightText_SetColor(0x43u);
-		FlightText_SetFontTier(0);
-		FlightText_SetCursor(0, 0);
-		FlightText_DrawDecimalNumber(cmAmmoCount, 2u, 1u);
-		if (g_useHardware3D) {
-			FlightText_SetRenderOffset(0, 0);
-		} else {
-			FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-			Blit16ToFlightSurface(
-				hudTex13, g_flightColorEscapeBypassChar, 0, 0, (uint16_t)(g_hudCenterX + 47), 11u,
-				(uint16_t)g_hudCountermeasureCountTextSurfaceWidth,
-				(uint16_t)g_hudCountermeasureCountTextSurfaceHeight,
-				(uint16_t)(g_flight16bppBytesPerPixel * g_hudCountermeasureCountTextSurfaceWidth));
-		}
-		HUD_PANE_POP();
-	}
-
-	if (!g_provingGroundsModeActive && !g_useHardware3D) {
-		Hud_SetupResourceData(10000, 0x1324u);
-		Hud_DrawImageToDIB(g_hudCenterX - 62, 10);
-		Hud_SetupResourceData(10000, 0x1388u);
-		Hud_DrawImageToDIB(g_hudCenterX + 20, 10);
-	}
-#else
-	CraftData* craft;
-	MobileObject* playerMobj;
-
-	craft = Hud_GetCraftPointerInlined();
-	if (craft == NULL) {
-		XWA_HUD_OUTPUT_DEBUG_STRING("NULL craft data pointer in UpdateHUDText()!\n");
-		return;
-	}
-
-	playerMobj = g_objectTable[g_players[g_localPlayer].objectIndex].mobj;
-	{
-		int labelWidth;
-		uint16_t speed;
-
-		speed = (uint16_t)MATH2_fraction(playerMobj->speed, 0x71c7u);
-		if (g_useHardware3D) {
-			FlightText_SetRenderOffset((int16_t)g_hudSpeedTextX, (int16_t)g_hudSpeedTextY);
-		} else {
-			FlightSw_SetRenderTarget(hudTex9, (uint16_t)g_hudSpeedTextSurfaceWidth,
-									 (uint16_t)g_hudSpeedTextSurfaceHeight,
-									 (uint16_t)g_hudSpeedTextSurfaceWidth * g_flight16bppBytesPerPixel);
-		}
-		FlightText_SetClipRect(0, 0, (uint16_t)g_hudSpeedTextSurfaceWidth,
-							   (uint16_t)g_hudSpeedTextSurfaceHeight);
-		FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
-		if (!g_useHardware3D) {
-			g_flightFillClipRectFn();
-		}
-		FlightText_SetColor(0x43u);
-		FlightText_SetFontTier(0);
-		FlightText_SetCursor(0, 0);
-		FlightText_DrawString(g_strOverlayStrings[1]);
-		labelWidth = FlightText_MeasureStringWidth(g_strOverlayStrings[3]);
-		FlightText_SetCursor(labelWidth + FlightText_MeasureStringWidth(" "), 0);
-		if (g_players[g_localPlayer].hyperspacePhase == PLAYER_HYPERSPACE_REGION_TRANSFER) {
-			FlightText_DrawDecimalNumber(999u, 3u, 1u);
-			FlightText_DrawString("+");
-		} else {
-			FlightText_DrawDecimalNumber(speed, 3u, 1u);
-		}
-		if (g_useHardware3D) {
-			FlightText_SetRenderOffset(0, 0);
-		} else {
-			int width;
-
-			FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-			width = g_hudSpeedTextSurfaceWidth;
-			Blit16ToFlightSurface(hudTex9, g_flightColorEscapeBypassChar, 0, 0,
-								  (uint16_t)(g_hudCenterX - 160), 2u, (uint16_t)width,
-								  (uint16_t)g_hudSpeedTextSurfaceHeight, width * g_flight16bppBytesPerPixel);
-		}
-	}
-
-	if ((craft->activeHudFeatureMask & 0x40u) != 0) {
-		int labelWidth;
-		int throttlePercent;
-
-		throttlePercent = craft->throttleSpeed / 655;
-		if (craft->slamActive != 0) {
-			throttlePercent <<= 1;
-		}
-		if (g_useHardware3D) {
-			FlightText_SetRenderOffset((int16_t)g_hudThrottleTextX, (int16_t)g_hudThrottleTextY);
-		} else {
-			FlightSw_SetRenderTarget(hudTex10, (uint16_t)g_hudThrottleTextSurfaceWidth,
-									 (uint16_t)g_hudThrottleTextSurfaceHeight,
-									 (uint16_t)g_hudThrottleTextSurfaceWidth * g_flight16bppBytesPerPixel);
-		}
-		FlightText_SetClipRect(0, 0, (uint16_t)g_hudThrottleTextSurfaceWidth,
-							   (uint16_t)g_hudThrottleTextSurfaceHeight);
-		FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
-		if (!g_useHardware3D) {
-			g_flightFillClipRectFn();
-		}
-		FlightText_SetColor(0x43u);
-		FlightText_SetFontTier(0);
-		FlightText_SetCursor(0, 0);
-		labelWidth = FlightText_MeasureStringWidth(g_strOverlayStrings[3]);
-		FlightText_DrawString(g_strOverlayStrings[3]);
-		FlightText_SetCursor(labelWidth + FlightText_MeasureStringWidth(" "), 0);
-		FlightText_DrawDecimalNumber((uint16_t)throttlePercent, 3u, 1u);
-		g_flightDrawCharFn('%');
-		if (g_useHardware3D) {
-			FlightText_SetRenderOffset(0, 0);
-		} else {
-			int width;
-
-			FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-			width = g_hudThrottleTextSurfaceWidth;
-			Blit16ToFlightSurface(hudTex10, g_flightColorEscapeBypassChar, 0, 0,
-								  (uint16_t)(g_hudCenterX - 160), 11u, (uint16_t)width,
-								  (uint16_t)g_hudThrottleTextSurfaceHeight,
-								  width * g_flight16bppBytesPerPixel);
-		}
-	}
-
-	Hud_AppendObjectDisplayName((uint16_t)g_players[g_localPlayer].objectIndex, 3);
-	if (g_useHardware3D) {
-		FlightText_SetRenderOffset((int16_t)g_hudCraftNameTextX, (int16_t)g_hudCraftNameTextY);
-	} else {
-		FlightSw_SetRenderTarget(hudTex11, (uint16_t)g_hudCraftNameTextSurfaceWidth,
-								 (uint16_t)g_hudCraftNameTextSurfaceHeight,
-								 (uint16_t)g_hudCraftNameTextSurfaceWidth * g_flight16bppBytesPerPixel);
-	}
-	FlightText_SetClipRect(0, 0, (uint16_t)g_hudCraftNameTextSurfaceWidth,
-						   (uint16_t)g_hudCraftNameTextSurfaceHeight);
-	FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
-	if (!g_useHardware3D) {
-		g_flightFillClipRectFn();
-	}
-	FlightText_SetColor(0x43u);
-	FlightText_SetFontTier(0);
-	FlightText_SetCursor(0, 0);
-	FlightText_DrawString(g_flightTextScratchBuffer);
-	if (g_useHardware3D) {
-		FlightText_SetRenderOffset(0, 0);
-	} else {
-		int width;
-
-		FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-		width = g_hudCraftNameTextSurfaceWidth;
-		Blit16ToFlightSurface(hudTex11, g_flightColorEscapeBypassChar, 0, 0, (uint16_t)(g_hudCenterX + 100),
-							  2u, (uint16_t)width, (uint16_t)g_hudCraftNameTextSurfaceHeight,
-							  width * g_flight16bppBytesPerPixel);
-	}
-
-	{
-		int useElapsedClock;
-		int labelWidth;
-
-		if (g_useHardware3D) {
-			FlightText_SetRenderOffset((int16_t)g_hudMissionClockTextX, (int16_t)g_hudMissionClockTextY);
-		} else {
-			FlightSw_SetRenderTarget(hudTex12, (uint16_t)g_hudMissionClockTextSurfaceWidth,
-									 (uint16_t)g_hudMissionClockTextSurfaceHeight,
-									 (uint16_t)g_hudMissionClockTextSurfaceWidth *
-										 g_flight16bppBytesPerPixel);
-		}
-		FlightText_SetClipRect(0, 0, (uint16_t)g_hudMissionClockTextSurfaceWidth,
-							   (uint16_t)g_hudMissionClockTextSurfaceHeight);
-		FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
-		if (!g_useHardware3D) {
-			g_flightFillClipRectFn();
-		}
-		FlightText_SetColor(0x43u);
-		FlightText_SetFontTier(0);
-		FlightText_SetCursor(0, 0);
-		FlightText_DrawString(g_strOverlayStrings[4]);
-		labelWidth = FlightText_MeasureStringWidth(g_strOverlayStrings[4]);
-		FlightText_SetCursor(labelWidth + FlightText_MeasureStringWidth(" "), 0);
-		useElapsedClock = 0;
-		if (g_provingGroundsModeActive && !g_yardContext.playerChallengeStates[g_localPlayer].finished) {
-			useElapsedClock = 1;
-		}
-		if (!g_missionTimeLimitActive || useElapsedClock) {
-			FlightText_DrawDecimalNumber(g_missionElapsedClock.minutes, 2u, 1u);
-		} else {
-			FlightText_DrawDecimalNumber(g_missionCountdownClock.minutes, 2u, 2u);
-		}
-		g_flightDrawCharFn(':');
-		if (!g_missionTimeLimitActive || useElapsedClock) {
-			FlightText_DrawDecimalNumber(g_missionElapsedClock.seconds, 2u, 2u);
-		} else {
-			FlightText_DrawDecimalNumber(g_missionCountdownClock.seconds, 2u, 2u);
-		}
-		if (g_useHardware3D) {
-			FlightText_SetRenderOffset(0, 0);
-		} else {
-			int width;
-
-			FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-			width = g_hudMissionClockTextSurfaceWidth;
-			Blit16ToFlightSurface(hudTex12, g_flightColorEscapeBypassChar, 0, 0, g_hudMissionClockTextX,
-								  g_hudMissionClockTextY, (uint16_t)width,
-								  (uint16_t)g_hudMissionClockTextSurfaceHeight,
-								  width * g_flight16bppBytesPerPixel);
-		}
-	}
-
-	if (g_provingGroundsModeActive) {
-		uint16_t nowSeconds;
-
-		if (g_useHardware3D) {
-			FlightText_SetRenderOffset((int16_t)g_hudProvingGroundStatusTextX,
-									   (int16_t)g_hudProvingGroundStatusTextY);
-		} else {
-			FlightSw_SetRenderTarget(hudTex15, (uint16_t)g_hudProvingGroundStatusTextSurfaceWidth,
-									 (uint16_t)g_hudProvingGroundStatusTextSurfaceHeight,
-									 (uint16_t)g_hudProvingGroundStatusTextSurfaceWidth *
-										 g_flight16bppBytesPerPixel);
-		}
-		FlightText_SetClipRect(0, 0, (uint16_t)g_hudProvingGroundStatusTextSurfaceWidth,
-							   (uint16_t)g_hudProvingGroundStatusTextSurfaceHeight);
-		FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
-		if (!g_useHardware3D) {
-			g_flightFillClipRectFn();
-		}
-		FlightText_SetFontTier(0);
-		FlightText_SetCursor(0, 0);
-		nowSeconds = (uint16_t)Mission_GameTimeToSeconds(
-			g_missionElapsedClock.hours, g_missionElapsedClock.minutes, g_missionElapsedClock.seconds);
-		if (g_yardContext.playerChallengeStates[g_localPlayer].penaltyUntilSeconds > nowSeconds) {
-			FlightText_SetColor(0x43u);
-			FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_YARD_HUD_PENALTY]);
-			FlightText_DrawString(":  ");
-			FlightText_DrawDecimalNumber(
-				(uint16_t)(g_yardContext.playerChallengeStates[g_localPlayer].penaltyUntilSeconds -
-						   nowSeconds),
-				4u, 1u);
-		} else if (g_yardContext.playerChallengeStates[g_localPlayer].finished) {
-			int minutes;
-			int seconds;
-
-			FlightText_SetColor(0x4bu);
-			minutes = g_yardContext.playerChallengeStates[g_localPlayer].finishTimeSeconds / 60;
-			seconds = g_yardContext.playerChallengeStates[g_localPlayer].finishTimeSeconds % 60;
-			FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_COMPLETED]);
-			FlightText_DrawDecimalNumber((uint16_t)minutes, 2u, 1u);
-			g_flightDrawCharFn(':');
-			FlightText_DrawDecimalNumber((uint16_t)seconds, 2u, 2u);
-		} else if (g_yardChallengeMode < 6u) {
-			FlightText_SetColor(0x4au);
-			FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_YARD_HUD_RINGS]);
-			FlightText_DrawDecimalNumber(
-				(uint16_t)g_yardContext.playerChallengeStates[g_localPlayer].remainingCheckpointCount, 3u,
-				1u);
-			FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_YARD_HUD_LAPS]);
-			FlightText_DrawDecimalNumber(
-				(uint16_t)g_yardContext.playerChallengeStates[g_localPlayer].lapsRemaining, 3u, 1u);
-		} else if (g_yardContext.playerChallengeStates[g_localPlayer].carriedObjectPickedUp) {
-			FlightText_SetColor(0x4bu);
-			FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_YARD_HUD_GOT_R2]);
-		}
-		FlightText_SetColor(0x43u);
-		if (g_useHardware3D) {
-			FlightText_SetRenderOffset(0, 0);
-		} else {
-			int width;
-
-			FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-			width = g_hudProvingGroundStatusTextSurfaceWidth;
-			Blit16ToFlightSurface(hudTex15, g_flightColorEscapeBypassChar, 0, 0, 0x113u, 11u, (uint16_t)width,
-								  (uint16_t)g_hudProvingGroundStatusTextSurfaceHeight,
-								  (uint16_t)(width * g_flight16bppBytesPerPixel));
-		}
-	}
-
-	if (!g_provingGroundsModeActive) {
-		Hud_DrawTopWarheadCountTextPanel(craft);
-		{
-			uint16_t cmAmmoCount;
-
-			cmAmmoCount = craft->cmAmmoCount;
-			if (g_useHardware3D) {
-				FlightText_SetRenderOffset((int16_t)g_hudCountermeasureCountTextX,
-										   (int16_t)g_hudCountermeasureCountTextY);
-			} else {
-				FlightSw_SetRenderTarget(hudTex13, (uint16_t)g_hudCountermeasureCountTextSurfaceWidth,
-										 (uint16_t)g_hudCountermeasureCountTextSurfaceHeight,
-										 (uint16_t)g_hudCountermeasureCountTextSurfaceWidth *
-											 g_flight16bppBytesPerPixel);
-			}
-			FlightText_SetClipRect(0, 0, (uint16_t)g_hudCountermeasureCountTextSurfaceWidth,
-								   (uint16_t)g_hudCountermeasureCountTextSurfaceHeight);
-			FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
-			if (!g_useHardware3D) {
-				g_flightFillClipRectFn();
-			}
-			FlightText_SetColor(0x43u);
-			FlightText_SetFontTier(0);
-			FlightText_SetCursor(0, 0);
-			FlightText_DrawDecimalNumber(cmAmmoCount, 2u, 1u);
-			if (g_useHardware3D) {
-				FlightText_SetRenderOffset(0, 0);
-			} else {
-				int width;
-
-				FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-				width = g_hudCountermeasureCountTextSurfaceWidth;
-				Blit16ToFlightSurface(hudTex13, g_flightColorEscapeBypassChar, 0, 0,
-									  (uint16_t)(g_hudCenterX + 47), 11u, (uint16_t)width,
-									  (uint16_t)g_hudCountermeasureCountTextSurfaceHeight,
-									  width * g_flight16bppBytesPerPixel);
-			}
-		}
-	}
-	if (!g_provingGroundsModeActive && !g_useHardware3D) {
-		Hud_SetupResourceData(10000, 0x1324u);
-		Hud_DrawImageToDIB(g_hudCenterX - 62, 10);
-		Hud_SetupResourceData(10000, 0x1388u);
-		{
-			int x;
-			int y;
-
-			HudDrawTarget* target;
-			int drawY;
-			int clipY1;
-			int clipY0;
-			int imageWidth;
-			int imageHeight;
-			int spriteType;
-			uint8_t* row;
-			int endY;
-			volatile int pixelBits;
-			volatile int paletteBias;
-			uint8_t* volatile rowEnd;
-			int visibleRows;
-			int drawX;
-			int remainingRuns;
-			volatile int runEndX;
-			uint8_t* volatile dstBytes;
+		while (runCount--) {
+			int control;
+			int runLen;
+			int mode;
+			int runEndX;
 			uint8_t* src;
-			int drawLen;
 
-			x = g_hudCenterX + 20;
-			y = 10;
-			if (g_curImage == NULL) {
-				XWA_HUD_OUTPUT_DEBUG_STRING("Null image pointer in DrawImageToDIB()!\n");
-				return;
-			}
+			control = *row++;
+			runLen = control & 0x3f;
+			mode = control & 0xc0;
+			src = row;
+			runEndX = drawX + runLen;
+			if (mode != 0xc0) {
+				uint8_t* nextRun;
 
-			target = g_drawTarget;
-			drawY = (int16_t)y;
-			clipY1 = target->clipY1;
-			if (drawY >= clipY1) {
-				return;
-			}
-
-			imageHeight = (int16_t)g_curImage->height;
-			clipY0 = target->clipY0;
-			if (drawY + imageHeight < clipY0) {
-				return;
-			}
-			drawX = (int16_t)x;
-			if (drawX >= target->clipX1) {
-				return;
-			}
-			imageWidth = (int16_t)g_curImage->width;
-			if (drawX + imageWidth < target->clipX0) {
-				return;
-			}
-
-			spriteType = g_curImage->type;
-			if (spriteType != 7) {
-				if (spriteType != 23) {
-					return;
+				nextRun = row + runLen;
+				if (mode == 0x80) {
+					nextRun += runLen;
 				}
-				Hud_BlitSpriteType23((int16_t)x, y);
-				return;
-			}
+				if (runEndX >= g_drawTarget->clipX0 && drawX < g_drawTarget->clipX1) {
+					uint8_t* dst;
 
-			row = g_curImageRLE;
-			endY = (uint16_t)g_curImageHeight + drawY;
-			pixelBits = 16;
-			paletteBias = 0;
-			if (endY >= clipY1) {
-				endY = clipY1;
-			}
-
-			visibleRows = endY - drawY;
-			y = drawY;
-			if (drawY < clipY0) {
-				int skipRows;
-
-				skipRows = clipY0 - drawY;
-				y = clipY0;
-				visibleRows -= skipRows;
-				while (skipRows != 0) {
-					uint8_t runCount;
-					uint8_t runCountMinusOne;
-
-					runCount = *row++;
-					runCountMinusOne = (uint8_t)(runCount - 1);
-					if (runCount != 0) {
-						remainingRuns = runCountMinusOne + 1;
-						do {
-							int control;
-
-							control = *row++;
-							if ((control & 0x80) == 0) {
-								row += control;
-							}
-							--remainingRuns;
-						} while (remainingRuns != 0);
+					if (drawX < g_drawTarget->clipX0) {
+						src += g_drawTarget->clipX0 - drawX;
+						if (mode == 0x80) {
+							src += g_drawTarget->clipX0 - drawX;
+						}
+						runLen -= g_drawTarget->clipX0 - drawX;
+						drawX = g_drawTarget->clipX0;
 					}
-					--skipRows;
-				}
-			}
+					if (runEndX >= g_drawTarget->clipX1) {
+						runLen -= runEndX - g_drawTarget->clipX1;
+					}
+					dst = Hud_DrawTarget_GetPixelPtr(drawX, drawY);
+					g_curImageRunRemaining = runLen;
+					if (runLen != 0) {
+						if (mode == 0) {
+							/* The original has more loops here and below for other color depths, which it
+							   never uses. */
+							while (runLen-- > 0) {
+								*(uint16_t*)dst = g_curImagePalette[*src++];
+								dst += 2;
+							}
+						} else {
+							/* Each pixel is an alpha byte and a palette index. */
+							do {
+								uint16_t* pixel;
+								int alpha;
 
-			if (visibleRows != 0) {
-				do {
-					uint8_t runCount;
-					uint8_t runCountMinusOne;
-					int dstX;
-
-					runCount = *row++;
-					runCountMinusOne = (uint8_t)(runCount - 1);
-					dstX = drawX;
-					if (runCount != 0) {
-						remainingRuns = runCountMinusOne + 1;
-						do {
-							uint8_t control;
-							int runLen;
-
-							control = *row++;
-							runLen = control & 0x7f;
-							runEndX = dstX + runLen;
-							if ((control & 0x80u) == 0) {
-								src = row;
-								rowEnd = row + runLen;
-								if (runEndX >= target->clipX0 && dstX < target->clipX1) {
-									int drawRunX;
-
-									drawRunX = dstX;
-									drawLen = runLen;
-									if (drawRunX < target->clipX0) {
-										int clippedLeft;
-
-										clippedLeft = target->clipX0 - drawRunX;
-										src += clippedLeft;
-										drawLen -= clippedLeft;
-										drawRunX = target->clipX0;
-									}
-									if (runEndX >= target->clipX1) {
-										drawLen -= runEndX - target->clipX1;
-									}
-
-									{
-										if (target->flipY == 1) {
-											dstBytes = (uint8_t*)target->pixels + target->pitch * y +
-													   target->bytesPerPixel * drawRunX;
-										} else {
-											dstBytes = (uint8_t*)target->pixels +
-													   target->pitch * (target->maxY - y) +
-													   target->bytesPerPixel * drawRunX;
-										}
-
-										if (drawLen != 0) {
-											if (pixelBits != 16 && pixelBits != 15) {
-												if (pixelBits == 8) {
-													uint8_t* dst;
-													uint8_t* palette8;
-
-													dst = dstBytes;
-													palette8 = (uint8_t*)g_curImagePalette;
-													do {
-														*dst++ = palette8[(uint8_t)(paletteBias + *src++)];
-														--drawLen;
-													} while (drawLen != 0);
-												} else {
-													uint32_t* dstWords;
-
-													dstWords = (uint32_t*)dstBytes;
-													do {
-														*dstWords++ =
-															((uint32_t*)
-																 g_curImagePalette)[paletteBias + *src++];
-														--drawLen;
-													} while (drawLen != 0);
-												}
-											} else {
-												uint16_t* palette;
-
-												palette = g_curImagePalette;
-												if (paletteBias == 0) {
-													uint16_t* dstPixels;
-
-													dstPixels = (uint16_t*)dstBytes;
-													do {
-														uint16_t firstColor;
-
-														firstColor = palette[*src];
-														dstPixels += 2;
-														--drawLen;
-														if (drawLen == 0) {
-															++src;
-															dstPixels[-2] = firstColor;
-														} else {
-															dstPixels[-2] = firstColor;
-															dstPixels[-1] = palette[src[1]];
-															--drawLen;
-															src += 2;
-														}
-													} while (drawLen != 0);
-												} else {
-													uint16_t* dstPixels;
-
-													dstPixels = (uint16_t*)dstBytes;
-													do {
-														*dstPixels++ =
-															palette[(uint8_t)(paletteBias + *src++)];
-														--drawLen;
-													} while (drawLen != 0);
-												}
-											}
-
-											target = g_drawTarget;
-										}
-									}
+								pixel = (uint16_t*)dst;
+								alpha = src[0];
+								if (alpha == 0xff) {
+									*pixel = g_curImagePalette[src[1]];
+								} else if (alpha >= 0x20) {
+									alpha >>= 5;
+									*pixel =
+										(uint16_t)(g_curImageBlendLut[8 * g_curImagePalette[src[1]] + alpha] +
+												   g_curImageBlendLut[8 * *pixel + 8 - alpha]);
 								}
-
-								row = rowEnd;
-							}
-
-							dstX = runEndX;
-							--remainingRuns;
-						} while (remainingRuns != 0);
+								src += 2;
+								dst += 2;
+								--g_curImageRunRemaining;
+							} while (g_curImageRunRemaining != 0);
+						}
 					}
-
-					++y;
-					--visibleRows;
-				} while (visibleRows != 0);
+				}
+				row = nextRun;
 			}
+			drawX = runEndX;
 		}
+		++drawY;
 	}
-#endif
 }
-#ifndef XWA_MODERN
-#pragma optimize("y", on)
-#endif
 
 // FUNCTION: XWA 0x47A280
 void Hud_DrawFpsOverlay(void) {
@@ -12868,7 +11447,7 @@ void Hud_DrawFpsOverlay(void) {
 	char buffer[96];
 
 	FlightText_SetFontTier(0);
-	HUD_PANE_PUSH(XWA_HUD_PANE_FPS, 0, 0, g_screenWidth, g_screenHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_FPS, 0, 0, g_screenWidth, g_screenHeight);
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset(g_hudCenterX - 23, g_screenHeight - (g_flightFontLineHeight >> 2) -
 														  g_flightFontLineHeight - 6);
@@ -12930,7 +11509,7 @@ void Hud_DrawFpsOverlay(void) {
 							  (uint16_t)(50 * g_flight16bppBytesPerPixel));
 		FlightSurface_Unlock();
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x47A4D0
@@ -12965,13 +11544,13 @@ void Hud_DrawSystemTextPane(char* text, int16_t resourceTextId) {
 	int paneUpdate = XwaSnapshotHud_BeginPaneUpdate(XWA_HUD_PANE_MESSAGE_SYSTEM);
 #endif
 	DebugPrintfChannel(0x20, "SYSTEM TEXT: %s\n", text);
-	HUD_PANE_PUSH(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX, g_hudSystemMessagePaneY,
-				  g_hudSystemMessagePaneSurfaceWidth, g_hudSystemMessagePaneSurfaceHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX, g_hudSystemMessagePaneY,
+							g_hudSystemMessagePaneSurfaceWidth, g_hudSystemMessagePaneSurfaceHeight);
 	FlightText_SetRenderOffset(g_hudSystemMessagePaneX, g_hudSystemMessagePaneY);
 	Hud_DrawHudMessageTextPane(g_hudSystemMessagePaneSurface, (uint16_t)g_hudSystemMessagePaneSurfaceWidth,
 							   g_hudSystemMessagePaneSurfaceHeight, text, resourceTextId);
 	FlightText_SetRenderOffset(0, 0);
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 #ifdef XWA_MODERN
 	if (paneUpdate) {
 		XwaSnapshotHud_EndClassicFrame();
@@ -12982,45 +11561,45 @@ void Hud_DrawSystemTextPane(char* text, int16_t resourceTextId) {
 // FUNCTION: XWA 0x47A610
 void Hud_DrawFlightGroupTextPane(char* text, int16_t resourceTextId) {
 	DebugPrintfChannel(0x20, "FGROUP TEXT: %s\n", text);
-	HUD_PANE_PUSH(XWA_HUD_PANE_MESSAGE_FLIGHT_GROUP, g_hudFlightGroupMessagePaneX,
-				  g_hudFlightGroupMessagePaneY, g_hudFlightGroupMessagePaneSurfaceWidth,
-				  g_hudFlightGroupMessagePaneSurfaceHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_MESSAGE_FLIGHT_GROUP, g_hudFlightGroupMessagePaneX,
+							g_hudFlightGroupMessagePaneY, g_hudFlightGroupMessagePaneSurfaceWidth,
+							g_hudFlightGroupMessagePaneSurfaceHeight);
 	FlightText_SetRenderOffset(g_hudFlightGroupMessagePaneX, g_hudFlightGroupMessagePaneY);
 	Hud_DrawHudMessageTextPane(g_hudFlightGroupMessagePaneSurface,
 							   (uint16_t)g_hudFlightGroupMessagePaneSurfaceWidth,
 							   g_hudFlightGroupMessagePaneSurfaceHeight, text, resourceTextId);
 	FlightText_SetRenderOffset(0, 0);
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x47A670
 void Hud_DrawReadyMessageTextPane(char* text, int16_t resourceTextId) {
 	DebugPrintfChannel(0x20, "READYM TEXT: %s\n", text);
-	HUD_PANE_PUSH(XWA_HUD_PANE_MESSAGE_READY, g_hudReadyMessagePaneX, g_hudReadyMessagePaneY,
-				  g_hudReadyMessagePaneSurfaceWidth, g_hudReadyMessagePaneSurfaceHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_MESSAGE_READY, g_hudReadyMessagePaneX, g_hudReadyMessagePaneY,
+							g_hudReadyMessagePaneSurfaceWidth, g_hudReadyMessagePaneSurfaceHeight);
 	FlightText_SetRenderOffset(g_hudReadyMessagePaneX, g_hudReadyMessagePaneY);
 	Hud_DrawHudMessageTextPane(g_hudReadyMessagePaneSurface, (uint16_t)g_hudReadyMessagePaneSurfaceWidth,
 							   g_hudReadyMessagePaneSurfaceHeight, text, resourceTextId);
 	FlightText_SetRenderOffset(0, 0);
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
-static __inline void Hud_ClearSoftwareTextPane(void* surface, int width, int height) {
+/* hudClearTextBox() in the original, where it is inlined into every caller. */
+static __inline void Hud_ClearTextBox(void* surface, int width, int height) {
 	if (g_useHardware3D) {
 		return;
 	}
-
 	if (surface == NULL) {
-		XWA_HUD_OUTPUT_DEBUG_STRING("Textbuffer not initialized in hudClearTextBox()!\n");
+		OutputDebugStringA("Textbuffer not initialized in hudClearTextBox()!\n");
 		return;
 	}
 
 	FlightSw_SetRenderTarget(surface, (uint16_t)width, (uint16_t)height,
 							 (uint16_t)width * g_flight16bppBytesPerPixel);
-	FlightText_SetClipRect(0, 0, (uint16_t)width, (uint16_t)height);
+	FlightText_SetClipRect(0, 0, width, height);
 	FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
 	g_flightFillClipRectFn();
-	FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+	FlightSw_SetRenderTarget(NULL, 320, 200, 0);
 }
 
 // FUNCTION: XWA 0x47A6D0
@@ -13034,7 +11613,7 @@ void Hud_ClearSystemTextPane(void) {
 	}
 
 	if (g_hudSystemMessagePaneSurface == NULL) {
-		XWA_HUD_OUTPUT_DEBUG_STRING("Textbuffer not initialized in hudClearTextBox()!\n");
+		OutputDebugStringA("Textbuffer not initialized in hudClearTextBox()!\n");
 		return;
 	}
 
@@ -13058,7 +11637,7 @@ void Hud_ClearFlightGroupTextPane(void) {
 	}
 
 	if (g_hudFlightGroupMessagePaneSurface == NULL) {
-		XWA_HUD_OUTPUT_DEBUG_STRING("Textbuffer not initialized in hudClearTextBox()!\n");
+		OutputDebugStringA("Textbuffer not initialized in hudClearTextBox()!\n");
 		return;
 	}
 
@@ -13083,7 +11662,7 @@ void Hud_ClearReadyMessageTextPane(void) {
 	}
 
 	if (g_hudReadyMessagePaneSurface == NULL) {
-		XWA_HUD_OUTPUT_DEBUG_STRING("Textbuffer not initialized in hudClearTextBox()!\n");
+		OutputDebugStringA("Textbuffer not initialized in hudClearTextBox()!\n");
 		return;
 	}
 
@@ -13342,20 +11921,18 @@ void Hud_DrawCmdTargetComponentLine(void) {
 
 // FUNCTION: XWA 0x47AF30
 void Hud_UpdateCMDText(void) {
-	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	uint8_t drawCmdText;
 
 	if (g_players[g_localPlayer].hyperspacePhase != PLAYER_HYPERSPACE_PHASE_NONE) {
 		return;
 	}
 
-	debugOutput = XWA_HUD_OUTPUT_DEBUG_STRING;
 	if (!g_players[g_localPlayer].mapCameraState) {
 		CraftData* playerCraft;
 
-		playerCraft = Hud_GetCraftPointerInlinedWithDebug(debugOutput);
+		playerCraft = Hud_GetCraftPointer();
 		if (playerCraft == NULL) {
-			debugOutput("NULL craft data pointer in UpdateCMDText()!\n");
+			OutputDebugStringA("NULL craft data pointer in UpdateCMDText()!\n");
 			return;
 		}
 		drawCmdText = (uint8_t)(playerCraft->activeHudFeatureMask & 1u);
@@ -13366,27 +11943,10 @@ void Hud_UpdateCMDText(void) {
 	if (!drawCmdText) {
 		return;
 	}
-	HUD_PANE_PUSH(XWA_HUD_PANE_CMD, g_hudCmdPanelOriginX, g_hudCmdPanelOriginY, g_hudCmdPanelWidth,
-				  g_hudCmdPanelHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_CMD, g_hudCmdPanelOriginX, g_hudCmdPanelOriginY, g_hudCmdPanelWidth,
+							g_hudCmdPanelHeight);
 
-	if (!g_useHardware3D) {
-		void* cmdPixels;
-		uint16_t cmdWidth;
-		uint16_t cmdHeight;
-
-		cmdPixels = g_hudCmdTexPixels;
-		cmdHeight = (uint16_t)g_hudCmdPanelHeight;
-		cmdWidth = (uint16_t)g_hudCmdPanelWidth;
-		if (cmdPixels == NULL) {
-			debugOutput("Textbuffer not initialized in hudClearTextBox()!\n");
-		} else {
-			FlightSw_SetRenderTarget(cmdPixels, cmdWidth, cmdHeight, cmdWidth * g_flight16bppBytesPerPixel);
-			FlightText_SetClipRect(0, 0, cmdWidth, cmdHeight);
-			FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
-			g_flightFillClipRectFn();
-			FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-		}
-	}
+	Hud_ClearTextBox(g_hudCmdTexPixels, g_hudCmdPanelWidth, g_hudCmdPanelHeight);
 
 	{
 		unsigned int targetObjIdx;
@@ -13539,7 +12099,7 @@ void Hud_UpdateCMDText(void) {
 			}
 		}
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x47B640
@@ -13827,7 +12387,7 @@ void Hud_UpdateMfdPages(void) {
 	for (side = 1; side < 3; ++side) {
 		void* mfdSurface;
 		unsigned int page;
-		int titleX;
+		int16_t titleX;
 
 		if ((side == 1 && !g_players[g_localPlayer].mfd.enabled[1]) ||
 			(side == 2 && !g_players[g_localPlayer].mfd.enabled[2])) {
@@ -13850,9 +12410,9 @@ void Hud_UpdateMfdPages(void) {
 		} else {
 			titleX = g_screenWidth - g_hudMfdSurfaceWidth - g_hudMfdTextInsetX;
 		}
-		HUD_PANE_PUSH(side == 1 ? XWA_HUD_PANE_MFD_LEFT_TITLE : XWA_HUD_PANE_MFD_RIGHT_TITLE,
-					  side == 1 ? 0 : g_screenWidth - g_hudMfdSurfaceWidth, g_hudMfdSurfaceY,
-					  g_hudMfdSurfaceWidth, g_hudMfdSurfaceHeight);
+		XwaSnapshotHud_PushPane(side == 1 ? XWA_HUD_PANE_MFD_LEFT_TITLE : XWA_HUD_PANE_MFD_RIGHT_TITLE,
+								side == 1 ? 0 : g_screenWidth - g_hudMfdSurfaceWidth, g_hudMfdSurfaceY,
+								g_hudMfdSurfaceWidth, g_hudMfdSurfaceHeight);
 
 		if (g_useHardware3D) {
 			FlightText_SetRenderOffset((int16_t)titleX, (int16_t)g_hudMfdSurfaceY);
@@ -13881,11 +12441,11 @@ void Hud_UpdateMfdPages(void) {
 								  (uint16_t)titleX, g_hudMfdSurfaceY, surfaceWidth, g_hudMfdSurfaceHeight,
 								  surfaceWidth * g_flight16bppBytesPerPixel);
 		}
-		HUD_PANE_POP();
+		XwaSnapshotHud_PopPane();
 
-		HUD_PANE_PUSH(side == 1 ? XWA_HUD_PANE_MFD_LEFT_BODY : XWA_HUD_PANE_MFD_RIGHT_BODY,
-					  side == 1 ? 0 : g_screenWidth - g_hudMfdPaneWidth, g_screenHeight - g_hudMfdPaneHeight,
-					  g_hudMfdPaneWidth, g_hudMfdPaneHeight);
+		XwaSnapshotHud_PushPane(side == 1 ? XWA_HUD_PANE_MFD_LEFT_BODY : XWA_HUD_PANE_MFD_RIGHT_BODY,
+								side == 1 ? 0 : g_screenWidth - g_hudMfdPaneWidth,
+								g_screenHeight - g_hudMfdPaneHeight, g_hudMfdPaneWidth, g_hudMfdPaneHeight);
 
 		switch (g_players[g_localPlayer].mfd.page[side]) {
 			case 0:
@@ -13936,7 +12496,7 @@ void Hud_UpdateMfdPages(void) {
 			default:
 				break;
 		}
-		HUD_PANE_POP();
+		XwaSnapshotHud_PopPane();
 	}
 }
 
@@ -13965,9 +12525,9 @@ void Hud_DrawHangarFilmMfdOverlay(void) {
 		} else {
 			titleX = (int16_t)(g_screenWidth - g_hudMfdSurfaceWidth - g_hudMfdTextInsetX);
 		}
-		HUD_PANE_PUSH(side == 1 ? XWA_HUD_PANE_MFD_LEFT_TITLE : XWA_HUD_PANE_MFD_RIGHT_TITLE,
-					  side == 1 ? 0 : g_screenWidth - g_hudMfdSurfaceWidth, g_hudMfdSurfaceY,
-					  g_hudMfdSurfaceWidth, g_hudMfdSurfaceHeight);
+		XwaSnapshotHud_PushPane(side == 1 ? XWA_HUD_PANE_MFD_LEFT_TITLE : XWA_HUD_PANE_MFD_RIGHT_TITLE,
+								side == 1 ? 0 : g_screenWidth - g_hudMfdSurfaceWidth, g_hudMfdSurfaceY,
+								g_hudMfdSurfaceWidth, g_hudMfdSurfaceHeight);
 
 		if (g_useHardware3D) {
 			FlightText_SetRenderOffset(titleX, (int16_t)g_hudMfdSurfaceY);
@@ -13992,7 +12552,7 @@ void Hud_DrawHangarFilmMfdOverlay(void) {
 								  (uint16_t)titleX, g_hudMfdSurfaceY, g_hudMfdSurfaceWidth,
 								  g_hudMfdSurfaceHeight, g_flight16bppBytesPerPixel * g_hudMfdSurfaceWidth);
 		}
-		HUD_PANE_POP();
+		XwaSnapshotHud_PopPane();
 	}
 
 	Mfd_DrawFilmLeftStatusPage();
@@ -14010,7 +12570,7 @@ void Hud_DrawFilmOverlayMfdTitles(void) {
 
 	for (side = 1; side < 3; ++side) {
 		int surfaceWidth;
-		int titleX;
+		int16_t titleX;
 
 		if ((side == 1 && !g_filmOverlayMfdVisible) || (side == 2 && !g_filmOverlayMfdVisible)) {
 			continue;
@@ -14022,9 +12582,9 @@ void Hud_DrawFilmOverlayMfdTitles(void) {
 		} else {
 			titleX = g_screenWidth - surfaceWidth - g_hudMfdTextInsetX;
 		}
-		HUD_PANE_PUSH(side == 1 ? XWA_HUD_PANE_MFD_LEFT_TITLE : XWA_HUD_PANE_MFD_RIGHT_TITLE,
-					  side == 1 ? 0 : g_screenWidth - g_hudMfdSurfaceWidth, g_hudMfdSurfaceY,
-					  g_hudMfdSurfaceWidth, g_hudMfdSurfaceHeight);
+		XwaSnapshotHud_PushPane(side == 1 ? XWA_HUD_PANE_MFD_LEFT_TITLE : XWA_HUD_PANE_MFD_RIGHT_TITLE,
+								side == 1 ? 0 : g_screenWidth - g_hudMfdSurfaceWidth, g_hudMfdSurfaceY,
+								g_hudMfdSurfaceWidth, g_hudMfdSurfaceHeight);
 
 		if (g_useHardware3D) {
 			FlightText_SetRenderOffset((int16_t)titleX, (int16_t)g_hudMfdSurfaceY);
@@ -14051,7 +12611,7 @@ void Hud_DrawFilmOverlayMfdTitles(void) {
 								  (uint16_t)titleX, g_hudMfdSurfaceY, surfaceWidth, g_hudMfdSurfaceHeight,
 								  surfaceWidth * g_flight16bppBytesPerPixel);
 		}
-		HUD_PANE_POP();
+		XwaSnapshotHud_PopPane();
 	}
 }
 
@@ -14066,47 +12626,11 @@ void Hud_CycleActiveMfdPage(uint16_t playerIdx, int direction) {
 
 	if (activeMfdIndex == 1) {
 		g_mfdLeftNeedsRedraw = 1;
-		if (!g_useHardware3D) {
-			void* mfdPixels;
-			uint16_t paneWidth;
-			uint16_t paneHeight;
-
-			mfdPixels = g_hudMfdLeftTexPixels;
-			paneHeight = (uint16_t)g_hudMfdPaneHeight;
-			paneWidth = (uint16_t)g_hudMfdPaneWidth;
-			if (mfdPixels == NULL) {
-				OutputDebugStringA("Textbuffer not initialized in hudClearTextBox()!\n");
-			} else {
-				FlightSw_SetRenderTarget(mfdPixels, paneWidth, paneHeight,
-										 paneWidth * g_flight16bppBytesPerPixel);
-				FlightText_SetClipRect(0, 0, paneWidth, paneHeight);
-				FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
-				g_flightFillClipRectFn();
-				FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-			}
-		}
+		Hud_ClearTextBox(g_hudMfdLeftTexPixels, g_hudMfdPaneWidth, g_hudMfdPaneHeight);
 	}
 	if (g_players[playerIndex].mfd.activeIndex == 2) {
 		g_mfdRightNeedsRedraw = 1;
-		if (!g_useHardware3D) {
-			void* mfdPixels;
-			uint16_t paneWidth;
-			uint16_t paneHeight;
-
-			mfdPixels = g_hudMfdRightTexPixels;
-			paneHeight = (uint16_t)g_hudMfdPaneHeight;
-			paneWidth = (uint16_t)g_hudMfdPaneWidth;
-			if (mfdPixels == NULL) {
-				OutputDebugStringA("Textbuffer not initialized in hudClearTextBox()!\n");
-			} else {
-				FlightSw_SetRenderTarget(mfdPixels, paneWidth, paneHeight,
-										 paneWidth * g_flight16bppBytesPerPixel);
-				FlightText_SetClipRect(0, 0, paneWidth, paneHeight);
-				FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
-				g_flightFillClipRectFn();
-				FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-			}
-		}
+		Hud_ClearTextBox(g_hudMfdRightTexPixels, g_hudMfdPaneWidth, g_hudMfdPaneHeight);
 	}
 
 	step = 1;
@@ -14679,49 +13203,6 @@ void Hud_ResetHudRuntimeState(void) {
 	g_players[playerIdx].padlockActive = 0;
 }
 
-static void Hud_FlushBoxOverlayBatchHW(void) {
-	if (g_d3dVertexCount == 0 && g_d3dIndexCount == 0) {
-		return;
-	}
-
-	std3D_LockExecuteBuffer();
-	std3D_AddVertices(g_flightVertexBuffer, g_d3dVertexCount);
-	std3D_BeginInstructions();
-	std3D_AddTriangles(g_triBuffer, (unsigned int)g_d3dIndexCount);
-	std3D_ExecuteBuffer();
-	g_d3dIndexCount = 0;
-	g_d3dVertexCount = 0;
-}
-
-static void Hud_FlushBoxOverlayBatchIfNeededHW(int neededVertices, int neededTriangles) {
-	if (g_d3dVertexCount + neededVertices > g_maxBatchVerts ||
-		g_d3dIndexCount + neededTriangles > g_maxBatchTris) {
-		Hud_FlushBoxOverlayBatchHW();
-	}
-}
-
-static __inline int Hud_EmitClippedBoxOverlayQuadHW(int left, int top, int right, int bottom, float depthZ,
-													uint32_t color, int16_t* result) {
-	if (left < 0) {
-		left = 0;
-	}
-	if (top < 0) {
-		top = 0;
-	}
-	if (right > g_flightVpWidth) {
-		right = g_flightVpWidth;
-	}
-	if (bottom > g_flightVpHeight) {
-		bottom = g_flightVpHeight;
-	}
-	if (left >= right || top >= bottom) {
-		return 0;
-	}
-
-	*result = Hud_EmitBoxOverlayQuadHW((float)left, (float)top, (float)right, (float)bottom, depthZ, color);
-	return 1;
-}
-
 #ifndef XWA_MODERN
 #pragma optimize("y", off)
 #endif
@@ -15158,7 +13639,7 @@ void Hud_DrawBoxInXTrans(int x, int y, int width, int height, int colorIdx, int 
 		}
 	}
 
-	if ((g_players[g_localPlayer].mfd.enabled[0] || HUD_EXTERIOR_HIDES_HUD() ||
+	if ((g_players[g_localPlayer].mfd.enabled[0] || XwaExteriorHud_HidesHud(g_localPlayer) ||
 		 (g_filmPlaybackMode && g_filmOverlayActive == 1)) &&
 		!g_inHangarReady && colorIdx == 59) {
 		int centerX;
@@ -15355,14 +13836,14 @@ void msg_emitInFlightMessage(int messageId, int playerIdx) {
 	record.stateOrMessageId = (uint16_t)messageId;
 	if (g_missionTimeLimitActive) {
 		record.clockWord = g_missionCountdownClock.subsecondTicks;
-		record.clockTick = g_missionCountdownClock.seconds;
-		record.clockMinute = g_missionCountdownClock.minutes;
-		record.clockHour = g_missionCountdownClock.hours;
+		record.clockTick = g_missionCountdownClock.time[2];
+		record.clockMinute = g_missionCountdownClock.time[1];
+		record.clockHour = g_missionCountdownClock.time[0];
 	} else {
 		record.clockWord = (uint16_t)g_missionElapsedClock.subsecondTicks;
-		record.clockTick = g_missionElapsedClock.seconds;
-		record.clockMinute = g_missionElapsedClock.minutes;
-		record.clockHour = g_missionElapsedClock.hours;
+		record.clockTick = g_missionElapsedClock.time[2];
+		record.clockMinute = g_missionElapsedClock.time[1];
+		record.clockHour = g_missionElapsedClock.time[0];
 	}
 	record.ageTicks = 0;
 	record.showCount = 0;
@@ -15398,8 +13879,8 @@ void msg_emitInFlightMessage(int messageId, int playerIdx) {
 			value = g_msgArgTable[argIndex++];
 			started = 0;
 			while (width > 0u) {
-				uint16_t divisor;
 				uint16_t digit;
+				uint16_t divisor;
 				int16_t outChar;
 
 				if (textIndex >= 70u) {
@@ -15458,108 +13939,91 @@ void msg_emitInFlightMessage(int messageId, int playerIdx) {
 
 		g_messageLogRecords = (HudInFlightMessageRecord*)Memory_LockHandle(g_messageLogHandle);
 		Memory_UnlockHandle(g_messageLogHandle);
-		memcpy(&g_messageLogRecords[g_messageLogWriteIndex], &record, sizeof(record));
+		g_messageLogRecords[g_messageLogWriteIndex] = record;
 	}
 
 	if (paneTypeSigned != 3 && paneTypeSigned != 4 && paneTypeSigned != 7) {
 		if (paneTypeSigned == 8) {
-			memcpy(&g_flightGroupMessagePane, &record, sizeof(g_flightGroupMessagePane));
+			g_flightGroupMessagePane = record;
 			Hud_ShowFlightMessagePane(8, 0);
 			return;
 		}
 
-		if (g_readyMessagePaneQueue[0].stateOrMessageId != 0xffffu) {
+		if (g_readyMessagePaneQueue[0].stateOrMessageId == 0xffffu) {
+			g_readyMessagePaneQueue[0] = record;
+			Hud_ShowFlightMessagePane(paneTypeSigned, 1);
+		} else {
 			switch (g_readyMessagePaneQueue[0].paneType) {
-				case 1:
-					if (paneTypeSigned == 2 || paneTypeSigned == 1) {
-						int oldCount;
-
-						oldCount = g_readyMessageQueueCount++;
-						memcpy(&g_readyMessagePaneQueue[oldCount + 1], &record, sizeof(record));
-						if (g_readyMessageQueueCount >= 10u) {
-							--g_readyMessageQueueCount;
-						}
-						paneTypeSigned = 0;
-						break;
-					}
-					if (g_readyMessagePaneQueue[0].showCount < 2u &&
-						g_readyMessagePaneQueue[0].ageTicks == 0) {
-						uint8_t queueCount;
-						uint16_t dstIndex;
-
-						queueCount = g_readyMessageQueueCount;
-						dstIndex = (uint16_t)queueCount + 1u;
-						while (dstIndex > 0u) {
-							memcpy(&g_readyMessagePaneQueue[dstIndex], &g_readyMessagePaneQueue[dstIndex - 1],
-								   sizeof(g_readyMessagePaneQueue[0]));
-							--dstIndex;
-						}
-						++queueCount;
-						g_readyMessageQueueCount = queueCount;
-						if (queueCount >= 10u) {
-							g_readyMessageQueueCount = (uint8_t)(queueCount - 1u);
-						}
-					}
-					break;
 				case 2:
 				case 5:
 					if (paneTypeSigned == 2 || paneTypeSigned == 1) {
-						int oldCount;
-
-						oldCount = g_readyMessageQueueCount++;
-						memcpy(&g_readyMessagePaneQueue[oldCount + 1], &record, sizeof(record));
-						if (g_readyMessageQueueCount >= 10u) {
+						g_readyMessagePaneQueue[g_readyMessageQueueCount + 1] = record;
+						if (++g_readyMessageQueueCount >= 10u) {
 							--g_readyMessageQueueCount;
 						}
-						paneTypeSigned = 0;
-						break;
-					}
-					if (g_readyMessagePaneQueue[0].showCount < 2u &&
-						g_readyMessagePaneQueue[0].ageTicks == 0) {
-						uint8_t queueCount;
-						uint16_t dstIndex;
+					} else {
+						if (g_readyMessagePaneQueue[0].showCount < 2u &&
+							g_readyMessagePaneQueue[0].ageTicks == 0) {
+							uint16_t dstIndex;
 
-						queueCount = g_readyMessageQueueCount;
-						dstIndex = (uint16_t)queueCount + 1u;
-						while (dstIndex > 0u) {
-							memcpy(&g_readyMessagePaneQueue[dstIndex], &g_readyMessagePaneQueue[dstIndex - 1],
-								   sizeof(g_readyMessagePaneQueue[0]));
-							--dstIndex;
+							dstIndex = (uint16_t)(g_readyMessageQueueCount + 1);
+							while (dstIndex > 0u) {
+								g_readyMessagePaneQueue[dstIndex] = g_readyMessagePaneQueue[dstIndex - 1];
+								--dstIndex;
+							}
+							if (++g_readyMessageQueueCount >= 10u) {
+								--g_readyMessageQueueCount;
+							}
 						}
-						++queueCount;
-						g_readyMessageQueueCount = queueCount;
-						if (queueCount >= 10u) {
-							g_readyMessageQueueCount = (uint8_t)(queueCount - 1u);
-						}
+						g_readyMessagePaneQueue[0] = record;
+						Hud_ShowFlightMessagePane(paneTypeSigned, 1);
 					}
 					break;
-				case 4:
+				case 1:
 					if (paneTypeSigned == 2 || paneTypeSigned == 1) {
-						int oldCount;
-
-						oldCount = g_readyMessageQueueCount++;
-						memcpy(&g_readyMessagePaneQueue[oldCount + 1], &record, sizeof(record));
-						if (g_readyMessageQueueCount >= 10u) {
+						g_readyMessagePaneQueue[g_readyMessageQueueCount + 1] = record;
+						if (++g_readyMessageQueueCount >= 10u) {
 							--g_readyMessageQueueCount;
 						}
-						paneTypeSigned = 0;
-						break;
+					} else {
+						if (g_readyMessagePaneQueue[0].showCount < 2u &&
+							g_readyMessagePaneQueue[0].ageTicks == 0) {
+							uint16_t dstIndex;
+
+							dstIndex = (uint16_t)(g_readyMessageQueueCount + 1);
+							while (dstIndex > 0u) {
+								g_readyMessagePaneQueue[dstIndex] = g_readyMessagePaneQueue[dstIndex - 1];
+								--dstIndex;
+							}
+							if (++g_readyMessageQueueCount >= 10u) {
+								--g_readyMessageQueueCount;
+							}
+						}
+						g_readyMessagePaneQueue[0] = record;
+						Hud_ShowFlightMessagePane(paneTypeSigned, 1);
 					}
 					break;
 				case 3:
 				case 6:
 				case 7:
 				case 8:
+					g_readyMessagePaneQueue[0] = record;
+					Hud_ShowFlightMessagePane(paneTypeSigned, 1);
+					break;
+				case 4:
+					if (paneTypeSigned == 2 || paneTypeSigned == 1) {
+						g_readyMessagePaneQueue[g_readyMessageQueueCount + 1] = record;
+						if (++g_readyMessageQueueCount >= 10u) {
+							--g_readyMessageQueueCount;
+						}
+					} else {
+						g_readyMessagePaneQueue[0] = record;
+						Hud_ShowFlightMessagePane(paneTypeSigned, 1);
+					}
 					break;
 				default:
-					paneTypeSigned = 0;
 					break;
 			}
-		}
-
-		if (paneTypeSigned != 0) {
-			memcpy(g_readyMessagePaneQueue, &record, sizeof(g_readyMessagePaneQueue[0]));
-			Hud_ShowFlightMessagePane(paneTypeSigned, 1);
 		}
 		g_pendingHudMessageVoiceSfxId = 0;
 		return;
@@ -15568,7 +14032,7 @@ void msg_emitInFlightMessage(int messageId, int playerIdx) {
 	if ((g_flightSystemMessagesEnabled || messageId == MSG_SYSTEMSGS_DISABLED) &&
 		(g_systemMessagePane.stateOrMessageId == 0xffffu || g_systemMessagePane.paneType != 4u ||
 		 paneTypeSigned == 7)) {
-		memcpy(&g_systemMessagePane, &record, sizeof(g_systemMessagePane));
+		g_systemMessagePane = record;
 		Hud_ShowFlightMessagePane(paneTypeSigned, 0);
 	}
 }
@@ -15708,7 +14172,12 @@ void Hud_UpdateFlightMessagePanes(void) {
 		g_flightGroupMessagePane.stateOrMessageId = 0xffff;
 	}
 
-	if (g_playerFlightTransientTimers[localPlayerIdx].targetDescriptionRefreshTimer == 0) {
+	if (
+#ifdef XWA_MODERN
+		/* Predicted steps don't show messages, so a new description must wait for the confirmed step. */
+		!g_flightSimSideEffectsSuppressed &&
+#endif
+		g_playerFlightTransientTimers[localPlayerIdx].targetDescriptionRefreshTimer == 0) {
 		int16_t currentTargetObjectIdx;
 
 		currentTargetObjectIdx = g_players[localPlayerIdx].currentTargetObjectIdx;
@@ -15774,7 +14243,7 @@ void Hud_DrawNetworkStatusIndicators(void) {
 	if (g_flightPlayerCount <= 1 || (g_pingIndicator == 0 && g_lagIndicator == 0)) {
 		return;
 	}
-	HUD_PANE_PUSH(XWA_HUD_PANE_NETWORK, 0, 0, g_screenWidth, g_screenHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_NETWORK, 0, 0, g_screenWidth, g_screenHeight);
 
 	FlightText_SetRenderOffset(0, 0);
 	FlightText_SetShadowEnabled(1u);
@@ -15782,10 +14251,10 @@ void Hud_DrawNetworkStatusIndicators(void) {
 	FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
 	FlightText_SetClipRect(0, 0, (uint16_t)g_screenWidth, (uint16_t)g_screenHeight);
 	cursorY = g_flightHudScaleFactor;
-	cursorY *= flt_5A9AC4;
+	cursorY *= g_hudPingIndicatorY;
 	cursorYInt = (int)cursorY;
 	cursorY = g_flightHudScaleFactor;
-	cursorY *= flt_5A9AC8;
+	cursorY *= g_hudNetworkIndicatorX;
 	FlightText_SetCursor((int16_t)(int)cursorY, (int16_t)cursorYInt);
 
 	if (g_pingIndicator != 0) {
@@ -15809,10 +14278,10 @@ void Hud_DrawNetworkStatusIndicators(void) {
 
 	cursorLineHeight = (uint8_t)g_flightFontLineHeight;
 	cursorY = g_flightHudScaleFactor;
-	cursorY = cursorY * flt_5A9ACC + cursorLineHeight;
+	cursorY = cursorY * g_hudLagIndicatorY + cursorLineHeight;
 	cursorYInt = (int)cursorY;
 	cursorY = g_flightHudScaleFactor;
-	cursorY *= flt_5A9AC8;
+	cursorY *= g_hudNetworkIndicatorX;
 	FlightText_SetCursor((int16_t)(int)cursorY, (int16_t)cursorYInt);
 	if (g_lagIndicator != 0) {
 		switch (g_lagIndicator) {
@@ -15832,7 +14301,7 @@ void Hud_DrawNetworkStatusIndicators(void) {
 		FlightText_SetShadowColor(g_flightColorEscapeBypassChar);
 		FlightText_DrawString(g_strPanelStrings[PANEL_STRING_LATENCY_STRING]);
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x498980
@@ -16350,52 +14819,13 @@ int msg_BuildTargetDescription(ObjectIndex targetObjIdx, int playerIdx, int emit
 	return g_msgArgTable[3];
 }
 
-static __inline char* msg_appendText(char* outName, const char* text) {
-	char ch;
-
-	ch = *outName;
-	while (ch) {
-		++outName;
-		ch = *outName;
-	}
-	ch = *text;
-	while (ch) {
-		*outName = ch;
-		++outName;
-		++text;
-		ch = *text;
-	}
-	*outName = 0;
-	return outName;
-}
-
-static __inline char* msg_copyText(char* outName, const char* text) {
-	char ch;
-
-	ch = *text;
-	while (ch) {
-		*outName = ch;
-		++outName;
-		++text;
-		ch = *text;
-	}
-	*outName = ch;
-	return outName;
-}
-
-static __inline char* msg_appendChar(char* outName, char ch) {
-	while (*outName) {
-		++outName;
-	}
-	*outName++ = ch;
-	*outName = 0;
-	return outName;
-}
-
 // FUNCTION: XWA 0x4997B0
 void msg_formatObjectName(uint16_t objIdx, uint16_t nameMode, char* outName) {
 	MobileObject* mobj;
 	uint16_t objectType;
+	char* outCursor;
+	const char* text;
+	char ch;
 
 	*outName = 0;
 	mobj = g_objectTable[objIdx].mobj;
@@ -16409,10 +14839,6 @@ void msg_formatObjectName(uint16_t objIdx, uint16_t nameMode, char* outName) {
 			craft = mobj->pCraft;
 			flightGroupIdx = g_objectTable[objIdx].flightGroupIdx;
 			if (nameMode == 1) {
-				char* outCursor;
-				const char* text;
-				char ch;
-
 				outCursor = outName;
 				text = g_modelDefs[craft->modelDefIndex].longName;
 				ch = *text;
@@ -16424,10 +14850,6 @@ void msg_formatObjectName(uint16_t objIdx, uint16_t nameMode, char* outName) {
 				}
 				*outCursor = 0;
 			} else if (nameMode == 0) {
-				char* outCursor;
-				const char* text;
-				char ch;
-
 				outCursor = outName;
 				text = g_modelDefs[craft->modelDefIndex].shortName;
 				ch = *text;
@@ -16444,22 +14866,62 @@ void msg_formatObjectName(uint16_t objIdx, uint16_t nameMode, char* outName) {
 				uint16_t craftNumber;
 
 				if (g_missionFlightGroups[flightGroupIdx].fg.name[0] != 0) {
-					msg_appendChar(outName, ' ');
-					msg_appendText(outName, g_missionFlightGroups[flightGroupIdx].fg.name);
+					outCursor = outName;
+					while (*outCursor) {
+						++outCursor;
+					}
+					*outCursor++ = ' ';
+					*outCursor = 0;
+
+					outCursor = outName;
+					ch = *outCursor;
+					while (ch) {
+						++outCursor;
+						ch = *outCursor;
+					}
+					text = g_missionFlightGroups[flightGroupIdx].fg.name;
+					ch = *text;
+					while (ch) {
+						*outCursor = ch;
+						++outCursor;
+						++text;
+						ch = *text;
+					}
+					*outCursor = 0;
 				}
 				craftNumber = (uint16_t)Hud_MissionFG_GetCraftNumberIfShown(flightGroupIdx, craft);
 				if (craftNumber != 0) {
-					msg_appendChar(outName, ' ');
+					outCursor = outName;
+					while (*outCursor) {
+						++outCursor;
+					}
+					*outCursor++ = ' ';
+					*outCursor = 0;
 					if (craftNumber >= 10) {
 						int tensDigit;
 						int onesDigit;
 
 						tensDigit = craftNumber / 10;
 						onesDigit = craftNumber % 10;
-						msg_appendChar(outName, (char)('0' + tensDigit));
-						msg_appendChar(outName, (char)('0' + onesDigit));
+						outCursor = outName;
+						while (*outCursor) {
+							++outCursor;
+						}
+						*outCursor++ = (char)('0' + tensDigit);
+						*outCursor = 0;
+						outCursor = outName;
+						while (*outCursor) {
+							++outCursor;
+						}
+						*outCursor++ = (char)('0' + onesDigit);
+						*outCursor = 0;
 					} else {
-						msg_appendChar(outName, (char)('0' + craftNumber));
+						outCursor = outName;
+						while (*outCursor) {
+							++outCursor;
+						}
+						*outCursor++ = (char)('0' + craftNumber);
+						*outCursor = 0;
 					}
 				}
 			}
@@ -16467,59 +14929,78 @@ void msg_formatObjectName(uint16_t objIdx, uint16_t nameMode, char* outName) {
 		}
 
 		if (objectType >= OBJ_WarheadTorpedo && objectType <= OBJ_WarheadFlare) {
-			msg_copyText(outName, g_strWarheadNames[objectType - OBJ_WarheadTorpedo]);
+			text = g_strWarheadNames[objectType - OBJ_WarheadTorpedo];
+			ch = *text;
+			while (ch) {
+				*outName = ch;
+				++outName;
+				++text;
+				ch = *text;
+			}
+			*outName = 0;
 			return;
 		}
 		if (objectType >= OBJ_CommSat1 && objectType <= OBJ_NavBuoy2) {
-			msg_copyText(outName, g_strBuoyNames[objectType - OBJ_CommSat1]);
+			text = g_strBuoyNames[objectType - OBJ_CommSat1];
+			ch = *text;
+			while (ch) {
+				*outName = ch;
+				++outName;
+				++text;
+				ch = *text;
+			}
+			*outName = 0;
 			return;
 		}
 		return;
 	}
 
 	if ((nameMode == 1 || nameMode == 0) && objectType - OBJ_CommSat1 < 13) {
-		const char* buoyName;
-		char* outCursor;
-		char ch;
-
-		buoyName = g_strBuoyNames[objectType - OBJ_CommSat1];
+		text = g_strBuoyNames[objectType - OBJ_CommSat1];
 		outCursor = outName;
-		ch = *buoyName;
+		ch = *text;
 		while (ch) {
 			*outCursor = ch;
 			++outCursor;
-			++buoyName;
-			ch = *buoyName;
+			++text;
+			ch = *text;
 		}
 		*outCursor = 0;
 		if (g_missionFlightGroups[g_objectTable[objIdx].flightGroupIdx].fg.name[0] != 0) {
-			ObjectRecord* objectTable;
-			char* appendCursor;
-			const char* text;
-			char appendCh;
-
-			msg_appendChar(outName, ' ');
-			objectTable = g_objectTable;
-			appendCursor = outName;
-			text = g_missionFlightGroups[objectTable[objIdx].flightGroupIdx].fg.name;
-			appendCh = *appendCursor;
-			while (appendCh) {
-				++appendCursor;
-				appendCh = *appendCursor;
+			outCursor = outName;
+			while (*outCursor) {
+				++outCursor;
 			}
-			appendCh = *text;
-			while (appendCh) {
-				*appendCursor = appendCh;
-				++appendCursor;
+			*outCursor++ = ' ';
+			*outCursor = 0;
+			outCursor = outName;
+			text = g_missionFlightGroups[g_objectTable[objIdx].flightGroupIdx].fg.name;
+			ch = *outCursor;
+			while (ch) {
+				++outCursor;
+				ch = *outCursor;
+			}
+			ch = *text;
+			while (ch) {
+				*outCursor = ch;
+				++outCursor;
 				++text;
-				appendCh = *text;
+				ch = *text;
 			}
-			*appendCursor = 0;
+			*outCursor = 0;
 		}
 		return;
 	}
 
-	msg_copyText(outName, g_missionFlightGroups[g_objectTable[objIdx].flightGroupIdx].fg.name);
+	text = g_missionFlightGroups[g_objectTable[objIdx].flightGroupIdx].fg.name;
+	ch = *text;
+	while (ch) {
+		*outName = ch;
+		++outName;
+		++text;
+		ch = *text;
+	}
+	*outName = 0;
 }
 
 // FUNCTION: XWA 0x499B00
@@ -17599,7 +16080,32 @@ void Mfd_DrawRaceScoreboardPage(int mfdSide, void* mfdSurface) {
 	}
 }
 
-static __inline void Mfd_SetupPaneRenderTarget(int mfdSide, void* mfdSurface) {
+// FUNCTION: XWA 0x4C0360
+void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
+	enum {
+		MFD_FRIENDLY_CRAFT_SCROLL_UP_KEY = 0x00a6,
+		MFD_FRIENDLY_CRAFT_SCROLL_DOWN_KEY = 0x00a7,
+		MFD_FRIENDLY_CRAFT_MAX_ROWS = 192
+	};
+	uint16_t playerIff;
+	uint32_t rows[MFD_FRIENDLY_CRAFT_MAX_ROWS];
+	uint16_t rowCount;
+	int rowTotal;
+	uint16_t lineStep;
+	int16_t bodyBottomY;
+	uint16_t paneWidth;
+	int16_t needsRedraw;
+	int visibleRows;
+	uint16_t lastVisibleRow;
+	int shieldPct;
+	int i;
+	int j;
+	int rowIndex;
+
+	needsRedraw = 0;
+	rowCount = 0;
+	shieldPct = 0;
+
 	if (g_useHardware3D) {
 		if (mfdSide == 1) {
 			FlightText_SetRenderOffset((int16_t)g_hudMfdTextInsetX,
@@ -17612,91 +16118,6 @@ static __inline void Mfd_SetupPaneRenderTarget(int mfdSide, void* mfdSurface) {
 		FlightSw_SetRenderTarget(mfdSurface, (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
 								 (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
 	}
-}
-
-static __inline void Mfd_FinishFriendlyCraftPage(int mfdSide, void* mfdSurface, int useTextInsetLeft) {
-	if (g_useHardware3D) {
-		FlightText_SetRenderOffset(0, 0);
-		return;
-	}
-
-	FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-	if (mfdSide == 1) {
-		Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
-							  (uint16_t)(useTextInsetLeft ? g_hudMfdTextInsetX : 5),
-							  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight), (uint16_t)g_hudMfdPaneWidth,
-							  (uint16_t)g_hudMfdPaneHeight,
-							  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
-	} else {
-		Blit16ToFlightSurface(
-			mfdSurface, g_flightColorEscapeBypassChar, 0, 0, (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
-			(uint16_t)(g_screenHeight - g_hudMfdPaneHeight), (uint16_t)g_hudMfdPaneWidth,
-			(uint16_t)g_hudMfdPaneHeight, (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
-	}
-}
-
-static __inline void Mfd_DrawFriendlyCraftCenteredMessage(int mfdSide, void* mfdSurface, int stringIndex,
-														  unsigned int color, int useTextInsetLeft) {
-	int centerY;
-	int lineHeight;
-
-	if (!g_useHardware3D) {
-		g_flightFillClipRectFn();
-	}
-	centerY = (uint16_t)g_hudMfdPaneHeight;
-	lineHeight = (uint8_t)g_flightFontLineHeight;
-	FlightText_SetCursor(0, (centerY >> 1) - lineHeight);
-	FlightText_SetColor(color);
-	FlightText_DrawStringCentered(g_strMfdStrings[stringIndex]);
-	Mfd_FinishFriendlyCraftPage(mfdSide, mfdSurface, useTextInsetLeft);
-}
-
-static __inline unsigned int Mfd_FriendlyCraftScaledPercent(uint16_t q16Percent) {
-	return (unsigned int)(q16Percent / 655);
-}
-
-static __inline int Mfd_FriendlyCraftIsHiddenFromPlayer(CraftData* craft, uint16_t playerIff) {
-	return (int8_t)craft->iffVisibility[playerIff] < 0;
-}
-
-static __inline void Mfd_FriendlyCraftSetPercentColor(int percent) {
-	if (percent <= 20) {
-		FlightText_SetColor(0x4au);
-	} else if (percent <= 50) {
-		FlightText_SetColor(0x4eu);
-	} else {
-		FlightText_SetColor(0x46u);
-	}
-}
-
-// FUNCTION: XWA 0x4C0360
-void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
-	enum {
-		MFD_FRIENDLY_CRAFT_SCROLL_UP_KEY = 0x00a6,
-		MFD_FRIENDLY_CRAFT_SCROLL_DOWN_KEY = 0x00a7,
-		MFD_FRIENDLY_CRAFT_MAX_ROWS = 192
-	};
-	uint16_t playerIff;
-	uint32_t rows[MFD_FRIENDLY_CRAFT_MAX_ROWS];
-	uint16_t rowCount;
-	int rowTotal;
-	int lineStep;
-	uint16_t bodyBottomY;
-	uint16_t paneWidth;
-	int paneHeight;
-	int16_t needsRedraw;
-	int visibleRows;
-	uint16_t lastVisibleRow;
-	unsigned int shieldPct;
-	int i;
-	int j;
-	int rowIndex;
-
-	needsRedraw = 0;
-	rowCount = 0;
-	shieldPct = 0;
-
-	Mfd_SetupPaneRenderTarget(mfdSide, mfdSurface);
 	FlightText_SetClipRect(0, 0, (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight);
 	FlightText_SetCursor(0, 0);
 	FlightText_SetFontTier(0);
@@ -17729,28 +16150,86 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 		if (playerMobj != NULL) {
 			playerCraft = playerMobj->pCraft;
 			if (playerCraft == NULL) {
-				XWA_HUD_OUTPUT_DEBUG_STRING("NULL craft data pointer in DisplayFriendlyCraft()!\n");
+				OutputDebugStringA("NULL craft data pointer in DisplayFriendlyCraft()!\n");
 				return;
 			}
 			if (g_players[g_localPlayer].hyperspacePhase != PLAYER_HYPERSPACE_PHASE_NONE) {
-				Mfd_DrawFriendlyCraftCenteredMessage(mfdSide, mfdSurface, MFD_STRING_NOT_AVAILABLE, 0x43u, 0);
+				if (!g_useHardware3D) {
+					g_flightFillClipRectFn();
+				}
+				FlightText_SetCursor(0,
+									 ((uint16_t)g_hudMfdPaneHeight >> 1) - (uint8_t)g_flightFontLineHeight);
+				FlightText_SetColor(0x43u);
+				FlightText_DrawStringCentered(g_strMfdStrings[MFD_STRING_NOT_AVAILABLE]);
+				if (g_useHardware3D) {
+					FlightText_SetRenderOffset(0, 0);
+				} else {
+					FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+					if (mfdSide == 1) {
+						Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
+											  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+											  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+											  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+					} else {
+						Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+											  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+											  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+											  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+											  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+					}
+				}
 				return;
 			}
 			if (playerCraft->systemHealth[4] == 0) {
 				g_msgArgTable[0] = 103;
 				g_msgArgTable[1] = MSG_DAMAGED;
 				msg_emitInFlightMessage(MSG_SYSTEMCOND, g_localPlayer);
-				Mfd_SetupPaneRenderTarget(mfdSide, mfdSurface);
+				if (g_useHardware3D) {
+					if (mfdSide == 1) {
+						FlightText_SetRenderOffset((int16_t)g_hudMfdTextInsetX,
+												   (int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+					} else {
+						FlightText_SetRenderOffset(
+							(int16_t)(g_screenWidth - g_hudMfdTextInsetX - g_hudMfdPaneWidth),
+							(int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+					}
+				} else {
+					FlightSw_SetRenderTarget(mfdSurface, (uint16_t)g_hudMfdPaneWidth,
+											 (uint16_t)g_hudMfdPaneHeight,
+											 (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+				}
 				FlightText_SetClipRect(0, 0, (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight);
 				FlightText_SetFontTier(0);
 				FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
 				FlightText_SetShadowEnabled(0);
-				Mfd_DrawFriendlyCraftCenteredMessage(mfdSide, mfdSurface, MFD_STRING_TARGETING_DAMAGED, 0x4au,
-													 0);
+				if (!g_useHardware3D) {
+					g_flightFillClipRectFn();
+				}
+				FlightText_SetCursor(0,
+									 ((uint16_t)g_hudMfdPaneHeight >> 1) - (uint8_t)g_flightFontLineHeight);
+				FlightText_SetColor(0x4au);
+				FlightText_DrawStringCentered(g_strMfdStrings[MFD_STRING_TARGETING_DAMAGED]);
+				if (g_useHardware3D) {
+					FlightText_SetRenderOffset(0, 0);
+				} else {
+					FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+					if (mfdSide == 1) {
+						Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
+											  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+											  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+											  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+					} else {
+						Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+											  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+											  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+											  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+											  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+					}
+				}
 				return;
 			}
 		} else {
-			XWA_HUD_OUTPUT_DEBUG_STRING("NULL mobileobjectptr in DisplayFriendlyCraft()!\n");
+			OutputDebugStringA("NULL mobileobjectptr in DisplayFriendlyCraft()!\n");
 			return;
 		}
 	}
@@ -17789,8 +16268,7 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 									break;
 								}
 #endif
-								rows[rowCount++] =
-									((uint32_t)objects[tableIdx].mobj->team << 24) | (uint16_t)objIdx;
+								rows[rowCount++] = ((uint32_t)objects[tableIdx].mobj->team << 24) | objIdx;
 							}
 						}
 					}
@@ -17810,7 +16288,6 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 			do {
 				uint32_t rowI;
 				uint32_t rowJ;
-
 				rowI = rows[i];
 				rowJ = rows[j];
 				if ((rowJ & 0xff000000u) < (rowI & 0xff000000u)) {
@@ -17825,14 +16302,35 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 	} while (j < rowTotal);
 
 	if (rowCount == 0) {
-		Mfd_DrawFriendlyCraftCenteredMessage(mfdSide, mfdSurface, MFD_STRING_NO_FRIENDLY_FGS, 0x43u, 0);
+		if (!g_useHardware3D) {
+			g_flightFillClipRectFn();
+		}
+		FlightText_SetCursor(0, ((uint16_t)g_hudMfdPaneHeight >> 1) - (uint8_t)g_flightFontLineHeight);
+		FlightText_SetColor(0x43u);
+		FlightText_DrawStringCentered(g_strMfdStrings[MFD_STRING_NO_FRIENDLY_FGS]);
+		if (g_useHardware3D) {
+			FlightText_SetRenderOffset(0, 0);
+		} else {
+			FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+			if (mfdSide == 1) {
+				Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
+									  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+									  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+									  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+			} else {
+				Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+									  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+									  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+									  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+									  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+			}
+		}
 		return;
 	}
 
 	lineStep = (uint8_t)g_flightFontLineHeight - (int)(g_flightHudScaleFactor * -2.0f);
 	paneWidth = (uint16_t)g_hudMfdPaneWidth;
-	paneHeight = (uint16_t)g_hudMfdPaneHeight;
-	bodyBottomY = paneHeight;
+	bodyBottomY = (int16_t)g_hudMfdPaneHeight;
 	if (g_useHardware3D) {
 		bodyBottomY -= lineStep;
 	}
@@ -17849,7 +16347,7 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 		g_mfdFriendlyCraftPageState.topRowIndex = 0;
 		needsRedraw = 1;
 		if (!g_useHardware3D) {
-			FlightText_SetClipRect(0, 0, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+			FlightText_SetClipRect(0, 0, paneWidth, bodyBottomY);
 			g_flightFillClipRectFn();
 		}
 	} else if ((uint16_t)g_players[g_localPlayer].regionIndex !=
@@ -17866,87 +16364,86 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 	}
 
 	FlightText_SetColor(0x43u);
-	FlightText_SetClipRect(0, 0, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+	FlightText_SetClipRect(0, 0, paneWidth, bodyBottomY);
 	FlightText_SetCursor(0, 0);
 	FlightText_DrawString(g_strOverlayStrings[13]);
-	FlightText_SetCursor((int16_t)g_mfdFriendlyCraftShieldHullHeaderX, 0);
+	FlightText_SetCursor(g_mfdFriendlyCraftShieldHullHeaderX, 0);
 	FlightText_SetScratch(g_strPanelStrings[PANEL_STRING_HUD_S]);
 	FlightText_AppendScratchString("/");
 	FlightText_AppendScratchString(g_strPanelStrings[PANEL_STRING_HUD_H]);
 	FlightText_DrawString(g_flightTextScratchBuffer);
 	FlightText_DrawStringRightAligned(g_strOverlayStrings[14]);
-	FlightText_SetClipRect(0, (int16_t)lineStep, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+	FlightText_SetClipRect(0, lineStep, paneWidth, bodyBottomY);
 
-	if ((uint16_t)g_mfdFriendlyCraftPageState.cachedRowCount != (uint16_t)rowCount) {
-		if ((uint16_t)g_mfdFriendlyCraftPageState.topRowIndex != 0) {
-			if ((uint16_t)rowCount < (uint16_t)g_mfdFriendlyCraftPageState.cachedRowCount) {
-				int diff;
-
-				diff = rowCount - (uint16_t)g_mfdFriendlyCraftPageState.cachedRowCount;
+	if (g_mfdFriendlyCraftPageState.cachedRowCount != rowCount) {
+		if (g_mfdFriendlyCraftPageState.topRowIndex != 0) {
+			if (rowCount < g_mfdFriendlyCraftPageState.cachedRowCount) {
 				if (mfdSide == 1) {
-					g_mfdFriendlyCraftPageState.leftTopRowIndex =
-						(uint16_t)(g_mfdFriendlyCraftPageState.leftTopRowIndex + diff);
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.leftTopRowIndex;
+					g_mfdFriendlyCraftPageState.leftTopRowIndex +=
+						rowCount - g_mfdFriendlyCraftPageState.cachedRowCount;
+					g_mfdFriendlyCraftPageState.topRowIndex = g_mfdFriendlyCraftPageState.leftTopRowIndex;
 				} else if (mfdSide == 2) {
-					g_mfdFriendlyCraftPageState.rightTopRowIndex =
-						(uint16_t)(g_mfdFriendlyCraftPageState.rightTopRowIndex + diff);
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.rightTopRowIndex;
+					g_mfdFriendlyCraftPageState.rightTopRowIndex +=
+						rowCount - g_mfdFriendlyCraftPageState.cachedRowCount;
+					g_mfdFriendlyCraftPageState.topRowIndex = g_mfdFriendlyCraftPageState.rightTopRowIndex;
 				}
-			} else if ((uint16_t)rowCount > (uint16_t)g_mfdFriendlyCraftPageState.cachedRowCount) {
-				int diff;
-
-				diff = rowCount - (uint16_t)g_mfdFriendlyCraftPageState.cachedRowCount;
+			} else if (rowCount > g_mfdFriendlyCraftPageState.cachedRowCount) {
 				if (mfdSide == 1) {
-					g_mfdFriendlyCraftPageState.leftTopRowIndex =
-						(uint16_t)(g_mfdFriendlyCraftPageState.leftTopRowIndex + diff);
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.leftTopRowIndex;
-				} else if (mfdSide == 2) {
-					g_mfdFriendlyCraftPageState.rightTopRowIndex =
-						(uint16_t)(g_mfdFriendlyCraftPageState.rightTopRowIndex + diff);
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.rightTopRowIndex;
+					g_mfdFriendlyCraftPageState.leftTopRowIndex +=
+						rowCount - g_mfdFriendlyCraftPageState.cachedRowCount;
+					g_mfdFriendlyCraftPageState.topRowIndex = g_mfdFriendlyCraftPageState.leftTopRowIndex;
+				}
+				if (mfdSide == 2) {
+					g_mfdFriendlyCraftPageState.rightTopRowIndex +=
+						rowCount - g_mfdFriendlyCraftPageState.cachedRowCount;
+					g_mfdFriendlyCraftPageState.topRowIndex = g_mfdFriendlyCraftPageState.rightTopRowIndex;
 				}
 			}
 		}
 		if (!g_useHardware3D) {
-			FlightText_SetClipRect(0, (int16_t)lineStep, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+			FlightText_SetClipRect(0, lineStep, paneWidth, bodyBottomY);
 			g_flightFillClipRectFn();
 		}
-		g_mfdFriendlyCraftPageState.cachedRowCount = (uint16_t)rowCount;
+		g_mfdFriendlyCraftPageState.cachedRowCount = rowCount;
 		needsRedraw = 1;
 	}
 
 	if (mfdSide == g_players[g_localPlayer].mfd.activeIndex) {
-		if (g_currentActionKey == MFD_FRIENDLY_CRAFT_SCROLL_UP_KEY) {
-			if ((uint16_t)g_mfdFriendlyCraftPageState.topRowIndex != 0) {
-				if (mfdSide == 1) {
-					--g_mfdFriendlyCraftPageState.leftTopRowIndex;
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.leftTopRowIndex;
-				} else if (mfdSide == 2) {
-					--g_mfdFriendlyCraftPageState.rightTopRowIndex;
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.rightTopRowIndex;
+		switch (g_currentActionKey) {
+			case MFD_FRIENDLY_CRAFT_SCROLL_DOWN_KEY:
+				if (rowCount > 1) {
+					if (mfdSide == 1) {
+						if (g_mfdFriendlyCraftPageState.topRowIndex <
+							rowTotal - (bodyBottomY - lineStep) / lineStep) {
+							++g_mfdFriendlyCraftPageState.leftTopRowIndex;
+							g_mfdFriendlyCraftPageState.topRowIndex =
+								g_mfdFriendlyCraftPageState.leftTopRowIndex;
+						}
+					} else if (mfdSide == 2) {
+						if (g_mfdFriendlyCraftPageState.topRowIndex <
+							rowTotal - (bodyBottomY - lineStep) / lineStep) {
+							++g_mfdFriendlyCraftPageState.rightTopRowIndex;
+							g_mfdFriendlyCraftPageState.topRowIndex =
+								g_mfdFriendlyCraftPageState.rightTopRowIndex;
+						}
+					}
 				}
-			}
-			needsRedraw = 1;
-		} else if (g_currentActionKey == MFD_FRIENDLY_CRAFT_SCROLL_DOWN_KEY) {
-			if (rowCount > 1 && (uint16_t)g_mfdFriendlyCraftPageState.topRowIndex <
-									(uint16_t)(rowTotal - ((bodyBottomY - lineStep) / lineStep))) {
-				if (mfdSide == 1) {
-					++g_mfdFriendlyCraftPageState.leftTopRowIndex;
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.leftTopRowIndex;
-				} else if (mfdSide == 2) {
-					++g_mfdFriendlyCraftPageState.rightTopRowIndex;
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.rightTopRowIndex;
+				needsRedraw = 1;
+				break;
+
+			case MFD_FRIENDLY_CRAFT_SCROLL_UP_KEY:
+				if (g_mfdFriendlyCraftPageState.topRowIndex != 0) {
+					if (mfdSide == 1) {
+						--g_mfdFriendlyCraftPageState.leftTopRowIndex;
+						g_mfdFriendlyCraftPageState.topRowIndex = g_mfdFriendlyCraftPageState.leftTopRowIndex;
+					} else if (mfdSide == 2) {
+						--g_mfdFriendlyCraftPageState.rightTopRowIndex;
+						g_mfdFriendlyCraftPageState.topRowIndex =
+							g_mfdFriendlyCraftPageState.rightTopRowIndex;
+					}
 				}
-			}
-			needsRedraw = 1;
+				needsRedraw = 1;
+				break;
 		}
 	}
 
@@ -17965,16 +16462,15 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 	}
 
 	if (needsRedraw || g_useHardware3D) {
-		int16_t y;
+		uint16_t y;
 
 		y = lineStep;
-		FlightText_SetClipRect(0, (int16_t)lineStep, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+		FlightText_SetClipRect(0, lineStep, paneWidth, bodyBottomY);
 		if (!g_useHardware3D) {
 			g_flightFillClipRectFn();
 		}
 
 		for (rowIndex = 0; rowIndex < rowTotal; ++rowIndex) {
-			uint32_t row;
 			uint16_t objectIdx;
 			int objectTableIdx;
 			const char* rowColorPtr;
@@ -17990,14 +16486,13 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 				continue;
 			}
 
-			row = rows[rowIndex];
-			objectIdx = (uint16_t)row;
-			rowColorPtr = &g_mfdCraftListStatusLetters[row >> 24];
+			objectIdx = (uint16_t)rows[rowIndex];
+			rowColorPtr = &g_mfdCraftListStatusLetters[rows[rowIndex] >> 24];
 			hullPct = 0;
 
 			FlightText_SetColor((uint8_t)*rowColorPtr);
 			Mfd_BuildScratchCraftListName(objectIdx, g_localPlayer, 1);
-			FlightText_SetCursor(0, (int16_t)y);
+			FlightText_SetCursor(0, y);
 			FlightText_TruncateStringToWidth(NULL, (unsigned int)g_mfdFriendlyCraftNameColumnWidth);
 			FlightText_DrawString(g_flightTextScratchBuffer);
 
@@ -18020,24 +16515,32 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 					avgShield = (craft->shieldRear + craft->shieldFront) / 2;
 					maxShield = Craft_GetObjectMaxShield(objectIdx);
 					if (avgShield != 0 && maxShield != 0) {
-						shieldPct = 2u * Mfd_FriendlyCraftScaledPercent((uint16_t)MATH2_percentage(
-											 (uint32_t)avgShield, (uint32_t)maxShield));
+						shieldPct =
+							(uint16_t)MATH2_percentage((uint32_t)avgShield, (uint32_t)maxShield) / 655 * 2;
 					} else {
 						shieldPct = 0;
 					}
-					Mfd_FriendlyCraftSetPercentColor(shieldPct);
-					if (!Mfd_FriendlyCraftIsHiddenFromPlayer(craft,
-															 (uint16_t)g_players[g_localPlayer].playerIff)) {
-						FlightText_SetCursor((int16_t)shColumnX, (int16_t)y);
-						FlightText_DrawDecimalNumber((uint16_t)shieldPct, 3u, 1u);
+					if (shieldPct <= 20) {
+						FlightText_SetColor(0x4au);
+					} else if (shieldPct <= 50) {
+						FlightText_SetColor(0x4eu);
 					} else {
 						FlightText_SetColor(0x46u);
-						FlightText_SetCursor((int16_t)shColumnX, (int16_t)y);
-						FlightText_DrawString("???");
 					}
-					FlightText_SetColor((uint8_t)*rowColorPtr);
-					shColumnX += FlightText_MeasureStringWidth("200");
-					FlightText_SetCursor((int16_t)shColumnX, (int16_t)y);
+					if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
+						FlightText_SetCursor(shColumnX, y);
+						FlightText_DrawDecimalNumber((uint16_t)shieldPct, 3u, 1u);
+						FlightText_SetColor((uint8_t)*rowColorPtr);
+						shColumnX = FlightText_MeasureStringWidth("200") + g_mfdFriendlyCraftNameColumnWidth;
+						FlightText_SetCursor(shColumnX, y);
+					} else {
+						FlightText_SetColor(0x46u);
+						FlightText_SetCursor(shColumnX, y);
+						FlightText_DrawString("???");
+						FlightText_SetColor((uint8_t)*rowColorPtr);
+						shColumnX = FlightText_MeasureStringWidth("200") + g_mfdFriendlyCraftNameColumnWidth;
+						FlightText_SetCursor(shColumnX, y);
+					}
 					g_flightDrawCharFn('/');
 				}
 
@@ -18045,32 +16548,32 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 					if ((uint32_t)craft->hullDamage > (uint32_t)craft->hullMax) {
 						hullPct = 1;
 					} else {
-						hullPct = Mfd_FriendlyCraftScaledPercent((uint16_t)MATH2_percentage(
-							(uint32_t)(craft->hullMax - craft->hullDamage), (uint32_t)craft->hullMax));
+						hullPct = (uint16_t)MATH2_percentage((uint32_t)(craft->hullMax - craft->hullDamage),
+															 (uint32_t)craft->hullMax) /
+								  655;
 						if (hullPct == 0) {
 							hullPct = 100;
 						}
 					}
 				}
 
-				if (!Mfd_FriendlyCraftIsHiddenFromPlayer(craft,
-														 (uint16_t)g_players[g_localPlayer].playerIff)) {
+				if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
 					if (hullPct != 0) {
 						FlightText_FormatScratchInt((int)hullPct);
-						FlightText_SetCursor((int16_t)(shColumnX + FlightText_MeasureStringWidth("/")),
-											 (int16_t)y);
+						FlightText_SetCursor(shColumnX + FlightText_MeasureStringWidth("/"), y);
 						if (hullPct <= 20u) {
 							FlightText_SetColor(0x4au);
+							FlightText_DrawString(g_flightTextScratchBuffer);
 						} else if (shieldPct <= 50) {
 							FlightText_SetColor(0x4eu);
+							FlightText_DrawString(g_flightTextScratchBuffer);
 						} else {
 							FlightText_SetColor(0x46u);
+							FlightText_DrawString(g_flightTextScratchBuffer);
 						}
-						FlightText_DrawString(g_flightTextScratchBuffer);
 					}
 				} else {
-					FlightText_SetCursor((int16_t)(shColumnX + FlightText_MeasureStringWidth("/")),
-										 (int16_t)y);
+					FlightText_SetCursor(shColumnX + FlightText_MeasureStringWidth("/"), y);
 					FlightText_SetColor(0x46u);
 					FlightText_DrawString("???");
 				}
@@ -18078,8 +16581,7 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 				FlightText_SetColor((uint8_t)*rowColorPtr);
 				playerOwnerIdx = g_objectTable[objectTableIdx].playerOwnerIdx;
 				if (playerOwnerIdx != -1) {
-					if (!Mfd_FriendlyCraftIsHiddenFromPlayer(craft,
-															 (uint16_t)g_players[g_localPlayer].playerIff)) {
+					if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
 						uint16_t targetObjIdx;
 
 						targetObjIdx = (uint16_t)g_players[playerOwnerIdx].currentTargetObjectIdx;
@@ -18093,8 +16595,7 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 					} else {
 						FlightText_SetScratch("?????");
 					}
-				} else if (!Mfd_FriendlyCraftIsHiddenFromPlayer(
-							   craft, (uint16_t)g_players[g_localPlayer].playerIff)) {
+				} else if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
 					AiController* ai;
 					uint16_t targetObjIdx;
 
@@ -18126,7 +16627,23 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 		g_mfdFriendlyCraftPageState.mirrorRedrawPending = 1;
 	}
 	FlightText_SetClearLineBackground(0);
-	Mfd_FinishFriendlyCraftPage(mfdSide, mfdSurface, 1);
+	if (g_useHardware3D) {
+		FlightText_SetRenderOffset(0, 0);
+	} else {
+		FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+		if (mfdSide == 1) {
+			Blit16ToFlightSurface(
+				mfdSurface, g_flightColorEscapeBypassChar, 0, 0, (uint16_t)g_hudMfdTextInsetX,
+				(uint16_t)(g_screenHeight - g_hudMfdPaneHeight), (uint16_t)g_hudMfdPaneWidth,
+				(uint16_t)g_hudMfdPaneHeight, (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+		} else {
+			Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+								  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+								  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+								  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+								  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+		}
+	}
 }
 
 // FUNCTION: XWA 0x4C1400
@@ -18142,9 +16659,10 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 	uint16_t rowCount;
 	int rowTotal;
 	uint16_t lineStep;
-	uint16_t bodyBottomY;
+	int16_t bodyBottomY;
 	uint16_t paneWidth;
 	int16_t needsRedraw;
+	int visibleRows;
 	uint16_t lastVisibleRow;
 	int shieldPct;
 
@@ -18152,7 +16670,18 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 	craft = NULL;
 	shieldPct = 0;
 
-	Mfd_SetupPaneRenderTarget(mfdSide, mfdSurface);
+	if (g_useHardware3D) {
+		if (mfdSide == 1) {
+			FlightText_SetRenderOffset((int16_t)g_hudMfdTextInsetX,
+									   (int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+		} else {
+			FlightText_SetRenderOffset((int16_t)(g_screenWidth - g_hudMfdTextInsetX - g_hudMfdPaneWidth),
+									   (int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+		}
+	} else {
+		FlightSw_SetRenderTarget(mfdSurface, (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+								 (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+	}
 	FlightText_SetClipRect(0, 0, (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight);
 	FlightText_SetCursor(0, 0);
 	FlightText_SetFontTier(0);
@@ -18183,23 +16712,80 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 		}
 		craft = playerMobj->pCraft;
 		if (craft == NULL) {
-			XWA_HUD_OUTPUT_DEBUG_STRING("NULL craft data pointer in DisplayFlightGroups()!\n");
+			OutputDebugStringA("NULL craft data pointer in DisplayFlightGroups()!\n");
 			return;
 		}
 		if (g_players[g_localPlayer].hyperspacePhase != PLAYER_HYPERSPACE_PHASE_NONE) {
-			Mfd_DrawFriendlyCraftCenteredMessage(mfdSide, mfdSurface, MFD_STRING_NOT_AVAILABLE, 0x43u, 0);
+			if (!g_useHardware3D) {
+				g_flightFillClipRectFn();
+			}
+			FlightText_SetCursor(0, ((uint16_t)g_hudMfdPaneHeight >> 1) - (uint8_t)g_flightFontLineHeight);
+			FlightText_SetColor(0x43u);
+			FlightText_DrawStringCentered(g_strMfdStrings[MFD_STRING_NOT_AVAILABLE]);
+			if (g_useHardware3D) {
+				FlightText_SetRenderOffset(0, 0);
+			} else {
+				FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+				if (mfdSide == 1) {
+					Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
+										  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+										  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+										  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+				} else {
+					Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+										  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+										  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+										  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+										  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+				}
+			}
 			return;
 		}
 		if (craft->systemHealth[4] == 0) {
 			g_msgArgTable[0] = 103;
 			g_msgArgTable[1] = MSG_DAMAGED;
 			msg_emitInFlightMessage(MSG_SYSTEMCOND, g_localPlayer);
-			Mfd_SetupPaneRenderTarget(mfdSide, mfdSurface);
+			if (g_useHardware3D) {
+				if (mfdSide == 1) {
+					FlightText_SetRenderOffset((int16_t)g_hudMfdTextInsetX,
+											   (int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+				} else {
+					FlightText_SetRenderOffset(
+						(int16_t)(g_screenWidth - g_hudMfdTextInsetX - g_hudMfdPaneWidth),
+						(int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+				}
+			} else {
+				FlightSw_SetRenderTarget(mfdSurface, (uint16_t)g_hudMfdPaneWidth,
+										 (uint16_t)g_hudMfdPaneHeight,
+										 (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+			}
 			FlightText_SetClipRect(0, 0, (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight);
 			FlightText_SetFontTier(0);
 			FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
 			FlightText_SetShadowEnabled(0);
-			Mfd_DrawFriendlyCraftCenteredMessage(mfdSide, mfdSurface, MFD_STRING_TARGETING_DAMAGED, 0x4au, 0);
+			if (!g_useHardware3D) {
+				g_flightFillClipRectFn();
+			}
+			FlightText_SetCursor(0, ((uint16_t)g_hudMfdPaneHeight >> 1) - (uint8_t)g_flightFontLineHeight);
+			FlightText_SetColor(0x4au);
+			FlightText_DrawStringCentered(g_strMfdStrings[MFD_STRING_TARGETING_DAMAGED]);
+			if (g_useHardware3D) {
+				FlightText_SetRenderOffset(0, 0);
+			} else {
+				FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+				if (mfdSide == 1) {
+					Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
+										  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+										  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+										  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+				} else {
+					Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+										  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+										  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+										  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+										  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+				}
+			}
 			return;
 		}
 	}
@@ -18249,7 +16835,7 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 				break;
 			}
 #endif
-			rows[rowCount++] = ((uint32_t)objectTeam << 24) | (uint16_t)objIdx;
+			rows[rowCount++] = ((uint32_t)g_objectTable[tableIdx].mobj->team << 24) | objIdx;
 		}
 	}
 
@@ -18265,7 +16851,6 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 				do {
 					uint32_t rowI;
 					uint32_t rowJ;
-
 					rowI = rows[i];
 					rowJ = rows[j];
 					if ((rowJ & 0xff000000u) < (rowI & 0xff000000u)) {
@@ -18281,13 +16866,35 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 	}
 
 	if (rowCount == 0) {
-		Mfd_DrawFriendlyCraftCenteredMessage(mfdSide, mfdSurface, MFD_STRING_NO_ENEMY_FGS, 0x43u, 0);
+		if (!g_useHardware3D) {
+			g_flightFillClipRectFn();
+		}
+		FlightText_SetCursor(0, ((uint16_t)g_hudMfdPaneHeight >> 1) - (uint8_t)g_flightFontLineHeight);
+		FlightText_SetColor(0x43u);
+		FlightText_DrawStringCentered(g_strMfdStrings[MFD_STRING_NO_ENEMY_FGS]);
+		if (g_useHardware3D) {
+			FlightText_SetRenderOffset(0, 0);
+		} else {
+			FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+			if (mfdSide == 1) {
+				Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
+									  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+									  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+									  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+			} else {
+				Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+									  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+									  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+									  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+									  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+			}
+		}
 		return;
 	}
 
 	lineStep = (uint8_t)g_flightFontLineHeight - (int)(g_flightHudScaleFactor * -2.0f);
 	paneWidth = (uint16_t)g_hudMfdPaneWidth;
-	bodyBottomY = (uint16_t)g_hudMfdPaneHeight;
+	bodyBottomY = (int16_t)g_hudMfdPaneHeight;
 	if (g_useHardware3D) {
 		bodyBottomY -= lineStep;
 	}
@@ -18304,7 +16911,7 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 		g_mfdFlightGroupsPageState.topRowIndex = 0;
 		needsRedraw = 1;
 		if (!g_useHardware3D) {
-			FlightText_SetClipRect(0, 0, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+			FlightText_SetClipRect(0, 0, paneWidth, bodyBottomY);
 			g_flightFillClipRectFn();
 		}
 	} else if ((uint16_t)g_players[g_localPlayer].regionIndex !=
@@ -18321,93 +16928,88 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 	}
 
 	FlightText_SetColor(0x43u);
-	FlightText_SetClipRect(0, 0, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+	FlightText_SetClipRect(0, 0, paneWidth, bodyBottomY);
 	FlightText_SetCursor(0, 0);
 	FlightText_DrawString(g_strOverlayStrings[13]);
-	FlightText_SetCursor((int16_t)g_mfdFlightGroupsShieldHullHeaderX, 0);
+	FlightText_SetCursor(g_mfdFlightGroupsShieldHullHeaderX, 0);
 	FlightText_SetScratch(g_strPanelStrings[PANEL_STRING_HUD_S]);
 	FlightText_AppendScratchString("/");
 	FlightText_AppendScratchString(g_strPanelStrings[PANEL_STRING_HUD_H]);
 	FlightText_DrawString(g_flightTextScratchBuffer);
-	FlightText_SetCursor((int16_t)g_mfdFlightGroupsTargetColumnX, 0);
+	FlightText_SetCursor(g_mfdFlightGroupsTargetColumnX, 0);
 	FlightText_DrawString(g_strOverlayStrings[14]);
-	FlightText_SetCursor((int16_t)g_mfdFlightGroupsStatusColumnX, 0);
+	FlightText_SetCursor(g_mfdFlightGroupsStatusColumnX, 0);
 	FlightText_DrawString(g_strOverlayStrings[15]);
-	FlightText_SetClipRect(0, (int16_t)lineStep, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+	FlightText_SetClipRect(0, lineStep, paneWidth, bodyBottomY);
 
-	if ((uint16_t)g_mfdFlightGroupsPageState.cachedRowCount != (uint16_t)rowCount) {
-		if ((uint16_t)g_mfdFlightGroupsPageState.topRowIndex != 0) {
-			if ((uint16_t)rowCount < (uint16_t)g_mfdFlightGroupsPageState.cachedRowCount) {
-				int diff;
-
-				diff = rowCount - (uint16_t)g_mfdFlightGroupsPageState.cachedRowCount;
+	if (g_mfdFlightGroupsPageState.cachedRowCount != rowCount) {
+		if (g_mfdFlightGroupsPageState.topRowIndex != 0) {
+			if (rowCount < g_mfdFlightGroupsPageState.cachedRowCount) {
 				if (mfdSide == 1) {
-					g_mfdFlightGroupsPageState.leftTopRowIndex =
-						(uint16_t)(g_mfdFlightGroupsPageState.leftTopRowIndex + diff);
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.leftTopRowIndex;
+					g_mfdFlightGroupsPageState.leftTopRowIndex +=
+						rowCount - g_mfdFlightGroupsPageState.cachedRowCount;
+					g_mfdFlightGroupsPageState.topRowIndex = g_mfdFlightGroupsPageState.leftTopRowIndex;
 				} else if (mfdSide == 2) {
-					g_mfdFlightGroupsPageState.rightTopRowIndex =
-						(uint16_t)(g_mfdFlightGroupsPageState.rightTopRowIndex + diff);
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.leftTopRowIndex;
+					g_mfdFlightGroupsPageState.rightTopRowIndex +=
+						rowCount - g_mfdFlightGroupsPageState.cachedRowCount;
+					g_mfdFlightGroupsPageState.topRowIndex = g_mfdFlightGroupsPageState.leftTopRowIndex;
 				}
-			} else if ((uint16_t)rowCount > (uint16_t)g_mfdFlightGroupsPageState.cachedRowCount) {
-				int diff;
-
-				diff = rowCount - (uint16_t)g_mfdFlightGroupsPageState.cachedRowCount;
+			} else if (rowCount > g_mfdFlightGroupsPageState.cachedRowCount) {
 				if (mfdSide == 1) {
-					g_mfdFlightGroupsPageState.leftTopRowIndex =
-						(uint16_t)(g_mfdFlightGroupsPageState.leftTopRowIndex + diff);
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.leftTopRowIndex;
-				} else if (mfdSide == 2) {
-					g_mfdFlightGroupsPageState.rightTopRowIndex =
-						(uint16_t)(g_mfdFlightGroupsPageState.rightTopRowIndex + diff);
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.leftTopRowIndex;
+					g_mfdFlightGroupsPageState.leftTopRowIndex +=
+						rowCount - g_mfdFlightGroupsPageState.cachedRowCount;
+					g_mfdFlightGroupsPageState.topRowIndex = g_mfdFlightGroupsPageState.leftTopRowIndex;
+				}
+				if (mfdSide == 2) {
+					g_mfdFlightGroupsPageState.rightTopRowIndex +=
+						rowCount - g_mfdFlightGroupsPageState.cachedRowCount;
+					g_mfdFlightGroupsPageState.topRowIndex = g_mfdFlightGroupsPageState.leftTopRowIndex;
 				}
 			}
 		}
 		if (!g_useHardware3D) {
-			FlightText_SetClipRect(0, (int16_t)lineStep, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+			FlightText_SetClipRect(0, lineStep, paneWidth, bodyBottomY);
 			g_flightFillClipRectFn();
 		}
-		g_mfdFlightGroupsPageState.cachedRowCount = (uint16_t)rowCount;
+		g_mfdFlightGroupsPageState.cachedRowCount = rowCount;
 		needsRedraw = 1;
 	}
 
 	if (mfdSide == g_players[g_localPlayer].mfd.activeIndex) {
-		unsigned int actionKey;
+		switch (g_currentActionKey) {
+			case MFD_FLIGHT_GROUPS_SCROLL_DOWN_KEY:
+				if (rowCount > 1) {
+					if (mfdSide == 1) {
+						if (g_mfdFlightGroupsPageState.topRowIndex <
+							rowTotal - (bodyBottomY - lineStep) / lineStep) {
+							++g_mfdFlightGroupsPageState.leftTopRowIndex;
+							g_mfdFlightGroupsPageState.topRowIndex =
+								g_mfdFlightGroupsPageState.leftTopRowIndex;
+						}
+					} else if (mfdSide == 2) {
+						if (g_mfdFlightGroupsPageState.topRowIndex <
+							rowTotal - (bodyBottomY - lineStep) / lineStep) {
+							++g_mfdFlightGroupsPageState.rightTopRowIndex;
+							g_mfdFlightGroupsPageState.topRowIndex =
+								g_mfdFlightGroupsPageState.rightTopRowIndex;
+						}
+					}
+				}
+				needsRedraw = 1;
+				break;
 
-		actionKey = (uint16_t)g_currentActionKey - MFD_FLIGHT_GROUPS_SCROLL_UP_KEY;
-		if (actionKey == 0) {
-			if ((uint16_t)g_mfdFlightGroupsPageState.topRowIndex != 0) {
-				if (mfdSide == 1) {
-					--g_mfdFlightGroupsPageState.leftTopRowIndex;
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.leftTopRowIndex;
-				} else if (mfdSide == 2) {
-					--g_mfdFlightGroupsPageState.rightTopRowIndex;
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.rightTopRowIndex;
+			case MFD_FLIGHT_GROUPS_SCROLL_UP_KEY:
+				if (g_mfdFlightGroupsPageState.topRowIndex != 0) {
+					if (mfdSide == 1) {
+						--g_mfdFlightGroupsPageState.leftTopRowIndex;
+						g_mfdFlightGroupsPageState.topRowIndex = g_mfdFlightGroupsPageState.leftTopRowIndex;
+					} else if (mfdSide == 2) {
+						--g_mfdFlightGroupsPageState.rightTopRowIndex;
+						g_mfdFlightGroupsPageState.topRowIndex = g_mfdFlightGroupsPageState.rightTopRowIndex;
+					}
 				}
-			}
-			needsRedraw = 1;
-		} else if (actionKey == MFD_FLIGHT_GROUPS_SCROLL_DOWN_KEY - MFD_FLIGHT_GROUPS_SCROLL_UP_KEY) {
-			if (rowTotal > 1 && (uint16_t)g_mfdFlightGroupsPageState.topRowIndex <
-									(uint16_t)(rowTotal - ((bodyBottomY - lineStep) / lineStep))) {
-				if (mfdSide == 1) {
-					++g_mfdFlightGroupsPageState.leftTopRowIndex;
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.leftTopRowIndex;
-				} else if (mfdSide == 2) {
-					++g_mfdFlightGroupsPageState.rightTopRowIndex;
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.rightTopRowIndex;
-				}
-			}
-			needsRedraw = 1;
+				needsRedraw = 1;
+				break;
 		}
 	}
 
@@ -18416,23 +17018,20 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 		needsRedraw = 1;
 	}
 
-	{
-		lastVisibleRow =
-			(uint16_t)g_mfdFlightGroupsPageState.topRowIndex + ((bodyBottomY - lineStep) / lineStep);
-		if (lastVisibleRow > rowCount) {
-			if ((uint16_t)g_mfdFlightGroupsPageState.topRowIndex != 0) {
-				--g_mfdFlightGroupsPageState.topRowIndex;
-			}
-			lastVisibleRow =
-				(uint16_t)g_mfdFlightGroupsPageState.topRowIndex + ((bodyBottomY - lineStep) / lineStep);
+	visibleRows = (bodyBottomY - lineStep) / lineStep;
+	lastVisibleRow = g_mfdFlightGroupsPageState.topRowIndex + visibleRows;
+	if (lastVisibleRow > rowCount) {
+		if (g_mfdFlightGroupsPageState.topRowIndex != 0) {
+			--g_mfdFlightGroupsPageState.topRowIndex;
 		}
+		lastVisibleRow = g_mfdFlightGroupsPageState.topRowIndex + visibleRows;
 	}
 
 	if (needsRedraw || g_useHardware3D) {
-		int16_t y;
+		uint16_t y;
 
 		y = lineStep;
-		FlightText_SetClipRect(0, (int16_t)lineStep, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+		FlightText_SetClipRect(0, lineStep, paneWidth, bodyBottomY);
 		if (!g_useHardware3D) {
 			g_flightFillClipRectFn();
 		}
@@ -18441,11 +17040,11 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 			int rowIndex;
 
 			for (rowIndex = 0; rowIndex < rowTotal; ++rowIndex) {
-				uint32_t row;
 				uint16_t objectIdx;
 				const char* rowColor;
 				MobileObject* mobj;
-				unsigned int hullPct;
+				int hullPct;
+				int playerOwnerIdx;
 
 				FlightText_SetColor(0x43u);
 				if (rowIndex < (uint16_t)g_mfdFlightGroupsPageState.topRowIndex ||
@@ -18453,13 +17052,12 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 					continue;
 				}
 
-				row = rows[rowIndex];
-				objectIdx = (uint16_t)row;
-				rowColor = &g_mfdCraftListStatusLetters[row >> 24];
+				objectIdx = (uint16_t)rows[rowIndex];
+				rowColor = &g_mfdCraftListStatusLetters[rows[rowIndex] >> 24];
 
 				FlightText_SetColor((uint8_t)*rowColor);
 				Mfd_BuildScratchCraftListName(objectIdx, g_localPlayer, 1);
-				FlightText_SetCursor(0, (int16_t)y);
+				FlightText_SetCursor(0, y);
 				FlightText_TruncateStringToWidth(NULL, (unsigned int)g_mfdFlightGroupsNameColumnWidth);
 				FlightText_DrawString(g_flightTextScratchBuffer);
 
@@ -18475,8 +17073,8 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 					}
 #endif
 
-					FlightText_SetCursor((int16_t)g_mfdFlightGroupsShieldHullValueX, (int16_t)y);
-					if (craft->craftState != CRAFT_STATE_DYING &&
+					FlightText_SetCursor(g_mfdFlightGroupsShieldHullValueX, y);
+					if (craft != NULL && craft->craftState != CRAFT_STATE_DYING &&
 						craft->craftState != CRAFT_STATE_DESTROYED) {
 						int avgShield;
 						int maxShield;
@@ -18484,91 +17082,102 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 						avgShield = (craft->shieldRear + craft->shieldFront) / 2;
 						maxShield = Craft_GetObjectMaxShield(objectIdx);
 						if (avgShield != 0 && maxShield != 0) {
-							shieldPct = 2u * Mfd_FriendlyCraftScaledPercent((uint16_t)MATH2_percentage(
-												 (uint32_t)avgShield, (uint32_t)maxShield));
+							shieldPct = (uint16_t)MATH2_percentage((uint32_t)avgShield, (uint32_t)maxShield) /
+										655 * 2;
 						} else {
 							shieldPct = 0;
 						}
-						Mfd_FriendlyCraftSetPercentColor(shieldPct);
-						if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] < 0) {
+						if (shieldPct <= 20) {
+							FlightText_SetColor(0x4au);
+						} else if (shieldPct <= 50) {
+							FlightText_SetColor(0x4eu);
+						} else {
+							FlightText_SetColor(0x46u);
+						}
+						if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
+							FlightText_DrawDecimalNumber((uint16_t)shieldPct, 3u, 1u);
+						} else {
 							FlightText_SetColor(0x46u);
 							FlightText_DrawString("???");
-						} else {
-							FlightText_DrawDecimalNumber((uint16_t)shieldPct, 3u, 1u);
 						}
 					}
 
 					FlightText_SetColor((uint8_t)*rowColor);
 					g_flightDrawCharFn('/');
 					FlightText_SetCursor(
-						(int16_t)(g_mfdFlightGroupsShieldHullValueX + FlightText_MeasureStringWidth("200/")),
-						(int16_t)y);
+						g_mfdFlightGroupsShieldHullValueX + FlightText_MeasureStringWidth("200/"), y);
 					if (craft->craftState != CRAFT_STATE_DYING &&
 						craft->craftState != CRAFT_STATE_DESTROYED) {
-						if ((uint32_t)craft->hullDamage <= (uint32_t)craft->hullMax) {
-							hullPct = Mfd_FriendlyCraftScaledPercent((uint16_t)MATH2_percentage(
-								(uint32_t)(craft->hullMax - craft->hullDamage), (uint32_t)craft->hullMax));
+						if ((uint32_t)craft->hullDamage > (uint32_t)craft->hullMax) {
+							hullPct = 1;
+						} else {
+							hullPct =
+								(uint16_t)MATH2_percentage((uint32_t)(craft->hullMax - craft->hullDamage),
+														   (uint32_t)craft->hullMax) /
+								655;
 							if (hullPct == 0) {
 								hullPct = 100;
 							}
-						} else {
-							hullPct = 1;
 						}
 					}
 
-					if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] < 0) {
+					if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
+						if (hullPct != 0) {
+							FlightText_FormatScratchInt(hullPct);
+							if (hullPct <= 20) {
+								FlightText_SetColor(0x4au);
+								FlightText_DrawString(g_flightTextScratchBuffer);
+							} else if (shieldPct <= 50) {
+								FlightText_SetColor(0x4eu);
+								FlightText_DrawString(g_flightTextScratchBuffer);
+							} else {
+								FlightText_SetColor(0x46u);
+								FlightText_DrawString(g_flightTextScratchBuffer);
+							}
+						}
+					} else {
 						FlightText_SetColor(0x46u);
 						FlightText_DrawString("???");
-					} else if (hullPct != 0) {
-						FlightText_FormatScratchInt((int)hullPct);
-						if (hullPct <= 20u) {
-							FlightText_SetColor(0x4au);
-						} else if (shieldPct <= 50u) {
-							FlightText_SetColor(0x4eu);
-						} else {
-							FlightText_SetColor(0x46u);
-						}
-						FlightText_DrawString(g_flightTextScratchBuffer);
 					}
 
 					FlightText_SetColor((uint8_t)*rowColor);
-					FlightText_SetCursor((int16_t)g_mfdFlightGroupsTargetColumnX, (int16_t)y);
-					if (g_objectTable[objectIdx].playerOwnerIdx == -1) {
-						if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] < 0) {
-							FlightText_SetScratch("?????");
-						} else {
-							AiController* ai;
+					FlightText_SetCursor(g_mfdFlightGroupsTargetColumnX, y);
+					playerOwnerIdx = g_objectTable[objectIdx].playerOwnerIdx;
+					if (playerOwnerIdx != -1) {
+						if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
 							uint16_t targetObjIdx;
 
-							ai = pai_GetEffectiveAIController(craft);
-							targetObjIdx = ai->targetObjIdx;
-							if (targetObjIdx != 255u && targetObjIdx != 0xffffu && targetObjIdx < 0x8000u) {
+							targetObjIdx = (uint16_t)g_players[playerOwnerIdx].currentTargetObjectIdx;
+							if (targetObjIdx != 0xffffu && targetObjIdx >= g_activeRegionObjectSlotStart &&
+								targetObjIdx < g_activeRegionCraftObjectSlotEnd &&
+								g_objectTable[targetObjIdx].mobj != NULL) {
 								Hud_AppendObjectDisplayName(targetObjIdx, 7);
 							} else {
 								FlightText_SetScratch(g_strComponentStrings[32]);
 							}
+						} else {
+							FlightText_SetScratch("?????");
 						}
-					} else if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] <
+					} else if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >=
 							   0) {
-						FlightText_SetScratch("?????");
-					} else {
+						AiController* ai;
 						uint16_t targetObjIdx;
 
-						targetObjIdx = (uint16_t)g_players[g_objectTable[objectIdx].playerOwnerIdx]
-										   .currentTargetObjectIdx;
-						if (targetObjIdx != 0xffffu && targetObjIdx >= g_activeRegionObjectSlotStart &&
-							targetObjIdx < g_activeRegionCraftObjectSlotEnd &&
-							g_objectTable[targetObjIdx].mobj != NULL) {
+						ai = pai_GetEffectiveAIController(craft);
+						targetObjIdx = ai->targetObjIdx;
+						if (targetObjIdx != 255u && targetObjIdx != 0xffffu && targetObjIdx < 0x8000u) {
 							Hud_AppendObjectDisplayName(targetObjIdx, 7);
 						} else {
 							FlightText_SetScratch(g_strComponentStrings[32]);
 						}
+					} else {
+						FlightText_SetScratch("?????");
 					}
 					FlightText_TruncateStringToWidth(NULL, (unsigned int)g_mfdFlightGroupsTargetColumnWidth);
 					FlightText_DrawString(g_flightTextScratchBuffer);
 				}
 
-				FlightText_SetCursor((int16_t)g_mfdFlightGroupsStatusColumnX, (int16_t)y);
+				FlightText_SetCursor(g_mfdFlightGroupsStatusColumnX, y);
 				{
 					int inspectUnknown;
 					int destroy;
@@ -18734,15 +17343,17 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 						}
 					}
 
-					if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] < 0) {
-						FlightText_DrawString("??????");
-					} else if (statusStringIdx != 0) {
-						FlightText_SetScratch(g_strOverlayStrings[statusStringIdx]);
-						FlightText_TruncateStringToWidth(NULL,
-														 (unsigned int)g_mfdFlightGroupsStatusColumnWidth);
-						FlightText_DrawString(g_flightTextScratchBuffer);
+					if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
+						if (statusStringIdx != 0) {
+							FlightText_SetScratch(g_strOverlayStrings[statusStringIdx]);
+							FlightText_TruncateStringToWidth(
+								NULL, (unsigned int)g_mfdFlightGroupsStatusColumnWidth);
+							FlightText_DrawString(g_flightTextScratchBuffer);
+						} else {
+							FlightText_DrawString(g_strComponentStrings[32]);
+						}
 					} else {
-						FlightText_DrawString(g_strComponentStrings[32]);
+						FlightText_DrawString("??????");
 					}
 				}
 
@@ -18761,7 +17372,23 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 		g_mfdFlightGroupsPageState.mirrorRedrawPending = 1;
 	}
 	FlightText_SetClearLineBackground(0);
-	Mfd_FinishFriendlyCraftPage(mfdSide, mfdSurface, 1);
+	if (g_useHardware3D) {
+		FlightText_SetRenderOffset(0, 0);
+	} else {
+		FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+		if (mfdSide == 1) {
+			Blit16ToFlightSurface(
+				mfdSurface, g_flightColorEscapeBypassChar, 0, 0, (uint16_t)g_hudMfdTextInsetX,
+				(uint16_t)(g_screenHeight - g_hudMfdPaneHeight), (uint16_t)g_hudMfdPaneWidth,
+				(uint16_t)g_hudMfdPaneHeight, (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+		} else {
+			Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+								  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+								  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+								  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+								  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+		}
+	}
 }
 
 // FUNCTION: XWA 0x4C28C0
@@ -18842,9 +17469,9 @@ void Mfd_BuildScratchCraftListName(uint16_t objectIdx, int viewerPlayerIdx, char
 void Mfd_DrawMapLegendPage(int mfdSide, void* mfdSurface) {
 	uint16_t paneWidth;
 	uint16_t paneHeight;
-	int shouldRedraw;
-	int lineStep;
-	int y;
+	int16_t shouldRedraw;
+	uint16_t lineStep;
+	uint16_t y;
 	int row;
 
 	shouldRedraw = 0;
@@ -18854,17 +17481,19 @@ void Mfd_DrawMapLegendPage(int mfdSide, void* mfdSurface) {
 	if (g_useHardware3D) {
 		if (mfdSide == 1) {
 			FlightText_SetRenderOffset((int16_t)g_hudMfdTextInsetX,
-									   (int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+									   (int16_t)((uint16_t)g_screenHeight - g_hudMfdPaneHeight));
 		} else {
-			FlightText_SetRenderOffset((int16_t)(g_screenWidth - g_hudMfdTextInsetX - g_hudMfdPaneWidth),
-									   (int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+			FlightText_SetRenderOffset(
+				(int16_t)((uint16_t)g_screenWidth - g_hudMfdTextInsetX - g_hudMfdPaneWidth),
+				(int16_t)((uint16_t)g_screenHeight - g_hudMfdPaneHeight));
 		}
 	} else {
-		FlightSw_SetRenderTarget(mfdSurface, paneWidth, paneHeight, paneWidth * g_flight16bppBytesPerPixel);
+		FlightSw_SetRenderTarget(mfdSurface, g_hudMfdPaneWidth, g_hudMfdPaneHeight,
+								 g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
 	}
 
 	FlightText_SetFontTier(0);
-	lineStep = (uint8_t)g_flightFontLineHeight + 2;
+	lineStep = g_flightFontLineHeight + 2;
 	FlightText_SetColor(0x43u);
 	FlightText_SetFontTier(0);
 	FlightText_SetClipRect(0, 0, paneWidth, paneHeight);
@@ -18899,13 +17528,10 @@ void Mfd_DrawMapLegendPage(int mfdSide, void* mfdSurface) {
 
 		y = 10;
 		for (row = 0; row < 7; ++row) {
-			uint16_t rightColumnX;
-
-			FlightText_SetCursor(0, (int16_t)y);
+			FlightText_SetCursor(0, y);
 			FlightText_SetScratch(g_strMapStrings[row]);
 			FlightText_DrawString(g_strMapStrings[row]);
-			rightColumnX = (uint16_t)(FlightText_MeasureStringWidth(g_strMapStrings[6]) + 5u);
-			FlightText_SetCursor((int16_t)rightColumnX, (int16_t)y);
+			FlightText_SetCursor((int16_t)(FlightText_MeasureStringWidth(g_strMapStrings[6]) + 5), y);
 			FlightText_DrawString(g_strMapStrings[row + 7]);
 			y += lineStep;
 		}
@@ -18916,19 +17542,18 @@ void Mfd_DrawMapLegendPage(int mfdSide, void* mfdSurface) {
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset(0, 0);
 	} else {
-		uint16_t srcPitchBytes;
-		uint16_t dstY;
-
 		FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-		srcPitchBytes = (uint16_t)(g_flight16bppBytesPerPixel * g_hudMfdPaneWidth);
-		dstY = (uint16_t)(g_screenHeight - g_hudMfdPaneHeight);
 		if (mfdSide == 1) {
-			Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u, dstY, paneWidth,
-								  paneHeight, srcPitchBytes);
+			Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
+								  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight), g_hudMfdPaneWidth,
+								  g_hudMfdPaneHeight,
+								  (uint16_t)(g_hudMfdPaneWidth * (uint16_t)g_flight16bppBytesPerPixel));
 		} else {
 			Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
-								  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth), dstY, paneWidth, paneHeight,
-								  srcPitchBytes);
+								  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+								  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight), g_hudMfdPaneWidth,
+								  g_hudMfdPaneHeight,
+								  (uint16_t)(g_hudMfdPaneWidth * (uint16_t)g_flight16bppBytesPerPixel));
 		}
 	}
 }
@@ -18949,7 +17574,8 @@ void Mfd_DrawFilmLeftStatusPage(void) {
 	inset = (int16_t)(int)(g_flightHudScaleFactor * 10.0f);
 	paneWidth = (uint16_t)g_hudMfdPaneWidth;
 	paneHeight = (uint16_t)g_hudMfdPaneHeight;
-	HUD_PANE_PUSH(XWA_HUD_PANE_MFD_LEFT_BODY, 0, g_screenHeight - g_hudMfdPaneHeight, paneWidth, paneHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_MFD_LEFT_BODY, 0, g_screenHeight - g_hudMfdPaneHeight, paneWidth,
+							paneHeight);
 
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset((int16_t)g_hudMfdTextInsetX,
@@ -18982,15 +17608,15 @@ void Mfd_DrawFilmLeftStatusPage(void) {
 		useElapsedTime = 1;
 	}
 	if (!g_missionTimeLimitActive || useElapsedTime) {
-		FlightText_DrawDecimalNumber(g_missionElapsedClock.minutes, 2u, 1u);
+		FlightText_DrawDecimalNumber(g_missionElapsedClock.time[1], 2u, 1u);
 	} else {
-		FlightText_DrawDecimalNumber(g_missionCountdownClock.minutes, 2u, 2u);
+		FlightText_DrawDecimalNumber(g_missionCountdownClock.time[1], 2u, 2u);
 	}
 	g_flightDrawCharFn(':');
 	if (!g_missionTimeLimitActive || useElapsedTime) {
-		FlightText_DrawDecimalNumber(g_missionElapsedClock.seconds, 2u, 2u);
+		FlightText_DrawDecimalNumber(g_missionElapsedClock.time[2], 2u, 2u);
 	} else {
-		FlightText_DrawDecimalNumber(g_missionCountdownClock.seconds, 2u, 2u);
+		FlightText_DrawDecimalNumber(g_missionCountdownClock.time[2], 2u, 2u);
 	}
 
 	if (g_pauseState == 3) {
@@ -19027,7 +17653,7 @@ void Mfd_DrawFilmLeftStatusPage(void) {
 							  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight), (uint16_t)g_hudMfdPaneWidth,
 							  (uint16_t)g_hudMfdPaneHeight, g_flight16bppBytesPerPixel * g_hudMfdPaneWidth);
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x4C30D0
@@ -19045,8 +17671,8 @@ void Mfd_DrawFilmRightOptionsPage(void) {
 	inset = (int16_t)(g_flightHudScaleFactor * 10.0f);
 	paneWidth = (uint16_t)g_hudMfdPaneWidth;
 	paneHeight = (uint16_t)g_hudMfdPaneHeight;
-	HUD_PANE_PUSH(XWA_HUD_PANE_MFD_RIGHT_BODY, g_screenWidth - g_hudMfdPaneWidth,
-				  g_screenHeight - g_hudMfdPaneHeight, paneWidth, paneHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_MFD_RIGHT_BODY, g_screenWidth - g_hudMfdPaneWidth,
+							g_screenHeight - g_hudMfdPaneHeight, paneWidth, paneHeight);
 
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset((int16_t)(g_screenWidth - g_hudMfdTextInsetX - g_hudMfdPaneWidth),
@@ -19153,13 +17779,13 @@ void Mfd_DrawFilmRightOptionsPage(void) {
 
 			if (g_useHardware3D) {
 				FlightText_SetRenderOffset(0, 0);
-				HUD_PANE_POP();
+				XwaSnapshotHud_PopPane();
 				return;
 			}
 		} else {
 			FlightText_SetCursor(0, ((uint16_t)g_hudMfdPaneHeight >> 1) - (uint8_t)g_flightFontLineHeight);
 			FlightText_DrawStringCentered(g_strMfdStrings[MFD_STRING_NOT_AVAILABLE]);
-			HUD_PANE_POP();
+			XwaSnapshotHud_PopPane();
 			return;
 		}
 	}
@@ -19177,7 +17803,7 @@ void Mfd_DrawFilmRightOptionsPage(void) {
 								  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight, srcPitchBytes);
 		}
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x4C3550
@@ -19189,9 +17815,8 @@ void Mfd_DrawCommandMenuPage(int mfdSide, void* mfdSurface) {
 	int numberValue;
 	char isMainMenu;
 	unsigned int itemCount;
-	int targetSlot;
+	unsigned int targetSlot;
 	int cursorY;
-	char* primaryLabel;
 	unsigned int drawIndex;
 
 	menuItemBase = 0;
@@ -19264,13 +17889,12 @@ void Mfd_DrawCommandMenuPage(int mfdSide, void* mfdSurface) {
 		}
 	}
 
-	for (primaryLabel = &g_mfdCommandPrimaryTargetLabels[1][0], targetSlot = 1;
-		 primaryLabel <= &g_mfdCommandPrimaryTargetLabels[6][0]; primaryLabel += 30, ++targetSlot) {
+	for (targetSlot = 1; targetSlot <= 6; ++targetSlot) {
 		if (g_players[g_localPlayer].mfd.commandMenu.primaryTargetObjIdx[targetSlot] != 0xffff) {
 			Mfd_BuildScratchCraftListName(
 				(uint16_t)g_players[g_localPlayer].mfd.commandMenu.primaryTargetObjIdx[targetSlot],
 				g_localPlayer, 0);
-			strcpy(primaryLabel, g_flightTextScratchBuffer);
+			strcpy(g_mfdCommandPrimaryTargetLabels[targetSlot], g_flightTextScratchBuffer);
 		}
 	}
 
@@ -19365,7 +17989,6 @@ void Mfd_DrawCommandMenuPage(int mfdSide, void* mfdSurface) {
 	}
 
 	cursorY = headerLineY + 2 * g_flightFontLineHeight;
-	primaryLabel = &g_mfdCommandPrimaryTargetLabels[menuItemBase][0];
 	for (drawIndex = 0; drawIndex < itemCount; ++drawIndex) {
 		if (drawIndex == g_players[g_localPlayer].mfd.menuItem) {
 			FlightText_SetColor(0x46u);
@@ -19422,13 +18045,12 @@ void Mfd_DrawCommandMenuPage(int mfdSide, void* mfdSurface) {
 			const char* text;
 			int drawnMenuItem;
 
-			if (primaryLabel <= &g_mfdCommandPrimaryTargetLabels[6][0]) {
-				text = primaryLabel;
+			if (menuItemBase <= 6) {
+				text = g_mfdCommandPrimaryTargetLabels[menuItemBase];
 			} else {
 				text = g_strFlightCmdMainMenu[menuItemBase];
 			}
 			++menuItemBase;
-			primaryLabel += 30;
 			FlightText_DrawString(text);
 			drawnMenuItem = menuItemBase - 1;
 			if (drawnMenuItem <= 6 &&
@@ -19449,7 +18071,6 @@ void Mfd_DrawCommandMenuPage(int mfdSide, void* mfdSurface) {
 			} else {
 				text = g_strFlightCmdSubMenuItems[menuItemBase];
 				++menuItemBase;
-				primaryLabel += 30;
 				FlightText_DrawString(text);
 			}
 		} else {
@@ -19462,7 +18083,6 @@ void Mfd_DrawCommandMenuPage(int mfdSide, void* mfdSurface) {
 				text = g_strFlightCmdSubMenu[menuItemBase];
 			}
 			++menuItemBase;
-			primaryLabel += 30;
 			FlightText_DrawString(text);
 		}
 
@@ -19550,7 +18170,7 @@ char Mfd_IsCommandMenuItemAvailable(uint16_t playerIdx, uint16_t menuRow, int16_
 		}
 
 		if (craft == NULL) {
-			XWA_HUD_OUTPUT_DEBUG_STRING("NULL Craft data pointer in CheckPlayerMenuItem()!\n");
+			OutputDebugStringA("NULL Craft data pointer in CheckPlayerMenuItem()!\n");
 			return 0;
 		}
 
@@ -19735,9 +18355,8 @@ void Mfd_UpdateCommandMenuTargets(void) {
 				 targetSlot > 6)) {
 				craft = g_objectTable[objIdx].mobj->pCraft;
 				targetSlot = craft->craftIndexInGroup;
-				if (targetSlot >
-					g_missionGlobalUnitCraftCount[g_missionFlightGroups[player->boundFlightGroupIdx]
-													  .fg.globalUnit]) {
+				if (targetSlot > g_missionGlobalUnitCraftCount
+									 [g_missionFlightGroups[player->boundFlightGroupIdx].fg.globalUnit - 1]) {
 					continue;
 				}
 			}
@@ -19754,14 +18373,13 @@ void Mfd_UpdateCommandMenuTargets(void) {
 				XwaFlightGroup* playerFg;
 
 				playerFg = &g_missionFlightGroups[player->boundFlightGroupIdx].fg;
-				if (g_missionGlobalUnitCraftCount[g_missionFlightGroups[player->boundFlightGroupIdx]
-													  .fg.globalUnit] /
+				if (g_missionGlobalUnitCraftCount
+							[g_missionFlightGroups[player->boundFlightGroupIdx].fg.globalUnit - 1] /
 						(unsigned int)playerFg->numberOfCraft >
 					1u) {
-					targetSlot +=
-						playerFg->numberOfCraft -
-						g_missionGlobalUnitCraftCount[g_missionFlightGroups[player->boundFlightGroupIdx]
-														  .fg.globalUnit];
+					targetSlot += playerFg->numberOfCraft -
+								  g_missionGlobalUnitCraftCount
+									  [g_missionFlightGroups[player->boundFlightGroupIdx].fg.globalUnit - 1];
 				}
 			}
 

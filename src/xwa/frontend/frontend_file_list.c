@@ -1,91 +1,87 @@
-#define XWA_FRONTEND_FILE_LIST_IMPLEMENTATION
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_file_list.h"
 
-#include "xwa/assets/file_io.h"
 #include "xwa/util/memory.h"
+#ifndef XWA_MODERN
+#include "xwa_runtime/compat/win32_api.h"
+
+#include <direct.h>
+
+/* frontend_file_list.h defines a macro that drops the root folder of the port. */
+#undef FrontendFileList_BuildSorted
+#endif
 
 #include <string.h>
 
-typedef struct FrontFilenameListBuildState {
+#ifndef XWA_MODERN
+// GLOBAL: XWA 0x783C20
+static WIN32_FIND_DATAA g_fileListFindData;
+
+/* The port's version is in xwa_runtime/frontend/file_list.c. */
+// FUNCTION: XWA 0x56D6C0
+FrontFilenameList* FrontendFileList_BuildSorted(const char* wildcard) {
 	FrontFilenameList* list;
-	int allocFailed;
-} FrontFilenameListBuildState;
-
-static int FrontendFileList_AddGlobEntry(void* userdata, const XwaFileEntry* entry) {
-	FrontFilenameListBuildState* state;
 	FrontFilenameListNode* node;
-	char* storedName;
+	void* findHandle;
+	char path[256];
 
-	state = (FrontFilenameListBuildState*)userdata;
-	if (state->allocFailed || entry->is_directory) {
-		return !state->allocFailed;
+	_getcwd(path, 256);
+	list = (FrontFilenameList*)Mem_Alloc(sizeof(*list));
+	if (list == NULL) {
+		_chdir(path);
+		return NULL;
+	}
+
+	findHandle = FindFirstFileA(wildcard, &g_fileListFindData);
+	if (findHandle == INVALID_HANDLE_VALUE) {
+		_chdir(path);
+		list->head = NULL;
+		list->count = 0;
+		return list;
 	}
 
 	node = (FrontFilenameListNode*)Mem_Alloc(sizeof(*node));
-	if (node == 0) {
-		state->allocFailed = 1;
-		return 0;
+	if (node == NULL) {
+		_chdir(path);
+		Mem_Free(list);
+		FindClose(findHandle);
+		return NULL;
 	}
-
-	storedName = (char*)Mem_Alloc(strlen(entry->name) + 2);
-	node->fileName = storedName;
-	if (storedName == 0) {
+	node->fileName = (char*)Mem_Alloc(strlen(g_fileListFindData.cFileName) + 2);
+	if (node->fileName == NULL) {
+		_chdir(path);
 		Mem_Free(node);
-		state->allocFailed = 1;
-		return 0;
+		Mem_Free(list);
+		FindClose(findHandle);
+		return NULL;
+	}
+	strcpy(node->fileName, g_fileListFindData.cFileName);
+	node->next = NULL;
+	list->head = node;
+	list->count = 1;
+
+	while (FindNextFileA(findHandle, &g_fileListFindData)) {
+		node = (FrontFilenameListNode*)Mem_Alloc(sizeof(*node));
+		if (node == NULL) {
+			break;
+		}
+		node->fileName = (char*)Mem_Alloc(strlen(g_fileListFindData.cFileName) + 2);
+		if (node->fileName == NULL) {
+			Mem_Free(node);
+			break;
+		}
+		strcpy(node->fileName, g_fileListFindData.cFileName);
+		node->next = NULL;
+		FrontendFileList_InsertNodeSorted(list, node);
 	}
 
-	strcpy(storedName, entry->name);
-	node->next = 0;
-
-	if (state->list->head == 0) {
-		state->list->head = node;
-		state->list->count = 1;
-	} else {
-		FrontendFileList_InsertNodeSorted(state->list, node);
-	}
-
-	return 1;
-}
-
-// FUNCTION: XWA 0x56D6C0
-#ifdef XWA_MODERN
-FrontFilenameList* FrontendFileList_BuildSorted(AeronVfsRoot root, const char* wildcard) {
-#else
-FrontFilenameList* FrontendFileList_BuildSorted(const char* wildcard) {
-#endif
-	FrontFilenameList* list;
-	FrontFilenameListBuildState state;
-
-	list = (FrontFilenameList*)Mem_Alloc(sizeof(*list));
-	if (list == 0) {
-		return 0;
-	}
-
-	list->head = 0;
-	list->count = 0;
-
-	state.list = list;
-	state.allocFailed = 0;
-
-	File_Glob(
-#ifdef XWA_MODERN
-		root,
-#else
-		AERON_VFS_ROOT_ASSET,
-#endif
-		wildcard, AERON_VFS_GLOB_FILES | AERON_VFS_GLOB_CASE_INSENSITIVE, FrontendFileList_AddGlobEntry,
-		&state);
-
-	if (state.allocFailed && list->count == 0) {
-		FrontendFileList_Free(list);
-		return 0;
-	}
-
+	_chdir(path);
+	FindClose(findHandle);
 	return list;
 }
+#endif
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x56D8B0
 void FrontendFileList_Free(FrontFilenameList* list) {
 	FrontFilenameListNode* node;

@@ -1,10 +1,8 @@
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/hangar.h"
 
-#include "xwa/assets/model_bounds.h"
 #include "xwa/assets/model_def.h"
 #include "xwa/assets/object_type_info.h"
-#include "xwa/assets/opt_model.h"
 #include "xwa/audio/fsfx.h"
 #include "xwa/audio/music.h"
 #include "xwa/config/game_config.h"
@@ -15,18 +13,19 @@
 #include "xwa/flight/ai/paiorder.h"
 #include "xwa/flight/death_star.h"
 #include "xwa/flight/flight.h"
-#include "xwa/flight/flight_light.h"
 #include "xwa/flight/hud/hud.h"
 #include "xwa/flight/mission/mission.h"
+#include "xwa/flight/object/collision_opt.h"
 #include "xwa/flight/object/damage.h"
 #include "xwa/flight/object/laser.h"
 #include "xwa/flight/object/object.h"
+#include "xwa/flight/object/static.h"
 #include "xwa/flight/player/player.h"
+#include "xwa/flight/user.h"
 #include "xwa/flight/yard.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/input/dinput.h"
 #include "xwa/input/forcefeedback.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"
 #include "xwa/render/effects.h"
@@ -35,43 +34,26 @@
 #include "xwa/util/debug.h"
 #include "xwa/util/random.h"
 #include "xwa/util/time.h"
-#include "xwa_runtime/models/model_roles.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
-#include "xwa_runtime/collision/sweep_cull.h"
-#include "xwa_runtime/models/collision_bvh.h"
 #include "xwa_runtime/models/craft_sounds.h"
 #include "xwa_runtime/models/craft_weapons.h"
 #include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/explosions.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/hangars.h"
-#include "xwa_runtime/models/jamming.h"
 #include "xwa_runtime/models/mag_pulse.h"
 #include "xwa_runtime/models/mission_settings.h"
-#include "xwa_runtime/models/opt_synth.h"
 #include "xwa_runtime/models/stats_profiles.h"
 #include "xwa_runtime/models/weapon_rates.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/runtime/craft_slots.h"
 #endif
 
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-// GLOBAL: XWA 0x761E38
-float g_collidePlaneEpsilonPos;
-// GLOBAL: XWA 0x761DEC
-float g_collidePlaneEpsilonNeg;
-// GLOBAL: XWA 0x5A9EB4
-float g_collideSweepHitBackoff = 0.1f;
-// GLOBAL: XWA 0x5A9EB8
-float g_collideZeroFloat = 0.0f;
-// GLOBAL: XWA 0x5A9EC0
-float g_collideQ15ToUnitScale = 0.000030517578f;
-// GLOBAL: XWA 0x5A9ECC
-float g_engineWashFullIntensity = 1.0f;
-// GLOBAL: XWA 0x5A9ED0
-float g_engineOutputScaleMax = 65535.0f;
 // GLOBAL: XWA 0x5A935C
 float g_collideRicochetQ15Scale = 0.000030518509f;
 // GLOBAL: XWA 0x5A9360
@@ -80,16 +62,10 @@ float g_collideRicochetProjectionScale = 0.000061035156f;
 float g_collideRicochetMaximumDamage = 65535.0f;
 // GLOBAL: XWA 0x5A939C
 float g_proximityDamageFullScale = 1.0f;
-// GLOBAL: XWA 0x5A9ED8
-double g_engineWashMinimumIntensity = 0.01;
 // GLOBAL: XWA 0x91B3C8
 int g_collideSweepAllowUnownedTargets;
 // GLOBAL: XWA 0x91B3CC
 float g_collideRicochetDamageScale;
-// GLOBAL: XWA 0x761E3C
-float g_collidePolygonEdgeCrossScratch;
-// GLOBAL: XWA 0x761DE8
-float g_collideLooseSweepEdgeThreshold;
 // GLOBAL: XWA 0x60E824
 int g_collisionStagedModelProbe;
 // GLOBAL: XWA 0x60E828
@@ -106,14 +82,6 @@ uint8_t g_craftImpactBounceEnabled;
 Vec3f g_collisionImpactEffectCenter;
 // GLOBAL: XWA 0x60E818
 Vec3f g_collisionImpactEffectNormal;
-// GLOBAL: XWA 0x761DF0
-Vec3f g_collideSweepWalkerStart;
-// GLOBAL: XWA 0x761E00
-Vec3f g_collideSweepWalkerEnd;
-// GLOBAL: XWA 0x91B3D0
-Vec3f g_collideSweepLocalStart;
-// GLOBAL: XWA 0x91B3E0
-Vec3f g_collideSweepLocalEnd;
 // GLOBAL: XWA 0x7B33A8
 int g_collisionProbeWorldX;
 // GLOBAL: XWA 0x7B33AC
@@ -144,36 +112,6 @@ int g_collisionHitOffsetX;
 int g_collisionHitOffsetY;
 // GLOBAL: XWA 0x7FBB64
 int g_collisionHitOffsetZ;
-// GLOBAL: XWA 0x761E0C
-int g_savedCollisionSegmentStartWorldX;
-// GLOBAL: XWA 0x761E10
-int g_savedCollisionSegmentStartWorldY;
-// GLOBAL: XWA 0x761E14
-int g_savedCollisionSegmentStartWorldZ;
-// GLOBAL: XWA 0x761E2C
-int g_savedCollisionProbeWorldX;
-// GLOBAL: XWA 0x761E30
-int g_savedCollisionProbeWorldY;
-// GLOBAL: XWA 0x761E34
-int g_savedCollisionProbeWorldZ;
-// GLOBAL: XWA 0x761E4C
-int g_savedCollisionSweepStartX;
-// GLOBAL: XWA 0x761E54
-int g_savedCollisionSweepStartY;
-// GLOBAL: XWA 0x761E60
-int g_savedCollisionSweepStartZ;
-// GLOBAL: XWA 0x761E20
-int g_savedCollisionSweepEndX;
-// GLOBAL: XWA 0x761E24
-int g_savedCollisionSweepEndY;
-// GLOBAL: XWA 0x761E1C
-int g_savedCollisionSweepEndZ;
-// GLOBAL: XWA 0x761E28
-int g_savedCollisionHitOffsetX;
-// GLOBAL: XWA 0x761E48
-int g_savedCollisionHitOffsetY;
-// GLOBAL: XWA 0x761E40
-int g_savedCollisionHitOffsetZ;
 // GLOBAL: XWA 0x770E90
 int g_collisionScratchBackupSegmentStartWorldX;
 // GLOBAL: XWA 0x770E94
@@ -204,24 +142,6 @@ int g_collisionScratchBackupSweepStartX;
 int g_collisionScratchBackupSweepStartY;
 // GLOBAL: XWA 0x770EC8
 int g_collisionScratchBackupSweepStartZ;
-// GLOBAL: XWA 0x5FE730
-int g_collideFaceGroupChildSelector = 1;
-// GLOBAL: XWA 0x761E18
-int g_collideSweepHitMeshOrdinal;
-// GLOBAL: XWA 0x761E44
-OptRotationScale* g_collideCurrentRotScaleData;
-// GLOBAL: XWA 0x761E50
-int g_collideSweepCurrentMeshOrdinal;
-// GLOBAL: XWA 0x761E58
-float g_collideCurrentMeshRotationAngle;
-// GLOBAL: XWA 0x761E5C
-int g_collideSweepSkipSsdMeshOrdinal;
-// GLOBAL: XWA 0x761E64
-float g_collideSweepHitFraction;
-// GLOBAL: XWA 0x761E68
-int g_collideSweepRejectNearStartHits;
-// GLOBAL: XWA 0x761E6C
-OptNode* g_collideCurrentMeshVertsNode;
 // GLOBAL: XWA 0x91B3EC
 int g_collideSweepAuxHardpointIdx;
 // GLOBAL: XWA 0x91B3F0
@@ -230,13 +150,9 @@ int g_collideSweepAuxHardpointWorldOffsetX;
 int g_collideSweepAuxHardpointWorldOffsetY;
 // GLOBAL: XWA 0x91B3F8
 int g_collideSweepAuxHardpointWorldOffsetZ;
-// GLOBAL: XWA 0x5B66B4
-const int g_laserConvergenceDistanceByLevel_BiasedBase[4] = {
-	0x01330132,
-	0x000027ae,
-	0x0000770a,
-	0x0000c666,
-};
+/* For the convergence levels 1 to 3. */
+// GLOBAL: XWA 0x5B66B8
+const int g_laserConvergenceDistanceByLevel[3] = { 10158, 30474, 50790 };
 
 typedef struct CollisionTargetRangeScratch {
 	int segmentStartWorldX;
@@ -256,66 +172,6 @@ typedef struct CollisionTargetRangeScratch {
 	int hitOffsetZ;
 } CollisionTargetRangeScratch;
 
-static __inline int collide_DotQ15(int x, int y, int z, int basisX, int basisY, int basisZ) {
-	return Xwa_Dot3Q15ReuseXSlot(x, y, z, basisX, basisY, basisZ);
-}
-
-static __inline int collide_MulWrap32(int a, int b) { return (int)((uint32_t)a * (uint32_t)b); }
-
-static __inline int collide_ScaleBy1000Wrap32(int value) { return (int)((uint32_t)value * 1000u); }
-
-static __inline int collide_DivideWrap32(int numerator, int denominator) { return numerator / denominator; }
-
-static __inline int16_t collide_AddMoveComponentNoSignOverflow(int16_t base, int delta) {
-	int sum;
-
-	sum = (int)((uint16_t)base + (uint16_t)delta);
-	if ((((uint16_t)((uint16_t)base ^ (uint16_t)sum) >> 8) & 0x80u) != 0) {
-		return base;
-	}
-	return (int16_t)sum;
-}
-
-static __inline int collide_FoldYawDeltaToQuarterTurn(uint16_t yawDelta) {
-	uint16_t magnitude;
-
-	magnitude = yawDelta;
-	if (magnitude >= 0x8000u) {
-		magnitude = (uint16_t)-magnitude;
-	}
-	if (magnitude > 0x4000u) {
-		magnitude = (uint16_t)(0x8000u - magnitude);
-	}
-	return (int)magnitude;
-}
-
-static __inline int collide_roughdistance3d_inline(int dx, int dy, int dz) {
-	int absDx;
-	int absDy;
-	int absDz;
-
-	absDx = dx;
-	absDy = dy;
-	absDz = dz;
-	if (absDx < 0) {
-		absDx = -absDx;
-	}
-	if (absDy < 0) {
-		absDy = -absDy;
-	}
-	if (absDz < 0) {
-		absDz = -absDz;
-	}
-
-	if (absDy < absDx && absDx > absDz) {
-		return (absDz >> 2) + absDx + (absDy >> 2);
-	}
-	if (absDy <= absDx || absDy <= absDz) {
-		return (absDx >> 2) + absDz + (absDy >> 2);
-	}
-	return (absDz >> 2) + absDy + (absDx >> 2);
-}
-
 // FUNCTION: XWA 0x412170
 unsigned int collide_roughdistance3du(unsigned int abs_dx, unsigned int abs_dy, unsigned int abs_dz) {
 	if (abs_dx > abs_dy && abs_dx > abs_dz) {
@@ -328,7 +184,7 @@ unsigned int collide_roughdistance3du(unsigned int abs_dx, unsigned int abs_dy, 
 }
 
 // FUNCTION: XWA 0x4121C0
-int collide_roughdistance3d(int dx, int dy, int dz) {
+extern __inline int collide_roughdistance3d(int dx, int dy, int dz) {
 	int absDy;
 	int absDz;
 	int absDx;
@@ -633,9 +489,9 @@ uint16_t collide_checkboxcollision(int radius) {
 	g_collisionHitOffsetX = probeDeltaX;
 	g_collisionHitOffsetZ = probeDeltaZ;
 	scaleQ15 = (uint16_t)tEnter << 7;
-	g_collisionHitOffsetX = Xwa_Q15MulReuseFirstSlot(scaleQ15, g_collisionHitOffsetX);
-	g_collisionHitOffsetY = Xwa_Q15MulReuseFirstSlot(scaleQ15, g_collisionHitOffsetY);
-	g_collisionHitOffsetZ = Xwa_Q15MulReuseFirstSlot(scaleQ15, g_collisionHitOffsetZ);
+	g_collisionHitOffsetX = Math_MulQ15(scaleQ15, g_collisionHitOffsetX);
+	g_collisionHitOffsetY = Math_MulQ15(scaleQ15, g_collisionHitOffsetY);
+	g_collisionHitOffsetZ = Math_MulQ15(scaleQ15, g_collisionHitOffsetZ);
 
 	normalEndX = g_collisionSweepEndX;
 	normalProbeX = g_collisionProbeWorldX;
@@ -659,120 +515,6 @@ uint16_t collide_checkboxcollision(int radius) {
 	g_glowMarkScratchNormalVec->z = (float)(g_glowMarkScratchNormalVec->z / normalLen);
 	g_collideSweepAuxHardpointIdx = -1;
 	return 0xffffu;
-}
-
-// FUNCTION: XWA 0x4E4210
-uint16_t static_laserstaticcollide(unsigned int sourceObjIdx, unsigned int staticObjIdx) {
-	unsigned int sourceSourceObjIdx;
-	unsigned int staticGenusId;
-	ObjectTypeId staticObjectType;
-	int hitRadius;
-	int broadRadius;
-	int dx;
-	int dy;
-	int dz;
-	unsigned int sourceToStaticDistance;
-	int staticSweepAbs;
-
-	sourceSourceObjIdx = (uint16_t)g_objectTable[sourceObjIdx].mobj->sourceObjIdx;
-	if (sourceSourceObjIdx >= staticObjIdx && sourceSourceObjIdx != 0xffffu) {
-		return 0;
-	}
-
-	staticGenusId = g_objectTable[staticObjIdx].genusId;
-	if (staticGenusId == GENUS_Debris) {
-		return 0;
-	}
-	if (staticGenusId != GENUS_Asteroid && sourceSourceObjIdx >= g_activeRegionObjectSlotStart &&
-		sourceSourceObjIdx < g_activeRegionCraftObjectSlotEnd) {
-		if (g_objectTable[sourceSourceObjIdx].playerOwnerIdx == -1 &&
-			pai_GetEffectiveAIController(g_objectTable[sourceSourceObjIdx].mobj->pCraft)->targetObjIdx !=
-				staticObjIdx) {
-			return 0;
-		}
-	}
-
-	staticObjectType = g_objectTable[staticObjIdx].objectType;
-	Mission_ResolveObjectOrMissionPointWorldLoc(staticObjIdx, 0, 0, 0);
-	g_collisionSweepStartX = worldlocx;
-	g_collisionSweepEndX = worldlocx;
-	g_collisionSweepStartY = worldlocy;
-	g_collisionSweepEndY = worldlocy;
-	g_collisionSweepStartZ = worldlocz;
-	g_collisionSweepEndZ = worldlocz;
-
-	hitRadius = g_objectTypes[staticObjectType].maxBoundsExtent +
-				g_objectTypes[(uint16_t)g_objectTable[sourceObjIdx].objectType].maxBoundsExtent;
-	broadRadius = hitRadius + 0x20000;
-
-	dx = g_collisionProbeWorldX - worldlocx;
-	if (dx < 0) {
-		dx = -dx;
-	}
-	if (dx > broadRadius) {
-		return 0;
-	}
-	dy = g_collisionProbeWorldY - worldlocy;
-	if (dy < 0) {
-		dy = -dy;
-	}
-	if (dy > broadRadius) {
-		return 0;
-	}
-	dz = g_collisionProbeWorldZ - worldlocz;
-	if (dz < 0) {
-		dz = -dz;
-	}
-	if (dz > broadRadius) {
-		return 0;
-	}
-
-	sourceToStaticDistance = collide_roughdistance3du((unsigned int)dx, (unsigned int)dy, (unsigned int)dz);
-	if ((int)sourceToStaticDistance > broadRadius) {
-		return 0;
-	}
-
-	dx = g_collisionProbeWorldX - g_collisionSegmentStartWorldX;
-	if (dx < 0) {
-		dx = -dx;
-	}
-	dy = g_collisionProbeWorldY - g_collisionSegmentStartWorldY;
-	if (dy < 0) {
-		dy = -dy;
-	}
-	dz = g_collisionProbeWorldZ - g_collisionSegmentStartWorldZ;
-	if (dz < 0) {
-		dz = -dz;
-	}
-
-	staticSweepAbs = g_collisionSweepEndX - g_collisionSweepStartX;
-	if (staticSweepAbs < 0) {
-		staticSweepAbs = -staticSweepAbs;
-	}
-	dx += staticSweepAbs;
-	staticSweepAbs = g_collisionSweepEndY - g_collisionSweepStartY;
-	if (staticSweepAbs < 0) {
-		staticSweepAbs = -staticSweepAbs;
-	}
-	dy += staticSweepAbs;
-	staticSweepAbs = g_collisionSweepEndZ - g_collisionSweepStartZ;
-	if (staticSweepAbs < 0) {
-		staticSweepAbs = -staticSweepAbs;
-	}
-	dz += staticSweepAbs;
-
-	if (sourceToStaticDistance > collide_roughdistance3du((unsigned int)(hitRadius + dx),
-														  (unsigned int)(hitRadius + dy),
-														  (unsigned int)(hitRadius + dz))) {
-		return 0;
-	}
-
-	if (hitRadius >= 1095 || g_objectTable[staticObjIdx].objectType == OBJ_ContainerGem ||
-		g_objectTable[staticObjIdx].genusId == GENUS_DeathStarTunnelSegment) {
-		return (uint16_t)collide_CheckSweptModelCollision(sourceObjIdx, staticObjIdx);
-	}
-	hitRadius >>= 2;
-	return collide_checkboxcollision(hitRadius + (hitRadius >> 1));
 }
 
 // FUNCTION: XWA 0x40C960
@@ -1198,8 +940,7 @@ uint16_t collide_targetinrange(int16_t shooterObjIdx, int16_t targetObjIdx, int1
 					}
 				}
 			} else {
-				convergeDistance =
-					g_laserConvergenceDistanceByLevel_BiasedBase[shooterCraft->laserConvergeLevel];
+				convergeDistance = g_laserConvergenceDistanceByLevel[shooterCraft->laserConvergeLevel - 1];
 				useConvergedAim = 1;
 			}
 		}
@@ -1213,9 +954,9 @@ uint16_t collide_targetinrange(int16_t shooterObjIdx, int16_t targetObjIdx, int1
 			float deltaZ;
 			float invLen;
 
-			aimTargetX = shooterObj->world_x + Xwa_Q15Mul(convergeDistance, shooterObj->mobj->cachedFwdX);
-			aimTargetY = shooterObj->world_y + Xwa_Q15Mul(convergeDistance, shooterObj->mobj->cachedFwdY);
-			aimTargetZ = shooterObj->world_z + Xwa_Q15Mul(convergeDistance, shooterObj->mobj->cachedFwdZ);
+			aimTargetX = shooterObj->world_x + Math_MulQ15(convergeDistance, shooterObj->mobj->cachedFwdX);
+			aimTargetY = shooterObj->world_y + Math_MulQ15(convergeDistance, shooterObj->mobj->cachedFwdY);
+			aimTargetZ = shooterObj->world_z + Math_MulQ15(convergeDistance, shooterObj->mobj->cachedFwdZ);
 			deltaX = (float)(aimTargetX - muzzleWorldX);
 			deltaY = (float)(aimTargetY - muzzleWorldY);
 			deltaZ = (float)(aimTargetZ - muzzleWorldZ);
@@ -1234,16 +975,16 @@ uint16_t collide_targetinrange(int16_t shooterObjIdx, int16_t targetObjIdx, int1
 	}
 
 	if (turretSeatIdx == -1) {
-		g_collisionProbeWorldX = g_collisionSegmentStartWorldX + Xwa_Q15Mul(projectileDistance, aimMoveX);
-		g_collisionProbeWorldY = g_collisionSegmentStartWorldY + Xwa_Q15Mul(projectileDistance, aimMoveY);
-		g_collisionProbeWorldZ = g_collisionSegmentStartWorldZ + Xwa_Q15Mul(projectileDistance, aimMoveZ);
+		g_collisionProbeWorldX = g_collisionSegmentStartWorldX + Math_MulQ15(projectileDistance, aimMoveX);
+		g_collisionProbeWorldY = g_collisionSegmentStartWorldY + Math_MulQ15(projectileDistance, aimMoveY);
+		g_collisionProbeWorldZ = g_collisionSegmentStartWorldZ + Math_MulQ15(projectileDistance, aimMoveZ);
 	} else {
 		g_collisionProbeWorldX = g_collisionSegmentStartWorldX +
-								 Xwa_Q15Mul(projectileDistance, g_players[g_localPlayer].turretCamMat[0]);
+								 Math_MulQ15(projectileDistance, g_players[g_localPlayer].turretCamMat[0]);
 		g_collisionProbeWorldY = g_collisionSegmentStartWorldY +
-								 Xwa_Q15Mul(projectileDistance, g_players[g_localPlayer].turretCamMat[1]);
+								 Math_MulQ15(projectileDistance, g_players[g_localPlayer].turretCamMat[1]);
 		g_collisionProbeWorldZ = g_collisionSegmentStartWorldZ +
-								 Xwa_Q15Mul(projectileDistance, g_players[g_localPlayer].turretCamMat[2]);
+								 Math_MulQ15(projectileDistance, g_players[g_localPlayer].turretCamMat[2]);
 	}
 
 	if (g_objectTable[targetIdx].mobj != NULL) {
@@ -1274,9 +1015,9 @@ uint16_t collide_targetinrange(int16_t shooterObjIdx, int16_t targetObjIdx, int1
 		if (targetMobj->moveVectorDirty) {
 			FVIEW_calcrotatemove(targetObj->pitch, targetObj->yaw, targetObj);
 		}
-		g_collisionSweepEndX = g_collisionSweepStartX + Xwa_Q15Mul(targetDistance, targetObj->mobj->moveX);
-		g_collisionSweepEndY = g_collisionSweepStartY + Xwa_Q15Mul(targetDistance, targetObj->mobj->moveY);
-		g_collisionSweepEndZ = g_collisionSweepStartZ + Xwa_Q15Mul(targetDistance, targetObj->mobj->moveZ);
+		g_collisionSweepEndX = g_collisionSweepStartX + Math_MulQ15(targetDistance, targetObj->mobj->moveX);
+		g_collisionSweepEndY = g_collisionSweepStartY + Math_MulQ15(targetDistance, targetObj->mobj->moveY);
+		g_collisionSweepEndZ = g_collisionSweepStartZ + Math_MulQ15(targetDistance, targetObj->mobj->moveZ);
 		g_collisionStagedModelProbe = 1;
 		result = (uint16_t)collide_lasercraftcollide(shooterIdx, targetIdx);
 	} else {
@@ -1331,11 +1072,11 @@ uint16_t collide_craftstarshipcollision(uint16_t craftObjIdx, int lookaheadFrame
 	}
 
 	g_collisionProbeWorldX = g_collisionSegmentStartWorldX +
-							 (int)simLookaheadScale * Xwa_Q15Mul((uint16_t)moveScale, craftObj->mobj->moveX);
+							 (int)simLookaheadScale * Math_MulQ15((uint16_t)moveScale, craftObj->mobj->moveX);
 	g_collisionProbeWorldY = g_collisionSegmentStartWorldY +
-							 (int)simLookaheadScale * Xwa_Q15Mul((uint16_t)moveScale, craftObj->mobj->moveY);
+							 (int)simLookaheadScale * Math_MulQ15((uint16_t)moveScale, craftObj->mobj->moveY);
 	g_collisionProbeWorldZ = g_collisionSegmentStartWorldZ +
-							 (int)simLookaheadScale * Xwa_Q15Mul((uint16_t)moveScale, craftObj->mobj->moveZ);
+							 (int)simLookaheadScale * Math_MulQ15((uint16_t)moveScale, craftObj->mobj->moveZ);
 
 	scanObjIdx = g_activeRegionObjectSlotStart;
 	while ((uint16_t)scanObjIdx < g_activeRegionCraftObjectSlotEnd) {
@@ -1363,13 +1104,13 @@ uint16_t collide_craftstarshipcollision(uint16_t craftObjIdx, int lookaheadFrame
 
 			g_collisionSweepEndX =
 				g_collisionSweepStartX +
-				(int)simLookaheadScale * Xwa_Q15Mul(candidateMoveScale, candidateObj->mobj->moveX);
+				(int)simLookaheadScale * Math_MulQ15(candidateMoveScale, candidateObj->mobj->moveX);
 			g_collisionSweepEndY =
 				g_collisionSweepStartY +
-				(int)simLookaheadScale * Xwa_Q15Mul(candidateMoveScale, candidateObj->mobj->moveY);
+				(int)simLookaheadScale * Math_MulQ15(candidateMoveScale, candidateObj->mobj->moveY);
 			g_collisionSweepEndZ =
 				g_collisionSweepStartZ +
-				(int)simLookaheadScale * Xwa_Q15Mul(candidateMoveScale, candidateObj->mobj->moveZ);
+				(int)simLookaheadScale * Math_MulQ15(candidateMoveScale, candidateObj->mobj->moveZ);
 
 			if ((uint16_t)collide_lasercraftcollide(craftIdx, candidateIdx) != 0) {
 				return (uint16_t)scanObjIdx;
@@ -1632,1176 +1373,6 @@ void collide_applyCraftImpactBounce(unsigned int sourceObjIdx, unsigned int impa
 	}
 }
 
-// FUNCTION: XWA 0x4DFC30
-int collide_IntersectSegmentWithFacePlane(const float* faceNormal, const float* faceVertex,
-										  const float* segmentStart, const float* segmentEnd, float* outT) {
-	float endDistance;
-	float startDistance;
-	float t;
-
-	endDistance =
-		(segmentEnd[2] - faceVertex[2]) * faceNormal[2] +
-		((segmentEnd[0] - faceVertex[0]) * faceNormal[0] + (segmentEnd[1] - faceVertex[1]) * faceNormal[1]);
-	startDistance = (segmentStart[2] - faceVertex[2]) * faceNormal[2] +
-					((segmentStart[0] - faceVertex[0]) * faceNormal[0] +
-					 (segmentStart[1] - faceVertex[1]) * faceNormal[1]);
-
-	if (startDistance < g_collidePlaneEpsilonPos && startDistance > g_collidePlaneEpsilonNeg) {
-		startDistance = 0.0f;
-	}
-	if (endDistance < g_collidePlaneEpsilonPos && endDistance > g_collidePlaneEpsilonNeg) {
-		endDistance = 0.0f;
-	}
-
-	if (startDistance == g_collideZeroFloat) {
-		*outT = 0.0f;
-		return 1;
-	}
-	if (endDistance == g_collideZeroFloat) {
-		*outT = 1.0f;
-		return 1;
-	}
-
-	if (startDistance < g_collideZeroFloat && endDistance > g_collideZeroFloat) {
-		t = startDistance / (endDistance - startDistance);
-		if ((*outT = t) >= g_collideZeroFloat) {
-			return 1;
-		}
-		*outT = -t;
-		return 1;
-	}
-
-	if (endDistance < g_collideZeroFloat && startDistance > g_collideZeroFloat) {
-		t = startDistance / (startDistance - endDistance);
-		if ((*outT = t) < g_collideZeroFloat) {
-			*outT = -t;
-		}
-		return 1;
-	}
-
-	return 0;
-}
-
-// FUNCTION: XWA 0x4DFDE0
-int collide_PointInFacePolygon(const float* faceNormal, const float* vertexBase, const int* faceIndices,
-							   const float* point) {
-	float absY;
-	float absZ;
-	float absX;
-	float pointProjected[3];
-	int axisU;
-	int axisV;
-	int vertex0Base;
-	int vertex1Base;
-	float vertex1U;
-	float vertex1V;
-	float vertex0U;
-	float vertex0V;
-	int firstEdgeNegative;
-	const int* indices;
-	int vertex2Base;
-	float vertex2U;
-	float vertex2V;
-	int vertex3Index;
-
-	memcpy(pointProjected, point, sizeof(pointProjected));
-	absX = faceNormal[0];
-	absY = faceNormal[1];
-	absZ = faceNormal[2];
-	if (absX < g_collideZeroFloat) {
-		absX = -absX;
-	}
-	if (absY < g_collideZeroFloat) {
-		absY = -absY;
-	}
-	if (absZ < g_collideZeroFloat) {
-		absZ = -absZ;
-	}
-
-	if (absZ < absY || absZ < absX) {
-		if (absY < absX || absY < absZ) {
-			axisU = 1;
-			axisV = 2;
-		} else {
-			axisU = 0;
-			axisV = 2;
-			pointProjected[1] = pointProjected[0];
-		}
-	} else {
-		axisU = 0;
-		axisV = 1;
-		pointProjected[2] = pointProjected[1];
-		pointProjected[1] = pointProjected[0];
-	}
-
-	vertex1Base = 3 * faceIndices[1];
-	vertex0Base = 3 * faceIndices[0];
-	vertex1U = vertexBase[axisU + vertex1Base];
-	vertex1V = vertexBase[axisV + vertex1Base];
-	vertex0U = vertexBase[axisU + vertex0Base];
-	vertex0V = vertexBase[axisV + vertex0Base];
-	g_collidePolygonEdgeCrossScratch = (pointProjected[1] - vertex0U) * (vertex1V - vertex0V) -
-									   (pointProjected[2] - vertex0V) * (vertex1U - vertex0U);
-	firstEdgeNegative = g_collidePolygonEdgeCrossScratch < g_collideZeroFloat;
-	indices = faceIndices;
-
-	vertex2Base = 3 * indices[2];
-	vertex2U = vertexBase[axisU + vertex2Base];
-	vertex2V = vertexBase[axisV + vertex2Base];
-	g_collidePolygonEdgeCrossScratch = (pointProjected[1] - vertex1U) * (vertex2V - vertex1V) -
-									   (pointProjected[2] - vertex1V) * (vertex2U - vertex1U);
-	if (g_collidePolygonEdgeCrossScratch < g_collideZeroFloat && !firstEdgeNegative) {
-		return 0;
-	}
-	if (g_collidePolygonEdgeCrossScratch >= g_collideZeroFloat && firstEdgeNegative) {
-		return 0;
-	}
-
-	vertex3Index = indices[3];
-	if (vertex3Index != -1) {
-		int vertex3Base;
-		float vertex3U;
-		float vertex3V;
-
-		vertex3Base = 3 * vertex3Index;
-		vertex3U = vertexBase[axisU + vertex3Base];
-		vertex3V = vertexBase[axisV + vertex3Base];
-		g_collidePolygonEdgeCrossScratch = (pointProjected[1] - vertex2U) * (vertex3V - vertex2V) -
-										   (pointProjected[2] - vertex2V) * (vertex3U - vertex2U);
-		if (g_collidePolygonEdgeCrossScratch < g_collideZeroFloat && !firstEdgeNegative) {
-			return 0;
-		}
-		if (g_collidePolygonEdgeCrossScratch >= g_collideZeroFloat && firstEdgeNegative) {
-			return 0;
-		}
-		vertex2U = vertex3U;
-		vertex2V = vertex3V;
-	}
-
-	vertex0Base = 3 * indices[0];
-	vertex0U = vertexBase[axisU + vertex0Base];
-	vertex0V = vertexBase[axisV + vertex0Base];
-	g_collidePolygonEdgeCrossScratch = (pointProjected[1] - vertex2U) * (vertex0V - vertex2V) -
-									   (pointProjected[2] - vertex2V) * (vertex0U - vertex2U);
-	if (g_collidePolygonEdgeCrossScratch < g_collideZeroFloat && !firstEdgeNegative) {
-		return 0;
-	}
-	if (g_collidePolygonEdgeCrossScratch >= g_collideZeroFloat && firstEdgeNegative) {
-		return 0;
-	}
-	return 1;
-}
-
-// FUNCTION: XWA 0x4DF750
-int collide_TestSweepAgainstOptNode(OptimizedPolyObject* model, OptNode* node) {
-	OptNode* curNode;
-	int childSelector;
-	int faceIndex;
-#ifndef XWA_MODERN
-	Vec3f point;
-	float axisAngle[4];
-	float rotationMatrix[16];
-	float hitT;
-#endif
-	const float* bounds;
-	const int* faceIndices;
-	const float* vertexBase;
-	const Vec3f* faceNormal;
-#ifndef XWA_MODERN
-	Vec3f* normal;
-	Vec3f* uAxisRef;
-	const Vec3f* faceVertex;
-#endif
-	int childIndex;
-	int result;
-
-	curNode = OptModel_ResolveNodeRef(node, model);
-	if (curNode == NULL) {
-		return 0;
-	}
-
-	childSelector = 0;
-	switch (curNode->nodeType) {
-		case OPT_ROTSCALE:
-			g_collideCurrentRotScaleData = (OptRotationScale*)curNode->param2;
-			break;
-
-		case OPT_FACEGROUP:
-			childSelector = g_collideFaceGroupChildSelector;
-			break;
-
-		case OPT_MESHVERTS:
-			g_collideCurrentMeshVertsNode = curNode;
-			bounds = (const float*)curNode->param2 + 3 * ((int)curNode->param1 - 2);
-			if (g_collideSweepWalkerStart.x < bounds[0]) {
-				if (g_collideSweepWalkerEnd.x < bounds[0]) {
-					return 1;
-				}
-			}
-			if (g_collideSweepWalkerStart.y < bounds[1]) {
-				if (g_collideSweepWalkerEnd.y < bounds[1]) {
-					return 1;
-				}
-			}
-			if (g_collideSweepWalkerStart.z < bounds[2]) {
-				if (g_collideSweepWalkerEnd.z < bounds[2]) {
-					return 1;
-				}
-			}
-
-			bounds += 3;
-			if (g_collideSweepWalkerStart.x > bounds[0]) {
-				if (g_collideSweepWalkerEnd.x > bounds[0]) {
-					return 1;
-				}
-			}
-			if (g_collideSweepWalkerStart.y > bounds[1]) {
-				if (g_collideSweepWalkerEnd.y > bounds[1]) {
-					return 1;
-				}
-			}
-			if (g_collideSweepWalkerStart.z > bounds[2]) {
-				if (g_collideSweepWalkerEnd.z > bounds[2]) {
-					return 1;
-				}
-			}
-			break;
-
-		case OPT_FACEDATA:
-		case OPT_FACEDATA_15:
-		case OPT_FACEDATA_16:
-		case OPT_FACEDATA_17:
-#ifdef XWA_MODERN
-			if (OptSynth_IsSynthesized(model)) {
-				CollisionBvh_TestFaceData(model, curNode);
-				break;
-			}
-			faceIndices = (const int*)((const uint8_t*)curNode->param2 + 4);
-			vertexBase = (const float*)g_collideCurrentMeshVertsNode->param2;
-			faceNormal = (const Vec3f*)&faceIndices[16 * (int)curNode->param1];
-			for (faceIndex = 0; faceIndex < (int)curNode->param1; ++faceIndex) {
-				collide_TestSweepFace(faceIndices, faceNormal, vertexBase);
-				++faceNormal;
-				faceIndices += 16;
-			}
-			break;
-#else
-			faceIndices = (const int*)((const uint8_t*)curNode->param2 + 4);
-			vertexBase = (const float*)g_collideCurrentMeshVertsNode->param2;
-			faceNormal = (const Vec3f*)&faceIndices[16 * (int)curNode->param1];
-			faceIndex = 0;
-			if ((int)curNode->param1 <= 0) {
-				break;
-			}
-
-			do {
-				if (collide_IntersectSegmentWithFacePlane(&faceNormal->x, &vertexBase[3 * faceIndices[0]],
-														  &g_collideSweepWalkerStart.x,
-														  &g_collideSweepWalkerEnd.x, &hitT) &&
-					(!g_collideSweepRejectNearStartHits || hitT >= g_collideSweepHitBackoff) &&
-					hitT < g_collideSweepHitFraction) {
-					point.x = (g_collideSweepWalkerEnd.x - g_collideSweepWalkerStart.x) * hitT +
-							  g_collideSweepWalkerStart.x;
-					point.y = (g_collideSweepWalkerEnd.y - g_collideSweepWalkerStart.y) * hitT +
-							  g_collideSweepWalkerStart.y;
-					point.z = (g_collideSweepWalkerEnd.z - g_collideSweepWalkerStart.z) * hitT +
-							  g_collideSweepWalkerStart.z;
-
-					if (collide_PointInFacePolygon(&faceNormal->x, vertexBase, faceIndices, &point.x)) {
-						g_collideSweepHitMeshOrdinal = g_collideSweepCurrentMeshOrdinal;
-						g_collideSweepHitFraction = hitT;
-						g_glowMarkWorldSegmentMode = 0;
-
-						if (g_collideCurrentMeshRotationAngle != g_collideZeroFloat) {
-							float rotationAxisZ;
-
-							normal = g_glowMarkScratchNormalVec;
-							*normal = *faceNormal;
-							faceVertex = (const Vec3f*)&vertexBase[3 * faceIndices[0]];
-							uAxisRef = g_glowMarkScratchUAxisRefVec;
-							*uAxisRef = *faceVertex;
-
-							axisAngle[0] =
-								g_collideCurrentRotScaleData->rotationAxis.x * g_collideQ15ToUnitScale;
-							axisAngle[1] =
-								g_collideCurrentRotScaleData->rotationAxis.y * g_collideQ15ToUnitScale;
-							rotationAxisZ =
-								g_collideCurrentRotScaleData->rotationAxis.z * g_collideQ15ToUnitScale;
-							axisAngle[3] = g_collideCurrentMeshRotationAngle;
-							axisAngle[2] = rotationAxisZ;
-							Math3D_BuildAxisAngleMatrix((Matrix3x3*)rotationMatrix, axisAngle);
-							Math3D_RotateVec3(g_glowMarkScratchNormalVec, (Matrix3x3*)rotationMatrix);
-							Math3D_RotateVec3(g_glowMarkScratchUAxisRefVec, (Matrix3x3*)rotationMatrix);
-							g_glowMarkPlaneScratch.center.x =
-								(g_collideSweepLocalEnd.x - g_collideSweepLocalStart.x) * hitT +
-								g_collideSweepLocalStart.x;
-							g_glowMarkPlaneScratch.center.y =
-								(g_collideSweepLocalEnd.y - g_collideSweepLocalStart.y) * hitT +
-								g_collideSweepLocalStart.y;
-							g_glowMarkPlaneScratch.center.z =
-								(g_collideSweepLocalEnd.z - g_collideSweepLocalStart.z) * hitT +
-								g_collideSweepLocalStart.z;
-						} else {
-							g_glowMarkPlaneScratch.center = point;
-							normal = g_glowMarkScratchNormalVec;
-							*normal = *faceNormal;
-							faceVertex = (const Vec3f*)&vertexBase[3 * faceIndices[0]];
-							uAxisRef = g_glowMarkScratchUAxisRefVec;
-							*uAxisRef = *faceVertex;
-						}
-					}
-				}
-
-				++faceNormal;
-				faceIndices += 16;
-				++faceIndex;
-			} while (faceIndex < (int)curNode->param1);
-			break;
-#endif
-
-		default:
-			break;
-	}
-
-	if (curNode->childCount == 0) {
-		return 0;
-	}
-	if (childSelector != 0) {
-		if (childSelector == -1) {
-			return 0;
-		}
-		result = collide_TestSweepAgainstOptNode(model, curNode->pChildren[childSelector - 1]);
-	} else {
-		childIndex = 0;
-		if (curNode->childCount <= 0) {
-			return 0;
-		}
-		while (childIndex < curNode->childCount) {
-			if (collide_TestSweepAgainstOptNode(model, curNode->pChildren[childIndex])) {
-				return 1;
-			}
-			++childIndex;
-		}
-		return 0;
-	}
-	return result;
-}
-
-// FUNCTION: XWA 0x4E37A0
-int collide_TestSweepAgainstOptNodeLoose(OptimizedPolyObject* model, OptNode* node) {
-	int childSelector;
-	int childIndex;
-
-	node = OptModel_ResolveNodeRef(node, model);
-	if (node == NULL) {
-		return 0;
-	}
-
-	childSelector = 0;
-	switch (node->nodeType) {
-		case OPT_ROTSCALE:
-			if (g_collideCurrentMeshRotationAngle != g_collideZeroFloat) {
-				OptRotationScale* rotScale;
-				float axisAngle[4];
-				Matrix3x3 matrix;
-				float rotationAxisZ;
-
-				rotScale = (OptRotationScale*)node->param2;
-				g_collideSweepWalkerStart.x -= rotScale->pivot.x;
-				g_collideSweepWalkerStart.y -= rotScale->pivot.y;
-				g_collideSweepWalkerStart.z -= rotScale->pivot.z;
-				g_collideSweepWalkerEnd.x -= rotScale->pivot.x;
-				g_collideSweepWalkerEnd.y -= rotScale->pivot.y;
-				g_collideSweepWalkerEnd.z -= rotScale->pivot.z;
-
-				axisAngle[0] = rotScale->rotationAxis.x * g_collideQ15ToUnitScale;
-				axisAngle[1] = rotScale->rotationAxis.y * g_collideQ15ToUnitScale;
-				rotationAxisZ = rotScale->rotationAxis.z * g_collideQ15ToUnitScale;
-				axisAngle[3] = g_collideCurrentMeshRotationAngle;
-				axisAngle[2] = rotationAxisZ;
-				Math3D_BuildAxisAngleMatrix(&matrix, axisAngle);
-				Math3D_RotateVec3(&g_collideSweepWalkerStart, &matrix);
-				Math3D_RotateVec3(&g_collideSweepWalkerEnd, &matrix);
-
-				g_collideSweepWalkerStart.x += rotScale->pivot.x;
-				g_collideSweepWalkerStart.y += rotScale->pivot.y;
-				g_collideSweepWalkerStart.z += rotScale->pivot.z;
-				g_collideSweepWalkerEnd.x += rotScale->pivot.x;
-				g_collideSweepWalkerEnd.y += rotScale->pivot.y;
-				g_collideSweepWalkerEnd.z += rotScale->pivot.z;
-			}
-			break;
-
-		case OPT_FACEGROUP:
-			childSelector = 1;
-			break;
-
-		case OPT_MESHVERTS: {
-			const float* bounds;
-			const float* meshVerts;
-			int meshParam1;
-
-			g_collideCurrentMeshVertsNode = node;
-			meshParam1 = (int)node->param1;
-			meshVerts = (const float*)node->param2;
-			bounds = meshVerts + 3 * (meshParam1 - 2);
-			if (g_collideSweepWalkerStart.x < bounds[0] && g_collideSweepWalkerEnd.x < bounds[0]) {
-				return 1;
-			}
-			if (g_collideSweepWalkerStart.y < bounds[1] && g_collideSweepWalkerEnd.y < bounds[1]) {
-				return 1;
-			}
-			if (g_collideSweepWalkerStart.z < bounds[2] && g_collideSweepWalkerEnd.z < bounds[2]) {
-				return 1;
-			}
-
-			bounds += 3;
-			if (g_collideSweepWalkerStart.x > bounds[0] && g_collideSweepWalkerEnd.x > bounds[0]) {
-				return 1;
-			}
-			if (g_collideSweepWalkerStart.y > bounds[1] && g_collideSweepWalkerEnd.y > bounds[1]) {
-				return 1;
-			}
-			if (g_collideSweepWalkerStart.z > bounds[2] && g_collideSweepWalkerEnd.z > bounds[2]) {
-				return 1;
-			}
-			break;
-		}
-
-		case OPT_FACEDATA:
-		case OPT_FACEDATA_15:
-		case OPT_FACEDATA_16:
-		case OPT_FACEDATA_17: {
-			const int* faceIndices;
-			const float* vertexBase;
-			const float* faceNormal;
-			int faceIndex;
-
-#ifdef XWA_MODERN
-			if (OptSynth_IsSynthesized(model)) {
-				CollisionBvh_TestFaceDataLoose(model, node);
-				break;
-			}
-			faceIndices = (const int*)((const uint8_t*)node->param2 + 4);
-			vertexBase = (const float*)g_collideCurrentMeshVertsNode->param2;
-			faceNormal = (const float*)&faceIndices[16 * (int)node->param1];
-			for (faceIndex = 0; faceIndex < (int)node->param1; ++faceIndex) {
-				collide_TestSweepFaceLoose(faceIndices, faceNormal, vertexBase);
-				faceNormal += 3;
-				faceIndices += 16;
-			}
-			break;
-#else
-			faceIndices = (const int*)((const uint8_t*)node->param2 + 4);
-			vertexBase = (const float*)g_collideCurrentMeshVertsNode->param2;
-			faceNormal = (const float*)&faceIndices[16 * (int)node->param1];
-			faceIndex = 0;
-			if ((int)node->param1 <= 0) {
-				break;
-			}
-
-			do {
-				float hitT;
-
-				if (collide_IntersectSegmentWithFacePlane(faceNormal, &vertexBase[3 * faceIndices[0]],
-														  &g_collideSweepWalkerStart.x,
-														  &g_collideSweepWalkerEnd.x, &hitT) &&
-					(!g_collideSweepRejectNearStartHits || hitT >= g_collideSweepHitBackoff) &&
-					hitT < g_collideSweepHitFraction) {
-					float hitPoint[3];
-					float absX;
-					float absY;
-					float absZ;
-					int axisU;
-					int axisV;
-					float pointProjected[3];
-					int vertex0Base;
-					int vertex1Base;
-					int vertex2Base;
-					float vertex0U;
-					float vertex0V;
-					float vertex1U;
-					float vertex1V;
-					float vertex2U;
-					float vertex2V;
-					int firstEdgeNegative;
-					char inside;
-
-					hitPoint[0] = (g_collideSweepWalkerEnd.x - g_collideSweepWalkerStart.x) * hitT +
-								  g_collideSweepWalkerStart.x;
-					absX = faceNormal[0];
-					hitPoint[1] = (g_collideSweepWalkerEnd.y - g_collideSweepWalkerStart.y) * hitT +
-								  g_collideSweepWalkerStart.y;
-					pointProjected[0] = hitPoint[0];
-					hitPoint[2] = (g_collideSweepWalkerEnd.z - g_collideSweepWalkerStart.z) * hitT +
-								  g_collideSweepWalkerStart.z;
-					pointProjected[1] = hitPoint[1];
-					pointProjected[2] = hitPoint[2];
-					absY = faceNormal[1];
-					absZ = faceNormal[2];
-
-					if (absX < g_collideZeroFloat) {
-						absX = -absX;
-					}
-					if (absY < g_collideZeroFloat) {
-						absY = -absY;
-					}
-					if (absZ < g_collideZeroFloat) {
-						absZ = -absZ;
-					}
-					if (absZ < absY || absZ < absX) {
-						if (absY < absX || absY < absZ) {
-							axisU = 1;
-							axisV = 2;
-						} else {
-							axisU = 0;
-							axisV = 2;
-							pointProjected[1] = pointProjected[0];
-						}
-					} else {
-						axisU = 0;
-						axisV = 1;
-						pointProjected[2] = pointProjected[1];
-						pointProjected[1] = pointProjected[0];
-					}
-
-					vertex0Base = 3 * faceIndices[0];
-					vertex1Base = 3 * faceIndices[1];
-					vertex0U = vertexBase[vertex0Base + axisU];
-					vertex0V = vertexBase[vertex0Base + axisV];
-					vertex1U = vertexBase[vertex1Base + axisU];
-					vertex1V = vertexBase[vertex1Base + axisV];
-					g_collidePolygonEdgeCrossScratch =
-						(pointProjected[1] - vertex0U) * (vertex1V - vertex0V) -
-						(pointProjected[2] - vertex0V) * (vertex1U - vertex0U);
-					firstEdgeNegative = g_collidePolygonEdgeCrossScratch < g_collideZeroFloat;
-
-					vertex2Base = 3 * faceIndices[2];
-					vertex2U = vertexBase[vertex2Base + axisU];
-					vertex2V = vertexBase[vertex2Base + axisV];
-					g_collidePolygonEdgeCrossScratch =
-						(pointProjected[1] - vertex1U) * (vertex2V - vertex1V) -
-						(pointProjected[2] - vertex1V) * (vertex2U - vertex1U);
-					inside = g_collidePolygonEdgeCrossScratch >= g_collideZeroFloat || firstEdgeNegative;
-					if (g_collidePolygonEdgeCrossScratch >= g_collideZeroFloat && firstEdgeNegative) {
-						inside = 0;
-					}
-					if (g_collidePolygonEdgeCrossScratch < g_collideZeroFloat) {
-						g_collidePolygonEdgeCrossScratch = -g_collidePolygonEdgeCrossScratch;
-					}
-
-					if (faceIndices[3] != -1) {
-						int vertex3Base;
-						float vertex3U;
-						float vertex3V;
-
-						vertex3Base = 3 * faceIndices[3];
-						vertex3U = vertexBase[vertex3Base + axisU];
-						vertex3V = vertexBase[vertex3Base + axisV];
-						g_collidePolygonEdgeCrossScratch =
-							(pointProjected[1] - vertex2U) * (vertex3V - vertex2V) -
-							(pointProjected[2] - vertex2V) * (vertex3U - vertex2U);
-						if (g_collidePolygonEdgeCrossScratch < g_collideZeroFloat && !firstEdgeNegative) {
-							inside = 0;
-						}
-						if (g_collidePolygonEdgeCrossScratch >= g_collideZeroFloat && firstEdgeNegative) {
-							inside = 0;
-						}
-						if (g_collidePolygonEdgeCrossScratch < g_collideZeroFloat) {
-							g_collidePolygonEdgeCrossScratch = -g_collidePolygonEdgeCrossScratch;
-						}
-						vertex2U = vertex3U;
-						vertex2V = vertex3V;
-					}
-
-					vertex0Base = 3 * faceIndices[0];
-					vertex0U = vertexBase[vertex0Base + axisU];
-					vertex0V = vertexBase[vertex0Base + axisV];
-					g_collidePolygonEdgeCrossScratch =
-						(pointProjected[1] - vertex2U) * (vertex0V - vertex2V) -
-						(pointProjected[2] - vertex2V) * (vertex0U - vertex2U);
-					if (g_collidePolygonEdgeCrossScratch < g_collideZeroFloat && !firstEdgeNegative) {
-						inside = 0;
-					}
-					if (g_collidePolygonEdgeCrossScratch >= g_collideZeroFloat && firstEdgeNegative) {
-						inside = 0;
-					}
-					if (g_collidePolygonEdgeCrossScratch < g_collideZeroFloat) {
-						g_collidePolygonEdgeCrossScratch = -g_collidePolygonEdgeCrossScratch;
-					}
-
-					if (inside) {
-						Vec3f* normal;
-						Vec3f* uAxisRef;
-						const float* firstFaceVertex;
-
-						g_collideSweepHitFraction = hitT;
-						g_collideSweepHitMeshOrdinal = g_collideSweepCurrentMeshOrdinal;
-						g_glowMarkPlaneScratch.center.x = hitPoint[0];
-						g_glowMarkPlaneScratch.center.y = hitPoint[1];
-						g_glowMarkPlaneScratch.center.z = hitPoint[2];
-						normal = g_glowMarkScratchNormalVec;
-						normal->x = faceNormal[0];
-						normal->y = faceNormal[1];
-						normal->z = faceNormal[2];
-						uAxisRef = g_glowMarkScratchUAxisRefVec;
-						firstFaceVertex = &vertexBase[vertex0Base];
-						uAxisRef->x = firstFaceVertex[0];
-						uAxisRef->y = firstFaceVertex[1];
-						uAxisRef->z = firstFaceVertex[2];
-						g_glowMarkWorldSegmentMode = 0;
-					} else if (g_collidePolygonEdgeCrossScratch < g_collideLooseSweepEdgeThreshold) {
-						const float* looseHitVertex;
-						const float* firstFaceVertex;
-
-						g_collideSweepHitFraction = hitT;
-						g_collideSweepHitMeshOrdinal = g_collideSweepCurrentMeshOrdinal;
-						looseHitVertex = &vertexBase[vertex1Base];
-						g_glowMarkPlaneScratch.center.x = looseHitVertex[0];
-						g_glowMarkPlaneScratch.center.y = looseHitVertex[1];
-						g_glowMarkPlaneScratch.center.z = looseHitVertex[2];
-						g_glowMarkScratchNormalVec->x = faceNormal[0];
-						g_glowMarkScratchNormalVec->y = faceNormal[1];
-						g_glowMarkScratchNormalVec->z = faceNormal[2];
-						firstFaceVertex = &vertexBase[vertex0Base];
-						g_glowMarkScratchUAxisRefVec->x = firstFaceVertex[0];
-						g_glowMarkScratchUAxisRefVec->y = firstFaceVertex[1];
-						g_glowMarkScratchUAxisRefVec->z = firstFaceVertex[2];
-						g_glowMarkWorldSegmentMode = 0;
-					}
-				}
-
-				faceNormal += 3;
-				faceIndices += 16;
-				++faceIndex;
-			} while (faceIndex < (int)node->param1);
-			break;
-#endif
-		}
-
-		default:
-			break;
-	}
-
-	if (node->childCount == 0) {
-		return 0;
-	}
-	if (childSelector != 0) {
-		int result;
-
-		if (childSelector == -1) {
-			return 0;
-		}
-		result = collide_TestSweepAgainstOptNodeLoose(model, node->pChildren[childSelector - 1]);
-		return result;
-	}
-
-	childIndex = 0;
-	while (childIndex < node->childCount) {
-		if (collide_TestSweepAgainstOptNodeLoose(model, node->pChildren[childIndex])) {
-			return 1;
-		}
-		++childIndex;
-	}
-	return 0;
-}
-
-// FUNCTION: XWA 0x4E3310
-int collide_CheckLocalSweepAgainstObjectModel(unsigned int sourceObjIdx, unsigned int targetObjIdx,
-											  float* localSegmentEnd, float* localSegmentStart,
-											  int skipRootNodeIndex, char useExactFaceHit) {
-	ObjectRecord* targetObj;
-	MobileObject* targetMobj;
-	MemoryHandle modelHandle;
-	OptimizedPolyObject* model;
-	int rootIndex;
-	int meshOrdinal;
-
-	targetObjIdx = (uint16_t)targetObjIdx;
-	targetMobj = g_objectTable[targetObjIdx].mobj;
-	if (targetMobj != NULL) {
-		g_curCraft = targetMobj->pCraft;
-	}
-
-	g_collideSweepWalkerStart.x = localSegmentStart[0];
-	g_collideSweepLocalStart.x = g_collideSweepWalkerStart.x;
-	g_collideSweepWalkerStart.y = localSegmentStart[1];
-	g_collideSweepLocalStart.y = g_collideSweepWalkerStart.y;
-	g_collideSweepWalkerStart.z = localSegmentStart[2];
-	g_collideSweepLocalStart.z = g_collideSweepWalkerStart.z;
-	g_collideSweepWalkerEnd.x = localSegmentEnd[0];
-	g_collideSweepLocalEnd.x = g_collideSweepWalkerEnd.x;
-	g_collideSweepWalkerEnd.y = localSegmentEnd[1];
-	g_collideSweepLocalEnd.y = g_collideSweepWalkerEnd.y;
-	g_collideSweepWalkerEnd.z = localSegmentEnd[2];
-	g_collideSweepLocalEnd.z = g_collideSweepWalkerEnd.z;
-
-	modelHandle = g_loadedModels.byObjectType[(uint16_t)g_objectTable[targetObjIdx].objectType];
-	if (modelHandle == 0) {
-		return 0;
-	}
-
-	model = (OptimizedPolyObject*)Memory_LockHandle(modelHandle);
-	OptModel_AdjustOptimizedPolyObjectPointers(model);
-	sourceObjIdx = (uint16_t)sourceObjIdx;
-
-	g_collidePlaneEpsilonPos = 0.000099999997f;
-	g_collidePlaneEpsilonNeg = -0.000099999997f;
-	g_collideSweepHitMeshOrdinal = 0;
-	g_collideSweepHitFraction = 2.0f;
-	g_collideSweepCurrentMeshOrdinal = 0;
-	g_collideCurrentMeshVertsNode = NULL;
-
-	meshOrdinal = 0;
-	targetObj = &g_objectTable[targetObjIdx];
-	for (rootIndex = 0; rootIndex < model->rootNodeCount; ++rootIndex) {
-		OptNode* rootNode;
-		OptNodeType nodeType;
-
-		g_collideCurrentMeshRotationAngle = 0.0f;
-		if (skipRootNodeIndex == rootIndex) {
-			continue;
-		}
-
-		rootNode = model->rootNodes[rootIndex];
-		nodeType = rootNode->nodeType;
-		if (nodeType == OPT_TEXTURE || nodeType == OPT_TEXTURE_REF) {
-			continue;
-		}
-
-		++meshOrdinal;
-		g_collideSweepCurrentMeshOrdinal = meshOrdinal;
-
-		targetMobj = targetObj->mobj;
-		if (targetMobj != NULL) {
-			CraftData* craft;
-			int meshIdx;
-			unsigned int meshRotation;
-
-			craft = targetMobj->pCraft;
-			if (craft != NULL) {
-				meshIdx = meshOrdinal - 1;
-				if (craft->componentHp[meshIdx] == 0) {
-					continue;
-				}
-				meshRotation = craft->meshRotation[meshIdx];
-				if (meshRotation != 0) {
-					if (!g_provingGroundsModeActive && g_objectTable[sourceObjIdx].playerOwnerIdx != -1) {
-						continue;
-					}
-					g_collideCurrentMeshRotationAngle = meshRotation * 0.024543673f;
-				}
-			}
-		}
-
-		{
-			MeshDescriptor* descriptor;
-			int bound;
-
-			descriptor = ModelMesh_GetObjectTypeMeshDescriptor(targetObj->objectType, meshOrdinal - 1);
-			if (descriptor != NULL) {
-				bound = (int)descriptor->boxMin.x;
-				if (g_collideSweepWalkerEnd.x >= (float)bound ||
-					g_collideSweepWalkerStart.x >= (float)bound) {
-					bound = (int)descriptor->boxMin.y;
-					if (g_collideSweepWalkerEnd.y >= (float)bound ||
-						g_collideSweepWalkerStart.y >= (float)bound) {
-						bound = (int)descriptor->boxMin.z;
-						if (g_collideSweepWalkerEnd.z >= (float)bound ||
-							g_collideSweepWalkerStart.z >= (float)bound) {
-							bound = (int)descriptor->boxMax.x;
-							if (g_collideSweepWalkerEnd.x <= (float)bound ||
-								g_collideSweepWalkerStart.x <= (float)bound) {
-								bound = (int)descriptor->boxMax.y;
-								if (g_collideSweepWalkerEnd.y <= (float)bound ||
-									g_collideSweepWalkerStart.y <= (float)bound) {
-									bound = (int)descriptor->boxMax.z;
-									if (g_collideSweepWalkerEnd.z <= (float)bound ||
-										g_collideSweepWalkerStart.z <= (float)bound) {
-										DebugPrintf((const char*)(uintptr_t)(uint16_t)targetObj->objectType,
-													meshOrdinal - 1);
-										if (useExactFaceHit) {
-											collide_TestSweepAgainstOptNode(model, rootNode);
-										} else {
-											g_collideLooseSweepEdgeThreshold = 50.0f;
-											collide_TestSweepAgainstOptNodeLoose(model, rootNode);
-										}
-
-										g_collideSweepWalkerStart = g_collideSweepLocalStart;
-										g_collideSweepWalkerEnd = g_collideSweepLocalEnd;
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-
-		meshOrdinal = g_collideSweepCurrentMeshOrdinal;
-	}
-
-	if (g_collideSweepHitMeshOrdinal != 0) {
-		g_collideSweepHitFraction -= g_collideSweepHitBackoff;
-		if (g_collideSweepHitFraction < g_collideZeroFloat) {
-			g_collideSweepHitFraction = 0.0f;
-		}
-		g_collisionHitOffsetX = (int)((double)(g_collisionProbeWorldX - g_collisionSegmentStartWorldX) *
-									  g_collideSweepHitFraction);
-		g_collisionHitOffsetY = (int)((double)(g_collisionProbeWorldY - g_collisionSegmentStartWorldY) *
-									  g_collideSweepHitFraction);
-		g_collisionHitOffsetZ = (int)((double)(g_collisionProbeWorldZ - g_collisionSegmentStartWorldZ) *
-									  g_collideSweepHitFraction);
-	}
-
-	Memory_UnlockHandle(modelHandle);
-	return g_collideSweepHitMeshOrdinal;
-}
-
-// FUNCTION: XWA 0x4DE9B0
-int collide_CheckSweptModelCollision(unsigned int sourceObjIdx, uint16_t targetObjIdx) {
-	ObjectRecord* targetObj;
-	MemoryHandle modelHandle;
-	OptimizedPolyObject* model;
-	unsigned int targetObjSlot;
-	int auxHardpointIdx;
-	int continueAuxSearch;
-	int worldStart[3];
-	int worldEnd[3];
-
-	targetObjSlot = (uint16_t)targetObjIdx;
-	targetObj = &g_objectTable[targetObjSlot];
-
-	if (g_provingGroundsModeActive &&
-		(uint16_t)g_objectTable[(uint16_t)sourceObjIdx].objectType >= (uint16_t)OBJ_ChuteMouth &&
-		(uint16_t)g_objectTable[(uint16_t)sourceObjIdx].objectType <= (uint16_t)OBJ_ContainerGrandePG) {
-		return 0;
-	}
-
-	if (targetObj->mobj != NULL) {
-		g_curCraft = targetObj->mobj->pCraft;
-	}
-
-	modelHandle = g_loadedModels.byObjectType[(uint16_t)targetObj->objectType];
-	if (modelHandle == 0) {
-		return 0;
-	}
-
-	model = (OptimizedPolyObject*)Memory_LockHandle(modelHandle);
-	OptModel_AdjustOptimizedPolyObjectPointers(model);
-
-	g_collidePlaneEpsilonPos = 10.0f;
-	g_collidePlaneEpsilonNeg = -10.0f;
-	g_collideSweepAuxHardpointIdx = -1;
-	auxHardpointIdx = -1;
-
-	for (;;) {
-		ObjectRecord* sourceObj;
-
-		worldEnd[0] = g_collisionProbeWorldX;
-		worldEnd[1] = g_collisionProbeWorldY;
-		worldEnd[2] = g_collisionProbeWorldZ;
-		worldStart[0] = g_collisionSegmentStartWorldX;
-		worldStart[1] = g_collisionSegmentStartWorldY;
-		worldStart[2] = g_collisionSegmentStartWorldZ;
-
-		sourceObj = &g_objectTable[(uint16_t)sourceObjIdx];
-		if (sourceObj->mobj != NULL && g_objectTypes[(uint16_t)sourceObj->objectType].modelDefIndex != -1 &&
-			(((g_collideSweepAllowUnownedTargets & 1) != 0) || sourceObj->playerOwnerIdx != -1) &&
-			!g_collisionStagedModelProbe) {
-			ModelDef* modelDef;
-
-			g_collideSweepAuxHardpointIdx = auxHardpointIdx + 1;
-			modelDef = &g_modelDefs[(uint16_t)g_objectTypes[(uint16_t)sourceObj->objectType].modelDefIndex];
-			if ((unsigned int)g_collideSweepAuxHardpointIdx >= modelDef->auxHardpointCount) {
-				g_collideSweepAuxHardpointIdx = -1;
-				continueAuxSearch = 0;
-			} else {
-				int auxHardpointIdxForVector;
-
-				auxHardpointIdxForVector = g_collideSweepAuxHardpointIdx;
-				pai_RotateLocalVectorToWorldScratch(sourceObj,
-													modelDef->auxHardpoints[auxHardpointIdxForVector].x,
-													modelDef->auxHardpoints[auxHardpointIdxForVector].z,
-													modelDef->auxHardpoints[auxHardpointIdxForVector].y);
-				worldEnd[0] += g_rotatedX;
-				worldEnd[1] += g_rotatedY;
-				worldEnd[2] += g_rotatedZ;
-				worldStart[0] += g_rotatedX;
-				worldStart[1] += g_rotatedY;
-				worldStart[2] += g_rotatedZ;
-				g_collideSweepAuxHardpointWorldOffsetX = g_rotatedX;
-				g_collideSweepAuxHardpointWorldOffsetY = g_rotatedY;
-				g_collideSweepAuxHardpointWorldOffsetZ = g_rotatedZ;
-				continueAuxSearch = (unsigned int)g_collideSweepAuxHardpointIdx <
-									(unsigned int)modelDef->auxHardpointCount - 1u;
-			}
-		} else {
-			continueAuxSearch = 0;
-		}
-
-		collide_TransformSweepToModelLocal(targetObj, worldEnd, worldStart);
-		g_collideSweepHitMeshOrdinal = 0;
-		g_collideSweepHitFraction = 2.0f;
-		g_collideSweepCurrentMeshOrdinal = 0;
-		g_collideCurrentMeshVertsNode = NULL;
-		collide_TestSweepAgainstModelMeshes((uint16_t)sourceObjIdx, targetObjSlot, model);
-		if (g_collideSweepHitMeshOrdinal != 0) {
-			break;
-		}
-		if (!continueAuxSearch) {
-			break;
-		}
-		auxHardpointIdx = g_collideSweepAuxHardpointIdx;
-	}
-
-	if (g_collideSweepHitMeshOrdinal != 0) {
-		g_collideSweepHitFraction -= g_collideSweepHitBackoff;
-		if (g_collideSweepHitFraction < g_collideZeroFloat) {
-			g_collideSweepHitFraction = 0.0f;
-		}
-		g_collisionHitOffsetX = (int)((double)(g_collisionProbeWorldX - g_collisionSegmentStartWorldX) *
-									  g_collideSweepHitFraction);
-		g_collisionHitOffsetY = (int)((double)(g_collisionProbeWorldY - g_collisionSegmentStartWorldY) *
-									  g_collideSweepHitFraction);
-		g_collisionHitOffsetZ = (int)((double)(g_collisionProbeWorldZ - g_collisionSegmentStartWorldZ) *
-									  g_collideSweepHitFraction);
-	}
-
-	Memory_UnlockHandle(modelHandle);
-	return g_collideSweepHitMeshOrdinal;
-}
-
-// FUNCTION: XWA 0x4DF130
-void collide_TestSweepAgainstModelMeshes(unsigned int sourceObjIdx, unsigned int targetObjIdx,
-										 OptimizedPolyObject* model) {
-	ObjectRecord* targetObj;
-	int i;
-
-	targetObj = &g_objectTable[targetObjIdx];
-	g_collideFaceGroupChildSelector = 1;
-	if ((g_objectTypes[targetObj->objectType].flags & OBJECT_TYPE_FLAG_COLLISION_FACEGROUPS) != 0) {
-		ObjectRecord* sourceObj;
-
-		g_collideFaceGroupChildSelector = 2;
-		sourceObj = &g_objectTable[sourceObjIdx];
-		if (sourceObj->playerOwnerIdx != -1 || targetObj->playerOwnerIdx != -1 ||
-			sourceObj->genusId == GENUS_PlayerProjectile) {
-			g_collideFaceGroupChildSelector = 1;
-		} else if (sourceObj->genusId == GENUS_NpcProjectile && sourceObj->mobj != NULL &&
-				   sourceObj->mobj->pWarheadGuidance != NULL) {
-			WarheadGuidanceState* guidance;
-
-			guidance = sourceObj->mobj->pWarheadGuidance;
-			if (guidance->sourcePlayerIdx != -1 || guidance->targetComponentIdx != 0xffffu) {
-				g_collideFaceGroupChildSelector = 1;
-			} else if (guidance->targetObjIdx != 0xffffu && guidance->targetObjIdx < 0x8000u) {
-				ObjectRecord* guidanceTarget;
-
-				guidanceTarget = &g_objectTable[guidance->targetObjIdx];
-				if (guidanceTarget->objectSignature == guidance->targetSignature &&
-					guidanceTarget->playerOwnerIdx != -1) {
-					g_collideFaceGroupChildSelector = 1;
-				}
-			}
-		}
-	}
-
-#ifdef XWA_MODERN
-	if (XwaSweepCull_SweepMissesEveryMesh(sourceObjIdx, targetObjIdx, targetObj, model)) {
-		return;
-	}
-#endif
-
-	for (i = 0; i < model->rootNodeCount; i++) {
-		OptNode* node;
-
-		g_collideCurrentMeshRotationAngle = 0.0f;
-		node = model->rootNodes[i];
-		if (node->nodeType == OPT_TEXTURE || node->nodeType == OPT_TEXTURE_REF) {
-			continue;
-		}
-
-		++g_collideSweepCurrentMeshOrdinal;
-
-		if (g_provingGroundsModeActive) {
-			if (g_objectTable[sourceObjIdx].objectType == OBJ_LaserRebelTurbo_301 &&
-				targetObj->objectType == OBJ_SmeltingRoom &&
-				g_collideSweepCurrentMeshOrdinal - 1 !=
-					XWA_MODEL_ROLE(OBJ_SmeltingRoom, XWA_ROLE_SMELTINGROOM_TARGET, 9)) {
-				continue;
-			}
-
-			{
-				unsigned int targetObjectType;
-
-				targetObjectType = (uint16_t)targetObj->objectType;
-				switch (targetObjectType) {
-					case OBJ_AccelRing2:
-					case OBJ_AccelRing3:
-						if (g_collisionStagedModelProbe &&
-							targetObj->mobj->pCraft->componentHp[XWA_MODEL_ROLE(
-								targetObj->objectType, XWA_ROLE_ACCELRING_CORE, 4)] != 0 &&
-							g_collideSweepCurrentMeshOrdinal - 1 !=
-								XWA_MODEL_ROLE(targetObj->objectType, XWA_ROLE_ACCELRING_CORE, 4)) {
-							continue;
-						}
-						break;
-
-					default:
-						break;
-				}
-			}
-		}
-
-		if (sourceObjIdx == targetObjIdx) {
-			MeshType meshType;
-
-			meshType =
-				ModelMesh_GetObjectTypeMeshType(targetObj->objectType, g_collideSweepCurrentMeshOrdinal - 1);
-			if (meshType == MESH_GunTurret || meshType == MESH_SmallGun || meshType == MESH_RotaryGunTurret) {
-				continue;
-			}
-			if (targetObj->objectType == OBJ_SuperStarDestroyer &&
-				g_collideSweepCurrentMeshOrdinal - 1 == g_collideSweepSkipSsdMeshOrdinal) {
-				continue;
-			}
-		}
-
-		{
-			MeshDescriptor* descriptor;
-
-#ifdef XWA_MODERN
-			/* Nothing collides with a mesh that the model's `collision.off` set
-			   lists, such as the force field of a hangar opening. Without a
-			   descriptor, the loop skips the mesh. */
-			descriptor = OptSynth_MeshCollides(model, g_collideSweepCurrentMeshOrdinal - 1)
-							 ? ModelMesh_GetObjectTypeMeshDescriptor(targetObj->objectType,
-																	 g_collideSweepCurrentMeshOrdinal - 1)
-							 : NULL;
-#else
-			descriptor = ModelMesh_GetObjectTypeMeshDescriptor(targetObj->objectType,
-															   g_collideSweepCurrentMeshOrdinal - 1);
-#endif
-			if (descriptor != NULL) {
-				MobileObject* targetMobj;
-
-				targetMobj = targetObj->mobj;
-				if (targetMobj != NULL && targetMobj->pCraft != NULL) {
-					CraftData* craft;
-					unsigned int meshRotation;
-
-					craft = targetMobj->pCraft;
-					if (craft->componentHp[g_collideSweepCurrentMeshOrdinal - 1] == 0) {
-						continue;
-					}
-
-					meshRotation = craft->meshRotation[g_collideSweepCurrentMeshOrdinal - 1];
-					if (meshRotation != 0 && !g_provingGroundsModeActive &&
-						g_objectTable[sourceObjIdx].playerOwnerIdx != -1) {
-						continue;
-					}
-
-					g_collideCurrentMeshRotationAngle = meshRotation * 0.024543673f;
-					if (meshRotation != 0) {
-						OptRotationScale* rotScale;
-
-#ifdef XWA_MODERN
-						XwaSweepCullRotScale* rotScaleEntry;
-
-						rotScaleEntry = XwaSweepCull_RotScaleEntry(targetObj->objectType,
-																   g_collideSweepCurrentMeshOrdinal - 1);
-						rotScale = rotScaleEntry != NULL ? rotScaleEntry->rotScale : NULL;
-#else
-						rotScale = ModelMesh_GetRotScaleData(targetObj->objectType,
-															 g_collideSweepCurrentMeshOrdinal - 1);
-#endif
-						if (rotScale != NULL) {
-#ifdef XWA_MODERN
-							Matrix3x3 matrix;
-#else
-							float axisAngle[4];
-							Matrix3x3 matrix;
-#endif
-
-							g_collideSweepWalkerStart.x -= rotScale->pivot.x;
-							g_collideSweepWalkerStart.y -= rotScale->pivot.y;
-							g_collideSweepWalkerStart.z -= rotScale->pivot.z;
-							g_collideSweepWalkerEnd.x -= rotScale->pivot.x;
-							g_collideSweepWalkerEnd.y -= rotScale->pivot.y;
-							g_collideSweepWalkerEnd.z -= rotScale->pivot.z;
-
-#ifdef XWA_MODERN
-							matrix = *XwaSweepCull_RotScaleMatrix(rotScaleEntry, meshRotation);
-#else
-							axisAngle[0] = rotScale->rotationAxis.x * g_collideQ15ToUnitScale;
-							axisAngle[1] = rotScale->rotationAxis.y * g_collideQ15ToUnitScale;
-							axisAngle[2] = rotScale->rotationAxis.z * g_collideQ15ToUnitScale;
-							axisAngle[3] = g_collideCurrentMeshRotationAngle;
-							Math3D_BuildAxisAngleMatrix(&matrix, axisAngle);
-#endif
-							Math3D_RotateVec3(&g_collideSweepWalkerStart, &matrix);
-							Math3D_RotateVec3(&g_collideSweepWalkerEnd, &matrix);
-
-							g_collideSweepWalkerStart.x += rotScale->pivot.x;
-							g_collideSweepWalkerStart.y += rotScale->pivot.y;
-							g_collideSweepWalkerStart.z += rotScale->pivot.z;
-							g_collideSweepWalkerEnd.x += rotScale->pivot.x;
-							g_collideSweepWalkerEnd.y += rotScale->pivot.y;
-							g_collideSweepWalkerEnd.z += rotScale->pivot.z;
-						}
-					}
-				}
-
-				if ((g_collideSweepWalkerEnd.x >= descriptor->boxMin.x ||
-					 g_collideSweepWalkerStart.x >= descriptor->boxMin.x) &&
-					(g_collideSweepWalkerEnd.y >= descriptor->boxMin.y ||
-					 g_collideSweepWalkerStart.y >= descriptor->boxMin.y) &&
-					(g_collideSweepWalkerEnd.z >= descriptor->boxMin.z ||
-					 g_collideSweepWalkerStart.z >= descriptor->boxMin.z) &&
-					(g_collideSweepWalkerEnd.x <= descriptor->boxMax.x ||
-					 g_collideSweepWalkerStart.x <= descriptor->boxMax.x) &&
-					(g_collideSweepWalkerEnd.y <= descriptor->boxMax.y ||
-					 g_collideSweepWalkerStart.y <= descriptor->boxMax.y) &&
-					(g_collideSweepWalkerEnd.z <= descriptor->boxMax.z ||
-					 g_collideSweepWalkerStart.z <= descriptor->boxMax.z)) {
-					MobileObject* sourceMobj;
-
-					DebugPrintf((const char*)(uintptr_t)(uint16_t)targetObj->objectType,
-								g_collideSweepCurrentMeshOrdinal - 1);
-					sourceMobj = g_objectTable[sourceObjIdx].mobj;
-					if (g_collideUpdateCollisionObjLink) {
-						if (sourceMobj != NULL && sourceObjIdx != targetObjIdx &&
-							sourceMobj->collisionObjIdx != (int)targetObjIdx) {
-							if (sourceMobj->collisionObjIdx != 0xffff) {
-								int targetMaxExtent;
-								int oldMaxExtent;
-
-								targetMaxExtent = ModelBounds_GetMaxExtent(targetObj->objectType);
-								oldMaxExtent = ModelBounds_GetMaxExtent(
-									g_objectTable[sourceMobj->collisionObjIdx].objectType);
-								if (targetMaxExtent < oldMaxExtent) {
-									sourceMobj->collisionObjIdx = (int)targetObjIdx;
-								}
-							} else {
-								sourceMobj->collisionObjIdx = (int)targetObjIdx;
-							}
-						}
-					}
-					collide_TestSweepAgainstOptNode(model, node);
-					g_collideSweepWalkerStart = g_collideSweepLocalStart;
-					g_collideSweepWalkerEnd = g_collideSweepLocalEnd;
-				} else {
-					DebugPrintf((const char*)(uintptr_t)(uint16_t)targetObj->objectType,
-								g_collideSweepCurrentMeshOrdinal - 1);
-					g_collideSweepWalkerStart = g_collideSweepLocalStart;
-					g_collideSweepWalkerEnd = g_collideSweepLocalEnd;
-				}
-			}
-		}
-	}
-}
-
 // FUNCTION: XWA 0x40BFB0
 int collide_GetMobileObjectProximitySpeedQ12(unsigned int objIdx) {
 	MobileObject* mobj;
@@ -2884,23 +1455,14 @@ void collide_ConvertObjectToExplosion(unsigned int objIdx, ObjectTypeId explosio
 				worldPos[0] = (float)g_objectTable[objIdx].world_x;
 				worldPos[1] = (float)g_objectTable[objIdx].world_y;
 				worldPos[2] = (float)g_objectTable[objIdx].world_z;
-				worldVelocity[0] = (float)Xwa_Q15MulReuseFirstSlot(g_objectTable[objIdx].mobj->moveX,
-																   g_objectTable[objIdx].mobj->speed);
-				worldVelocity[1] = (float)Xwa_Q15MulReuseFirstSlot(g_objectTable[objIdx].mobj->moveY,
-																   g_objectTable[objIdx].mobj->speed);
-				worldVelocity[2] = (float)Xwa_Q15MulReuseFirstSlot(g_objectTable[objIdx].mobj->moveZ,
-																   g_objectTable[objIdx].mobj->speed);
+				worldVelocity[0] =
+					(float)Math_MulQ15(g_objectTable[objIdx].mobj->moveX, g_objectTable[objIdx].mobj->speed);
+				worldVelocity[1] =
+					(float)Math_MulQ15(g_objectTable[objIdx].mobj->moveY, g_objectTable[objIdx].mobj->speed);
+				worldVelocity[2] =
+					(float)Math_MulQ15(g_objectTable[objIdx].mobj->moveZ, g_objectTable[objIdx].mobj->speed);
 				if (g_objRenderState[objIdx].drawnThisFrame) {
-#ifdef XWA_MODERN
-					ParticleEffect* effect =
-						Particle_CreateWorldEffect(6, (const Vec3f*)worldPos, (const Vec3f*)worldVelocity);
-					const int32_t preciseWorld[3] = { g_objectTable[objIdx].world_x,
-													  g_objectTable[objIdx].world_y,
-													  g_objectTable[objIdx].world_z };
-					Particle_SetWorldEffectPreciseOrigin(effect, preciseWorld);
-#else
 					Particle_CreateWorldEffect(6, (const Vec3f*)worldPos, (const Vec3f*)worldVelocity);
-#endif
 				}
 				break;
 
@@ -2913,12 +1475,11 @@ void collide_ConvertObjectToExplosion(unsigned int objIdx, ObjectTypeId explosio
 				worldPos[0] = (float)g_objectTable[objIdx].world_x;
 				worldPos[1] = (float)g_objectTable[objIdx].world_y;
 				worldPos[2] = (float)g_objectTable[objIdx].world_z;
-				worldVelocity[0] = (float)Xwa_Q15MulReuseFirstSlot(g_objectTable[objIdx].mobj->moveX,
-																   g_objectTable[objIdx].mobj->speed);
-				worldVelocity[1] = (float)Xwa_Q15MulReuseFirstSlot(g_objectTable[objIdx].mobj->moveY,
-																   g_objectTable[objIdx].mobj->speed);
-				(void)Xwa_Q15MulReuseFirstSlot(g_objectTable[objIdx].mobj->moveZ,
-											   g_objectTable[objIdx].mobj->speed);
+				worldVelocity[0] =
+					(float)Math_MulQ15(g_objectTable[objIdx].mobj->moveX, g_objectTable[objIdx].mobj->speed);
+				worldVelocity[1] =
+					(float)Math_MulQ15(g_objectTable[objIdx].mobj->moveY, g_objectTable[objIdx].mobj->speed);
+				(void)Math_MulQ15(g_objectTable[objIdx].mobj->moveZ, g_objectTable[objIdx].mobj->speed);
 				break;
 		}
 	}
@@ -2992,9 +1553,9 @@ void collide_InsertMobileObjectProximityCandidate(MobileObjectProximityList* lis
 	int entryCount;
 
 	owner = &g_objectTable[ownerObjIdx];
-	distance = collide_roughdistance3d_inline(owner->world_x - g_objectTable[candidateObjIdx].world_x,
-											  owner->world_y - g_objectTable[candidateObjIdx].world_y,
-											  owner->world_z - g_objectTable[candidateObjIdx].world_z);
+	distance = collide_roughdistance3d(owner->world_x - g_objectTable[candidateObjIdx].world_x,
+									   owner->world_y - g_objectTable[candidateObjIdx].world_y,
+									   owner->world_z - g_objectTable[candidateObjIdx].world_z);
 
 	clearance = g_objectTypes[(uint16_t)owner->objectType].maxBoundsExtent;
 	if (distance >= clearance) {
@@ -3516,13 +2077,14 @@ void collide_RefreshMobileObjectProximityCandidates(MobileObjectProximityList* l
 
 // FUNCTION: XWA 0x40C0E0
 void collide_ResetObjectProximityForSlot(uint16_t objIdx) {
-	MobileObject* mobj;
 	uint32_t scanObjIdx;
 
-	mobj = g_objectTable[objIdx].mobj;
-	if (mobj != NULL) {
-		mobj->proximityList.overflowScore = 0;
-		mobj->proximityList.count = 0;
+#ifdef XWA_MODERN
+	XwaCraftSlots_Use(objIdx);
+#endif
+	if (g_objectTable[objIdx].mobj != NULL) {
+		g_objectTable[objIdx].mobj->proximityList.overflowScore = 0;
+		g_objectTable[objIdx].mobj->proximityList.count = 0;
 		return;
 	}
 
@@ -3651,263 +2213,6 @@ int collide_GetSweptHitRadius(unsigned int attackerObjIdx, unsigned int targetOb
 	return radius;
 }
 
-// FUNCTION: XWA 0x4E2E40
-void collide_ApplyHostileProximityWeaponDisruption(int ownerObjIdx, int hostileObjIdx) {
-	ObjectRecord* hostileObj;
-	CraftData* hostileCraft;
-	uint16_t hostileType;
-	int16_t modelIndex;
-	int deltaX;
-	int deltaY;
-	int targetBoundsExtent;
-	int localUp;
-	int withinDisruptionPoint;
-	int disruptionRadius;
-	int localSide;
-	int localFwd;
-	int attachSide;
-	int attachFwd;
-	int attachUp;
-	int deltaZ;
-#ifdef XWA_MODERN
-	XwaJammingRule rule;
-	int hasModelRule;
-
-	if (!XwaMissionSettings_PlayerWeaponJamming()) {
-		return;
-	}
-#endif
-
-	hostileObj = &g_objectTable[hostileObjIdx];
-	withinDisruptionPoint = 0;
-	targetBoundsExtent = g_objectTypes[(uint16_t)hostileObj->objectType].maxBoundsExtent;
-	deltaX = g_objectTable[ownerObjIdx].world_x - hostileObj->world_x;
-	deltaY = g_objectTable[ownerObjIdx].world_y - hostileObj->world_y;
-	deltaZ = g_objectTable[ownerObjIdx].world_z - hostileObj->world_z;
-	hostileObjIdx = collide_roughdistance3d(deltaX, deltaY, deltaZ);
-	if (hostileObjIdx > 2 * targetBoundsExtent) {
-		return;
-	}
-
-	if (hostileObj->mobj == NULL) {
-		return;
-	}
-
-	hostileCraft = hostileObj->mobj->pCraft;
-	if (hostileCraft == NULL) {
-		return;
-	}
-	if (hostileCraft->workingSubsystems == 0) {
-		return;
-	}
-	if (hostileCraft->modelDefIndex == 0xffffu) {
-		return;
-	}
-
-	hostileType = hostileObj->objectType;
-#ifdef XWA_MODERN
-	/* The model can set its own jamming rule. The fields it doesn't set keep
-	   the stock rule of the type. The tests below apply the rule in place of
-	   the stock type checks. */
-	hasModelRule = XwaJamming_Rule(hostileType, &rule);
-	if (!rule.enabled) {
-		return;
-	}
-#else
-	if (hostileType == OBJ_ImperialResearchCenter) {
-		return;
-	}
-#endif
-
-	modelIndex = GetModelDefIndexFromType(hostileType);
-	if ((uint16_t)modelIndex == 0xffffu) {
-		return;
-	}
-
-#ifdef XWA_MODERN
-	if (rule.range >= 0) {
-		if (hostileObjIdx <= rule.range) {
-#else
-	if (hostileObj->objectType == OBJ_Factory) {
-		if (hostileObjIdx <= 4096) {
-#endif
-		} else {
-			return;
-		}
-	} else {
-
-		{
-			MobileObject* hostileMobj;
-
-			hostileMobj = hostileObj->mobj;
-			if (hostileMobj->orientMatrixDirty) {
-				FVIEW_calcrotatemove(hostileObj->pitch, hostileObj->yaw, hostileObj);
-				FVIEW_calcrotateorient(hostileObj->roll, hostileObj->angleD, hostileObj);
-			}
-		}
-
-		localSide = collide_DotQ15(deltaX, deltaY, deltaZ, hostileObj->mobj->cachedSideX,
-								   hostileObj->mobj->cachedSideY, hostileObj->mobj->cachedSideZ);
-		localFwd = collide_DotQ15(deltaX, deltaY, deltaZ, hostileObj->mobj->cachedFwdX,
-								  hostileObj->mobj->cachedFwdY, hostileObj->mobj->cachedFwdZ);
-		localUp = collide_DotQ15(deltaX, deltaY, deltaZ, hostileObj->mobj->cachedUpX,
-								 hostileObj->mobj->cachedUpY, hostileObj->mobj->cachedUpZ);
-
-		attachSide = g_modelDefs[(uint16_t)modelIndex].meshAttachData[5];
-		attachUp = g_modelDefs[(uint16_t)modelIndex].meshAttachData[6];
-		attachFwd = g_modelDefs[(uint16_t)modelIndex].meshAttachData[7];
-
-#ifdef XWA_MODERN
-		if (rule.direction == XWA_JAMMING_DOWN) {
-			if (localUp > 0) {
-				return;
-			}
-		}
-		if (rule.direction == XWA_JAMMING_UP) {
-			if (localUp < 0) {
-				return;
-			}
-		}
-		if (rule.behavior == XWA_JAMMING_RULE_NONE) {
-			return;
-		}
-
-		if (rule.behavior == XWA_JAMMING_RULE_HANGAR_POINT) {
-#else
-		if (hostileObj->objectType == OBJ_ImperialStarDestroyer2 ||
-			hostileObj->objectType == OBJ_Interdictor2 ||
-			hostileObj->objectType == OBJ_VictoryStarDestroyer2) {
-			if (localUp > 0) {
-				return;
-			}
-		}
-
-		if (hostileObj->objectType == OBJ_SuperStarDestroyer) {
-#endif
-			int upDelta;
-			int absAttachUp;
-
-			upDelta = localUp - attachUp;
-			if (upDelta < 0) {
-				upDelta = -upDelta;
-			}
-			absAttachUp = attachUp;
-			if (absAttachUp < 0) {
-				absAttachUp = -absAttachUp;
-			}
-
-			if (upDelta > absAttachUp - (absAttachUp >> 2)) {
-				return;
-			}
-			if (collide_roughdistance3d(localSide - attachSide, localFwd - attachFwd, upDelta) >
-				targetBoundsExtent >> 3) {
-				return;
-			}
-#ifdef XWA_MODERN
-			/* The stock code never jams here, so the Super Star Destroyer never
-			   jams. Here a craft jams if its model has its own jamming rule, or
-			   if the mod sets super_star_destroyer_jamming. */
-			withinDisruptionPoint = hasModelRule || XwaMissionSettings_SuperStarDestroyerJamming();
-#endif
-		} else {
-#ifdef XWA_MODERN
-			if (rule.behavior == XWA_JAMMING_RULE_HANGAR_MESH_CENTER) {
-#else
-			if (hostileObj->objectType == OBJ_RepairYard) {
-#endif
-				int meshCount;
-				int meshIdx;
-				int distance;
-				ObjectTypeId repairYardType;
-
-				distance =
-					collide_roughdistance3d(localSide - attachSide, localFwd - attachFwd, localUp - attachUp);
-				disruptionRadius = targetBoundsExtent / 6;
-				if (distance <= disruptionRadius) {
-				} else {
-					repairYardType = hostileObj->objectType;
-					meshCount = ModelMesh_GetObjectTypeMeshCount(repairYardType);
-					meshIdx = 0;
-					if (meshCount <= 0) {
-						return;
-					}
-
-					for (; meshIdx < meshCount; ++meshIdx) {
-						if (ModelMesh_GetObjectTypeMeshType(repairYardType, meshIdx) == MESH_Hangar) {
-							int centerX;
-							int centerY;
-							int centerZ;
-
-							centerX = ModelMesh_GetCenterX(repairYardType, meshIdx);
-							centerZ = ModelMesh_GetCenterZ(repairYardType, meshIdx);
-							centerY = ModelMesh_GetCenterY(repairYardType, meshIdx);
-							pai_RotateLocalVectorToWorldScratch(hostileObj, centerX, centerZ, -centerY);
-							if (collide_roughdistance3d(localSide - g_rotatedX, localFwd - g_rotatedY,
-														localUp - g_rotatedZ) < disruptionRadius) {
-								withinDisruptionPoint = 1;
-								break;
-							}
-						}
-					}
-				}
-			} else if (g_modelDefs[(uint16_t)modelIndex].jammingPointCount != 0) {
-				int pointIdx;
-				int distance;
-
-				distance =
-					collide_roughdistance3d(localSide - attachSide, localFwd - attachFwd, localUp - attachUp);
-				disruptionRadius = targetBoundsExtent / 6;
-				if (distance < disruptionRadius) {
-					withinDisruptionPoint = 1;
-				}
-
-				pointIdx = 0;
-				while (pointIdx < g_modelDefs[(uint16_t)modelIndex].jammingPointCount) {
-					if (withinDisruptionPoint) {
-						break;
-					}
-					pai_RotateLocalVectorToWorldScratch(
-						hostileObj, g_modelDefs[(uint16_t)modelIndex].jammingPoints[pointIdx].x,
-						g_modelDefs[(uint16_t)modelIndex].jammingPoints[pointIdx].z,
-						g_modelDefs[(uint16_t)modelIndex].jammingPoints[pointIdx].y);
-					if (collide_roughdistance3d(localSide - g_rotatedX, localFwd - g_rotatedY,
-												localUp - g_rotatedZ) < disruptionRadius) {
-						withinDisruptionPoint = 1;
-						break;
-					}
-					++pointIdx;
-				}
-			} else {
-				int distance;
-
-				distance =
-					collide_roughdistance3d(localSide - attachSide, localFwd - attachFwd, localUp - attachUp);
-				disruptionRadius = targetBoundsExtent / 6;
-				if (distance <= disruptionRadius) {
-					withinDisruptionPoint = 1;
-				}
-			}
-		}
-		if (!withinDisruptionPoint) {
-			return;
-		}
-	}
-
-	{
-		MobileObject* ownerMobj;
-		CraftData* ownerCraft;
-
-		ownerMobj = g_objectTable[ownerObjIdx].mobj;
-		if (ownerMobj != NULL) {
-			ownerCraft = ownerMobj->pCraft;
-			if (ownerCraft != NULL) {
-				ownerCraft->beamEffectAccum[2] = 0x28000u;
-				ownerCraft->chaffActiveTimer = 0;
-			}
-		}
-	}
-}
-
 // FUNCTION: XWA 0x40BA80
 void collide_TransformHitIntoObjectLocalFrame(unsigned int objIdx, int* outDirX, int* outDirY, int* outDirZ,
 											  int* outLocalX, int* outLocalY, int* outLocalZ) {
@@ -3925,103 +2230,22 @@ void collide_TransformHitIntoObjectLocalFrame(unsigned int objIdx, int* outDirX,
 	normalX = (int)(g_collisionImpactEffectNormal.x * 32767.0);
 	normalY = (int)-(g_collisionImpactEffectNormal.y * 32767.0);
 	normalZ = (int)(g_collisionImpactEffectNormal.z * 32767.0);
-	*outDirX = Xwa_Q15Mul(normalX, g_fviewSideX_Q15) + Xwa_Q15Mul(normalZ, g_fviewUpX_Q15) +
-			   Xwa_Q15Mul(normalY, g_fviewFwdX_Q15);
-	*outDirY = Xwa_Q15Mul(normalX, g_fviewSideY_Q15) + Xwa_Q15Mul(normalZ, g_fviewUpY_Q15) +
-			   Xwa_Q15Mul(normalY, g_fviewFwdY_Q15);
-	*outDirZ = Xwa_Q15Mul(normalX, g_fviewSideZ_Q15) + Xwa_Q15Mul(normalZ, g_fviewUpZ_Q15) +
-			   Xwa_Q15Mul(normalY, g_fviewFwdZ_Q15);
+	*outDirX = Math_MulQ15(normalX, g_fviewSideX_Q15) + Math_MulQ15(normalZ, g_fviewUpX_Q15) +
+			   Math_MulQ15(normalY, g_fviewFwdX_Q15);
+	*outDirY = Math_MulQ15(normalX, g_fviewSideY_Q15) + Math_MulQ15(normalZ, g_fviewUpY_Q15) +
+			   Math_MulQ15(normalY, g_fviewFwdY_Q15);
+	*outDirZ = Math_MulQ15(normalX, g_fviewSideZ_Q15) + Math_MulQ15(normalZ, g_fviewUpZ_Q15) +
+			   Math_MulQ15(normalY, g_fviewFwdZ_Q15);
 
 	localX = (int)g_collisionImpactEffectCenter.x;
 	localY = (int)-g_collisionImpactEffectCenter.y;
 	localZ = (int)g_collisionImpactEffectCenter.z;
-	*outLocalX = Xwa_Q15Mul(localX, g_fviewSideX_Q15) + Xwa_Q15Mul(localZ, g_fviewUpX_Q15) +
-				 Xwa_Q15Mul(localY, g_fviewFwdX_Q15);
-	*outLocalY = Xwa_Q15Mul(localX, g_fviewSideY_Q15) + Xwa_Q15Mul(localZ, g_fviewUpY_Q15) +
-				 Xwa_Q15Mul(localY, g_fviewFwdY_Q15);
-	result = Xwa_Q15Mul(localX, g_fviewSideZ_Q15);
-	*outLocalZ = result + Xwa_Q15Mul(localZ, g_fviewUpZ_Q15) + Xwa_Q15Mul(localY, g_fviewFwdZ_Q15);
-}
-
-// FUNCTION: XWA 0x4DED00
-void collide_TransformSweepToModelLocal(ObjectRecord* targetObj, int* worldEnd, int* worldStart) {
-	MobileObject* mobj;
-	int endDx;
-	int endDy;
-	int endDz;
-	int startDx;
-	int startDy;
-	int startDz;
-	int endFwd;
-	int startFwd;
-	struct {
-		int endSide;
-		int pad0;
-		int endUp;
-		int startSide;
-		int startUp;
-	} projected;
-
-	endDx = worldEnd[0] - targetObj->world_x;
-	startDx = worldStart[0] - targetObj->world_x;
-	endDy = worldEnd[1] - targetObj->world_y;
-	startDy = worldStart[1] - targetObj->world_y;
-	endDz = worldEnd[2] - targetObj->world_z;
-	startDz = worldStart[2] - targetObj->world_z;
-	mobj = targetObj->mobj;
-
-	if (mobj != NULL) {
-		if (mobj->orientMatrixDirty) {
-			FVIEW_calcrotatemove(targetObj->pitch, targetObj->yaw, targetObj);
-			FVIEW_calcrotateorient(targetObj->roll, targetObj->angleD, targetObj);
-		}
-
-		projected.endSide =
-			Xwa_Dot3Q15Inline(endDx, endDy, endDz, mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ);
-		endFwd = Xwa_Dot3Q15Inline(endDx, endDy, endDz, mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ);
-		projected.endUp =
-			Xwa_Dot3Q15Inline(endDx, endDy, endDz, mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ);
-		projected.startSide = Xwa_Dot3Q15Inline(startDx, startDy, startDz, mobj->cachedSideX,
-												mobj->cachedSideY, mobj->cachedSideZ);
-		startFwd = Xwa_Dot3Q15Inline(startDx, startDy, startDz, mobj->cachedFwdX, mobj->cachedFwdY,
-									 mobj->cachedFwdZ);
-		projected.startUp =
-			Xwa_Dot3Q15Inline(startDx, startDy, startDz, mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ);
-	} else {
-		FVIEW_calcrotatemove(targetObj->pitch, targetObj->yaw, NULL);
-		FVIEW_calcrotateorient(targetObj->roll, targetObj->angleD, NULL);
-
-		projected.endSide = g_fviewSideX_Q15;
-		projected.endSide =
-			Xwa_Dot3Q15Inline(endDx, endDy, endDz, projected.endSide, g_fviewSideY_Q15, g_fviewSideZ_Q15);
-		endFwd = g_fviewFwdX_Q15;
-		endFwd = Xwa_Dot3Q15Inline(endDx, endDy, endDz, endFwd, g_fviewFwdY_Q15, g_fviewFwdZ_Q15);
-		projected.endUp = g_fviewUpX_Q15;
-		projected.endUp =
-			Xwa_Dot3Q15Inline(endDx, endDy, endDz, projected.endUp, g_fviewUpY_Q15, g_fviewUpZ_Q15);
-		projected.startSide = g_fviewSideX_Q15;
-		projected.startSide = Xwa_Dot3Q15Inline(startDx, startDy, startDz, projected.startSide,
-												g_fviewSideY_Q15, g_fviewSideZ_Q15);
-		startFwd = g_fviewFwdX_Q15;
-		startFwd = Xwa_Dot3Q15Inline(startDx, startDy, startDz, startFwd, g_fviewFwdY_Q15, g_fviewFwdZ_Q15);
-		projected.startUp = g_fviewUpX_Q15;
-		projected.startUp =
-			Xwa_Dot3Q15Inline(startDx, startDy, startDz, projected.startUp, g_fviewUpY_Q15, g_fviewUpZ_Q15);
-	}
-
-	g_collideSweepWalkerStart.x = (float)projected.startSide;
-	g_collideSweepLocalStart.x = (float)projected.startSide;
-	g_collideSweepWalkerStart.y = (float)-startFwd;
-	g_collideSweepLocalStart.y = (float)-startFwd;
-	g_collideSweepWalkerStart.z = (float)projected.startUp;
-	g_collideSweepLocalStart.z = (float)projected.startUp;
-
-	g_collideSweepWalkerEnd.x = (float)projected.endSide;
-	g_collideSweepLocalEnd.x = (float)projected.endSide;
-	g_collideSweepWalkerEnd.y = (float)-endFwd;
-	g_collideSweepLocalEnd.y = (float)-endFwd;
-	g_collideSweepWalkerEnd.z = (float)projected.endUp;
-	g_collideSweepLocalEnd.z = (float)projected.endUp;
+	*outLocalX = Math_MulQ15(localX, g_fviewSideX_Q15) + Math_MulQ15(localZ, g_fviewUpX_Q15) +
+				 Math_MulQ15(localY, g_fviewFwdX_Q15);
+	*outLocalY = Math_MulQ15(localX, g_fviewSideY_Q15) + Math_MulQ15(localZ, g_fviewUpY_Q15) +
+				 Math_MulQ15(localY, g_fviewFwdY_Q15);
+	result = Math_MulQ15(localX, g_fviewSideZ_Q15);
+	*outLocalZ = result + Math_MulQ15(localZ, g_fviewUpZ_Q15) + Math_MulQ15(localY, g_fviewFwdZ_Q15);
 }
 
 // FUNCTION: XWA 0x40B3D0
@@ -4070,407 +2294,9 @@ int collide_GetHyperRegionDesignationForPlayer(unsigned int playerObjIdx, unsign
 	return result;
 }
 
-// Destroy a craft whose hull has been depleted: credit the kill, rebind/notify any
-// players bound to it, release carried/carrier and linked-craft references, record
-// the outcome, play destruction audio/music, and convert the object into debris
-// (tumbling breakup or a stationary explosion). May clear *pPlayGeneric when it
-// emits a specific destruction cue.
-static __inline void collide_HandleCraftDestruction(unsigned int targetObjIdx, CraftData* targetCraft,
-													uint16_t damageKind, unsigned int damageSourceObjIdx,
-													int creditPlayerIdx, uint16_t attackerSrcIdx,
-													char* pPlayGeneric) {
-	unsigned int killCreditCode;
-	int playerIdxd;
-	int i;
-
-	if (damageSourceObjIdx != 0xFFFF) {
-		MobileObject* km = g_objectTable[damageSourceObjIdx].mobj;
-		if (km) {
-			if (g_applyingProximityDamage != 1 || creditPlayerIdx == -1 ||
-				g_players[creditPlayerIdx].objectIndex == 0xFFFF) {
-				if (km->state) {
-					uint16_t src = km->sourceObjIdx;
-					if (src != 0xFFFF)
-						Mission_CreditDestructionDamageContributors(src, (uint16_t)targetObjIdx);
-				} else {
-					Mission_CreditDestructionDamageContributors((uint16_t)damageSourceObjIdx,
-																(uint16_t)targetObjIdx);
-				}
-			} else {
-				Mission_CreditDestructionDamageContributors((uint16_t)g_players[creditPlayerIdx].objectIndex,
-															(uint16_t)targetObjIdx);
-			}
-		}
-		km = g_objectTable[damageSourceObjIdx].mobj;
-		if (km && (uint16_t)km->sourceObjIdx == g_players[g_localPlayer].objectIndex &&
-			Object_IsHostileToTeam((uint16_t)targetObjIdx, (uint16_t)g_players[g_localPlayer].playerIff)) {
-			if (ModelMesh_HasFuselage(g_objectTable[targetObjIdx].objectType) ||
-				g_objectTable[targetObjIdx].genusId == GENUS_Fighter) {
-				if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN)
-					Music_TriggerSequence(2125, g_objectTable[targetObjIdx].regionIdx, 0);
-				else
-					Music_TriggerSequence(2105, g_objectTable[targetObjIdx].regionIdx, 0);
-			} else if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
-				Music_TriggerSequence(2120, g_objectTable[targetObjIdx].regionIdx, 0);
-			} else {
-				Music_TriggerSequence(2100, g_objectTable[targetObjIdx].regionIdx, 0);
-			}
-			if (g_objectTable[targetObjIdx].genusId == GENUS_Fighter) {
-				MobileObject* tm = g_objectTable[targetObjIdx].mobj;
-				CraftData* tc;
-				uint16_t aiTarget;
-				if (tm && (tc = tm->pCraft) != NULL && g_objectTable[targetObjIdx].playerOwnerIdx == -1 &&
-					(aiTarget = tc->aiController.targetObjIdx) != 0xFFFF &&
-					aiTarget < g_regionObjectSlotEnd &&
-					g_missionFlightGroups[g_objectTable[aiTarget].flightGroupIdx].fg.globalUnit ==
-						g_missionFlightGroups[g_players[g_localPlayer].boundFlightGroupIdx].fg.globalUnit)
-					fsfx_speakorderack(g_localPlayer, aiTarget, 38, -1, 0xFFFF, 0xFFFF);
-				else
-					fsfx_speakorderack(g_localPlayer, -1, 38, -1, 0xFFFF, 0x8000);
-			}
-		}
-	}
-	killCreditCode = Mission_RecordPlayerCraftLoss((uint16_t)targetObjIdx, 0);
-
-	playerIdxd = -1;
-	for (i = 0; i < XWA_PLAYER_COUNT; ++i) {
-		if (g_players[i].connectedFlag && g_players[i].hasCheckpointFlag &&
-			g_players[i].objectIndex == (int)targetObjIdx) {
-			playerIdxd = i;
-			break;
-		}
-	}
-
-	for (i = 0; i < XWA_PLAYER_COUNT; ++i) {
-		if (g_players[i].boundObjectSignature == g_objectTable[targetObjIdx].objectSignature &&
-			g_players[i].mapCameraState && g_players[i].connectedFlag == 1) {
-			int savedMapCam;
-			Mission_ProcessFlightGroupWaveCompletion(g_players[i].boundFlightGroupIdx);
-			savedMapCam = g_players[i].mapCameraState;
-			g_players[i].mapCameraState = 0;
-			if (Player_BindToAvailableCraft(i, 0xFFFF, g_players[i].boundObjectSignature, 0)) {
-				g_players[i].mapCameraState = savedMapCam;
-			} else {
-				Hud_RestorePlayerHudState(i);
-				g_players[i].mapCameraState = 0;
-				g_players[i].altViewObjectIdx = 0xFFFF;
-				if (i == g_localPlayer)
-					ForceFeedback_EnableEffects();
-			}
-		}
-	}
-
-	if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
-		Player_ReleaseCarriedObject(g_objectTable[targetObjIdx].playerOwnerIdx);
-		Player_SaveCraftSettings(g_objectTable[targetObjIdx].playerOwnerIdx);
-		if (g_provingGroundsModeActive)
-			Yard_SavePlayerRecoveryState(targetObjIdx);
-	}
-	if (playerIdxd != -1)
-		Player_SaveCraftSettings(playerIdxd);
-	if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
-		Player_StartPostDestructionState(g_objectTable[targetObjIdx].playerOwnerIdx, attackerSrcIdx,
-										 killCreditCode);
-		if (playerIdxd != -1)
-			Player_StartPostDestructionState(playerIdxd, attackerSrcIdx, killCreditCode);
-		if (g_objectTable[targetObjIdx].playerOwnerIdx == g_localPlayer || playerIdxd == g_localPlayer) {
-			ForceFeedback_StopAllEffects();
-			ForceFeedback_EnableEffects();
-			ForceFeedback_PlayCraftDestructionEffect();
-			Music_TriggerSequence(2195, g_objectTable[targetObjIdx].regionIdx, 0);
-		}
-	}
-	if (g_objectTable[targetObjIdx].playerOwnerIdx != -1)
-		g_flightGlobalCountdownTimers[3] = 0; /* missionArrivalTriggerScanTimer */
-	Mission_RecordCraftOutcome((uint16_t)targetObjIdx, g_objectTable[targetObjIdx].flightGroupIdx, 2);
-
-	/* Release carried/carrier links that referenced the destroyed craft. */
-	{
-		unsigned int start = g_activeRegionObjectSlotStart;
-		unsigned int end = g_activeRegionCraftObjectSlotEnd;
-		unsigned int slot;
-		for (slot = (uint16_t)start; (uint16_t)slot < end; ++slot) {
-			ObjectRecord* o = &g_objectTable[(uint16_t)slot];
-			if (o->objectType != OBJ_None) {
-				CraftData* c = o->mobj->pCraft;
-				if (c->carriedObjectIndex == (uint16_t)targetObjIdx) {
-					c->carriedObjectIndex = 0xFFFF;
-					c->aiFlight.motionScale = -1;
-					end = g_activeRegionCraftObjectSlotEnd;
-				}
-			}
-		}
-		for (slot = (uint16_t)start; (uint16_t)slot < end; ++slot) {
-			ObjectRecord* o = &g_objectTable[(uint16_t)slot];
-			if (o->objectType != OBJ_None) {
-				CraftData* c = o->mobj->pCraft;
-				if (c->carrierObjIdx == (uint16_t)targetObjIdx) {
-					c->carrierObjIdx = 0xFFFF;
-					end = g_activeRegionCraftObjectSlotEnd;
-				}
-			}
-		}
-	}
-
-	/* Walk to the tail of the linked-craft chain and unlink the whole group. */
-	{
-		uint16_t tail = (uint16_t)targetObjIdx;
-		uint16_t next;
-		CraftData* tailCraft;
-		uint16_t prev;
-		uint16_t* prevSlot;
-		for (next = g_objectTable[(uint16_t)targetObjIdx].mobj->pCraft->nextLinkObjectIdx; next != 0xFFFF;
-			 next = g_objectTable[next].mobj->pCraft->nextLinkObjectIdx)
-			tail = next;
-		tailCraft = g_objectTable[tail].mobj->pCraft;
-		tailCraft->workingSubsystems = 0;
-		prevSlot = &tailCraft->linkedPrevObjectIdx;
-		for (prev = tailCraft->linkedPrevObjectIdx; prev != 0xFFFF; prev = tailCraft->linkedPrevObjectIdx) {
-			CraftData* prevCraft;
-			*prevSlot = 0xFFFF;
-			prevCraft = g_objectTable[prev].mobj->pCraft;
-			prevCraft->nextLinkObjectIdx = 0xFFFF;
-			prevCraft->workingSubsystems = 0;
-			g_objectTable[prev].mobj->speed = 0;
-			g_objectTable[prev].mobj->speedRemainder = 0;
-			tailCraft = prevCraft;
-			prevSlot = &prevCraft->linkedPrevObjectIdx;
-		}
-	}
-
-	msg_emitCraftMessage((uint16_t)targetObjIdx, targetCraft, 144);
-	{
-		uint8_t globalUnit =
-			g_missionFlightGroups[g_players[g_localPlayer].boundFlightGroupIdx].fg.globalUnit;
-		if (globalUnit == g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx].fg.globalUnit) {
-			if (!fsfx_speakorderack(g_localPlayer, targetObjIdx, 8, -1, targetObjIdx, 0xC000))
-				fsfx_speakorderack(g_localPlayer, -1, 26, -1, targetObjIdx, 0xC000);
-		} else if (attackerSrcIdx != 0xFFFF && attackerSrcIdx >= g_activeRegionObjectSlotStart &&
-				   attackerSrcIdx < g_activeRegionCraftObjectSlotEnd &&
-				   attackerSrcIdx != g_players[g_localPlayer].objectIndex &&
-				   globalUnit ==
-					   g_missionFlightGroups[g_objectTable[attackerSrcIdx].flightGroupIdx].fg.globalUnit) {
-			if (g_objectTable[targetObjIdx].genusId == GENUS_Fighter ||
-				g_objectTable[targetObjIdx].genusId == GENUS_Transport)
-				fsfx_speakorderack(g_localPlayer, attackerSrcIdx, 19, -1, targetObjIdx, 0xFFFF);
-			else
-				fsfx_speakorderack(g_localPlayer, attackerSrcIdx, 20, -1, targetObjIdx, 0xA000);
-		}
-	}
-	if (Object_IsFriendlyToTeam((uint16_t)targetObjIdx, (uint16_t)g_players[g_localPlayer].playerIff) &&
-		g_objectTable[targetObjIdx].playerOwnerIdx != g_localPlayer) {
-		if (ModelMesh_HasFuselage((uint16_t)g_objectTable[targetObjIdx].objectType) ||
-			!g_objectTable[targetObjIdx].genusId) {
-			if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN)
-				Music_TriggerSequence(2135, g_objectTable[targetObjIdx].regionIdx, 0);
-			else
-				Music_TriggerSequence(2115, g_objectTable[targetObjIdx].regionIdx, 0);
-		} else if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
-			Music_TriggerSequence(2130, g_objectTable[targetObjIdx].regionIdx, 0);
-		} else {
-			Music_TriggerSequence(2110, g_objectTable[targetObjIdx].regionIdx, 0);
-		}
-	}
-	if (fsfx_SpeakTacticalOfficerEvent(4, 89, targetObjIdx, 0xFFFF) &&
-		Object_IsFriendlyToTeam((uint16_t)targetObjIdx, (uint16_t)g_players[g_localPlayer].playerIff)) {
-		int localObjIdx = g_players[g_localPlayer].objectIndex;
-		if (localObjIdx != 0xFFFF) {
-			int isRebelFighter;
-			uint16_t lt = g_objectTable[localObjIdx].objectType;
-			isRebelFighter =
-				lt == OBJ_XWing || lt == OBJ_YWing || lt == OBJ_AWing || lt == OBJ_Z95 || lt == OBJ_BWing;
-			if (isRebelFighter)
-				fsfx_PlaySound(122, 0xFFFF, g_localPlayer);
-			else
-				fsfx_PlaySound(60, 0xFFFF, g_localPlayer);
-		}
-	}
-
-	{
-		uint16_t destroyedType = g_objectTable[targetObjIdx].objectType;
-		ForceFeedback_PlayProximityEffectForObject(1, targetObjIdx);
-#ifdef XWA_MODERN
-		fsfx_PlaySound(XwaCraftSounds_Explosion(targetObjIdx, fsfx_PickRandomSmallExplosionSfx()),
-					   targetObjIdx, g_localPlayer);
-#else
-		fsfx_PlaySound(fsfx_PickRandomSmallExplosionSfx(), targetObjIdx, g_localPlayer);
-#endif
-
-		if (!ModelMesh_HasFuselage((uint16_t)destroyedType) && g_objectTable[targetObjIdx].genusId &&
-			g_objectTable[targetObjIdx].genusId != 9) {
-			/* Debris breakup: random tumble + scheduled final explosion. */
-			ModelDefIndex modelIndex = targetCraft->modelDefIndex;
-			uint16_t yawMag = (GameRand() & 0x3FFF) + 0x2000;
-			uint16_t* tumblePtr = &g_modelDefs[modelIndex].maxTumbleAngle;
-			uint16_t pitchMag;
-			int16_t yawRate;
-			int16_t pitchRate;
-
-			while (yawMag > *tumblePtr)
-				yawMag >>= 1;
-			GameRand();
-			g_objectTable[targetObjIdx].mobj->rollImpulseRate = 0;
-			for (pitchMag = (GameRand() & 0x3FFF) + 0x2000; pitchMag > *tumblePtr; pitchMag >>= 1)
-				;
-			yawRate = pitchMag >> 1;
-			if ((uint16_t)GameRand() < 0x8000)
-				yawRate = -yawRate;
-			g_objectTable[targetObjIdx].mobj->pCraft->breakupYawRate = yawRate;
-			{
-				uint16_t mag = (GameRand() & 0x3FFF) + 0x2000;
-				uint16_t lim = *tumblePtr;
-				while (mag > lim)
-					mag >>= 1;
-				pitchRate = mag >> 1;
-				if ((uint16_t)GameRand() < 0x8000)
-					pitchRate = -pitchRate;
-			}
-			g_objectTable[targetObjIdx].mobj->pCraft->breakupPitchRate = pitchRate;
-			targetCraft->craftState = CRAFT_STATE_DYING;
-
-			if (damageSourceObjIdx != 0xFFFF &&
-				g_objectTable[damageSourceObjIdx].objectType == OBJ_LaserImperialDS &&
-				g_objectTable[targetObjIdx].mobj) {
-				g_objectTable[targetObjIdx].mobj->lifetimeTimer = 2 * (uint16_t)g_elapsedTicks + 300;
-			} else if (g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx]
-						   .fg.craftExplosionTime) {
-				g_objectTable[targetObjIdx].mobj->lifetimeTimer =
-					1180 * g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx]
-							   .fg.craftExplosionTime -
-					1179;
-			} else if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
-				g_objectTable[targetObjIdx].mobj->lifetimeTimer = 708;
-			} else {
-				int frames;
-				uint16_t type = g_objectTable[targetObjIdx].objectType;
-				if (type == 61) {
-					frames = (GameRand() & 3) + 2;
-				} else if (type == 47 || type == 48) {
-					frames = (GameRand() & 1) + 1;
-				} else if (type == 203 || type == 205 || type == 204 || type == 207 || type == 206) {
-					targetCraft->craftState = CRAFT_STATE_DESTROYED;
-					g_objectTable[targetObjIdx].mobj->lifetimeTimer = 1;
-					Craft_DetachDamageableComponent((uint16_t)targetObjIdx, 1, 0xFFFF);
-					fsfx_PlaySound(138, targetObjIdx, g_localPlayer);
-					frames = -1; /* lifetime already set */
-				} else {
-					frames = (GameRand() & 7) + 5;
-				}
-				if (frames >= 0)
-					g_objectTable[targetObjIdx].mobj->lifetimeTimer = 236 * frames;
-			}
-#ifdef XWA_MODERN
-			if (targetCraft->craftState == CRAFT_STATE_DYING) {
-				XwaEffectRecords_StartDying(targetObjIdx, g_objectTable[targetObjIdx].mobj->lifetimeTimer);
-			}
-#endif
-
-			if (g_objectTable[targetObjIdx].mobj->orientMatrixDirty ||
-				g_objectTable[targetObjIdx].mobj->moveVectorDirty) {
-				FVIEW_calcrotatemove(g_objectTable[targetObjIdx].pitch, g_objectTable[targetObjIdx].yaw,
-									 &g_objectTable[targetObjIdx]);
-				FVIEW_calcrotateorient(g_objectTable[targetObjIdx].roll, g_objectTable[targetObjIdx].angleD,
-									   &g_objectTable[targetObjIdx]);
-			}
-			g_objectTable[targetObjIdx].mobj->velocityOverrideActive = 1;
-			g_objectTable[targetObjIdx].mobj->velocityOverrideDuration = 0;
-			g_objectTable[targetObjIdx].mobj->velocityOverrideSpeed = g_objectTable[targetObjIdx].mobj->speed;
-			g_objectTable[targetObjIdx].mobj->velocityOverrideElapsed = 0;
-			g_objectTable[targetObjIdx].mobj->velocityOverrideDirX =
-				g_objectTable[targetObjIdx].mobj->cachedFwdX;
-			g_objectTable[targetObjIdx].mobj->velocityOverrideDirY =
-				g_objectTable[targetObjIdx].mobj->cachedFwdY;
-			g_objectTable[targetObjIdx].mobj->velocityOverrideDirZ =
-				g_objectTable[targetObjIdx].mobj->cachedFwdZ;
-			return;
-		}
-
-		/* Fuselage / station: either a stationary explosion or a spinning breakup. */
-		{
-			uint16_t spd;
-			if ((damageKind && g_objectTypes[damageKind].maxBoundsExtent > 1095 &&
-				 !g_objectTypes[damageKind].familyId) ||
-				damageKind == 78 || (spd = g_objectTable[targetObjIdx].mobj->speed) == 0 ||
-				g_provingGroundsModeActive) {
-				g_objectTable[targetObjIdx].mobj->pCraft->throttleSpeed = 0;
-				g_objectTable[targetObjIdx].mobj->pCraft->engineOutputScale = 0;
-				g_objectTable[targetObjIdx].mobj->lifetimeTimer = 1;
-				fsfx_PlaySound(24, targetObjIdx, g_localPlayer);
-				ForceFeedback_PlayProximityEffectForObject(0, targetObjIdx);
-				*pPlayGeneric = 0;
-				targetCraft->craftState = CRAFT_STATE_DESTROYED;
-				return;
-			}
-			if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
-				if (spd < 0x32 || (uint16_t)GameRand() < 0x2000) {
-					g_objectTable[targetObjIdx].mobj->pCraft->throttleSpeed = 0;
-					g_objectTable[targetObjIdx].mobj->pCraft->engineOutputScale = 0;
-					g_objectTable[targetObjIdx].mobj->lifetimeTimer = 1;
-					fsfx_PlaySound(24, targetObjIdx, g_localPlayer);
-					ForceFeedback_PlayProximityEffectForObject(0, targetObjIdx);
-					*pPlayGeneric = 0;
-					targetCraft->craftState = CRAFT_STATE_DESTROYED;
-					return;
-				}
-			}
-
-			ModelMesh_GetObjectTypeMeshCount(destroyedType);
-			g_objectTable[targetObjIdx].mobj->pCraft->throttleSpeed = 0;
-			g_objectTable[targetObjIdx].mobj->pCraft->engineOutputScale = 0;
-			{
-				int spinMag = (GameRand() & 0x3FFF) + 0x2000;
-				int spin = spinMag;
-				if ((uint16_t)spinMag < 0x8000)
-					spin = -spinMag;
-				g_objectTable[targetObjIdx].mobj->rollImpulseRate = 0;
-				g_objectTable[targetObjIdx].mobj->spinRate = (int16_t)spin;
-				g_objectTable[targetObjIdx].mobj->spinRateFrac = 0;
-				g_objectTable[targetObjIdx].mobj->renderOffsetX = 0;
-				g_objectTable[targetObjIdx].mobj->renderOffsetY = 0;
-				g_objectTable[targetObjIdx].mobj->renderOffsetZ = 0;
-			}
-			MobileObject_SetRandomSpinAxis(targetObjIdx);
-			targetCraft->craftState = CRAFT_STATE_DYING;
-			if (g_objectTable[targetObjIdx].playerOwnerIdx != -1)
-				g_objectTable[targetObjIdx].mobj->lifetimeTimer = 708;
-			else
-				g_objectTable[targetObjIdx].mobj->lifetimeTimer = (uint16_t)GameRand() % 944 + 118;
-#ifdef XWA_MODERN
-			XwaEffectRecords_StartDying(targetObjIdx, g_objectTable[targetObjIdx].mobj->lifetimeTimer);
-#endif
-			if (g_useHardware3D && g_flightSideEffectsEnabled &&
-				g_objRenderState[targetObjIdx].drawnThisFrame) {
-				Vec3f direction;
-				direction.x = 0.0f;
-				direction.y = 1.0f;
-				direction.z = 0.0f;
-				/* Modern port: XWA_CRAFT_ANIM_FRAME is a separate field. The
-				   original uses componentState[49], which a model with 50 or
-				   more meshes uses for a mesh. */
-				if ((uint16_t)GameRand2() <= 0x6000) {
-					XWA_CRAFT_ANIM_FRAME(targetCraft) = 1;
-				} else {
-					Particle_AttachEffectToObject(1, (uint16_t)targetObjIdx, NULL, &direction);
-					if (g_flightPlayerCount > 1 || g_filmRecording == 2 || g_filmPlaybackMode == 2)
-						XWA_CRAFT_ANIM_FRAME(targetCraft) = 1;
-				}
-			} else {
-				XWA_CRAFT_ANIM_FRAME(targetCraft) = 1;
-			}
-			{
-				uint16_t meshCount =
-					(uint16_t)ModelMesh_GetObjectTypeMeshCount(g_objectTable[targetObjIdx].objectType);
-				uint16_t mesh;
-				for (mesh = 0; mesh < meshCount; ++mesh)
-					Craft_DetachDamageableComponent((uint16_t)targetObjIdx, 0, mesh);
-			}
-		}
-	}
-}
-
 // FUNCTION: XWA 0x40F230
 // Central craft damage routine. Applies damage from damageSourceObjIdx to
-// targetObjIdx; componentId low-16 selects the hit mesh (0xFFFF means generic, no
+// targetObjIdx; componentId selects the hit mesh (0xFFFF means generic, no
 // component/hull damage). For normal calls shieldSide selects front/rear shield and
 // damageDirection drives force-feedback/SFX direction. Synthetic source ids reuse
 // shieldSide as a raw damage amount: -2 (starship splash), -3 (raw), -4 (raw<<8),
@@ -4478,26 +2304,25 @@ static __inline void collide_HandleCraftDestruction(unsigned int targetObjIdx, C
 // impact feedback, 0 after this routine emitted the specific hit/destruction cue.
 // The damage RNG is reseeded from the target AI's saved seed so results are
 // deterministic per craft.
-char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, unsigned int damageSourceObjIdx,
-						 unsigned int shieldSide, unsigned int damageDirection) {
+char collide_damagecraft(unsigned int targetObjIdx, uint16_t componentId, unsigned int damageSourceObjIdx,
+						 uint16_t shieldSide, uint16_t damageDirection) {
 	CraftData* targetCraft;
 	AiController* effectiveAI;
 	CraftData* savedCurCraft;
 	int* shieldPtr;
 	unsigned int damage;
-	unsigned int damageAmount;
-	char playGenericImpactFeedback = 1;
+	char playGenericImpactFeedback;
 	int syntheticStarshipDamage;
 	char missionStatus20DamageCap;
 	uint16_t damageKind;
 	uint16_t attackerSrcIdx;
 	int creditPlayerIdx;
 	int flightGroupIdx;
-	uint8_t craftState;
 
+	playGenericImpactFeedback = 1;
+	syntheticStarshipDamage = 0;
 	if (g_flightSimSideEffectsSuppressed)
 		return 1;
-	syntheticStarshipDamage = 0;
 
 	missionStatus20DamageCap = 0;
 	flightGroupIdx = g_objectTable[targetObjIdx].flightGroupIdx;
@@ -4517,115 +2342,98 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 
 	if (g_applyingProximityDamage == 1) {
 		damageKind = 264;
-		damageAmount = (uint16_t)shieldSide;
-		damage = damageAmount;
+		damage = shieldSide;
 		shieldSide = 0;
 	} else if (damageSourceObjIdx == 0xFFFFFFFEu) {
 		damageSourceObjIdx = 0xFFFF;
 		damageKind = 139;
-		damageAmount = (uint16_t)shieldSide;
-		damage = damageAmount;
+		damage = shieldSide;
 		shieldSide = 0;
 		syntheticStarshipDamage = 1;
 	} else if (damageSourceObjIdx == 0xFFFFFFFDu) {
 		damageSourceObjIdx = 0xFFFF;
-		damageAmount = (uint16_t)shieldSide;
-		damage = damageAmount;
+		damage = shieldSide;
 		shieldSide = 0;
 		damageKind = 0;
 	} else if (damageSourceObjIdx == 0xFFFFFFFCu) {
 		damageSourceObjIdx = 0xFFFF;
-		damageAmount = (uint16_t)shieldSide << 8;
-		damage = damageAmount;
+		damage = shieldSide << 8;
 		shieldSide = 0;
 		damageKind = 0;
 	} else if (damageSourceObjIdx == 0xFFFFu) {
 		damageKind = 139;
-		damageAmount = 0x20000;
-		damage = damageAmount;
+		damage = 0x20000;
 	} else {
 		MobileObject* srcMobj = g_objectTable[damageSourceObjIdx].mobj;
-		damageKind = (uint16_t)g_objectTable[damageSourceObjIdx].objectType;
+		damageKind = g_objectTable[damageSourceObjIdx].objectType;
 		if (srcMobj) {
 			CraftData* srcCraft;
 
 			srcCraft = srcMobj->pCraft;
-			if (!srcCraft) {
-				damageAmount = srcMobj->damageAmount;
-			} else {
-				damageAmount = srcMobj->damageAmount;
+			if (srcCraft) {
+				unsigned int craftDamage = srcMobj->damageAmount;
 #ifdef XWA_MODERN
 				if (g_missionFormatVersion >= 14 && XwaMissionSettings_WarheadCollisionDamage() &&
-					XwaStatsProfiles_Value(damageSourceObjIdx, XWA_STATS_WARHEAD_COLLISION_DAMAGE, 1)) {
+					XwaStatsProfiles_Value(damageSourceObjIdx, XWA_STATS_WARHEAD_COLLISION_DAMAGE, 1) &&
+					(XwaMissionSettings_WarheadCollisionBonusAnyTarget() ||
+					 g_objectTable[targetObjIdx].genusId == GENUS_Starship ||
+					 g_objectTable[targetObjIdx].genusId == GENUS_Platform)) {
 #else
-				if (g_missionFormatVersion >= 14) {
+				if (g_missionFormatVersion >= 14 && (g_objectTable[targetObjIdx].genusId == GENUS_Starship ||
+													 g_objectTable[targetObjIdx].genusId == GENUS_Platform)) {
 #endif
-					ModelGenusId tgtGenus = g_objectTable[targetObjIdx].genusId;
+					int modelIdx = GetModelDefIndexFromType(damageKind);
+					if (modelIdx != 0xFFFF) {
+						unsigned int launcher;
+						for (launcher = 0; launcher < srcCraft->warheadLauncherCount; ++launcher) {
+							unsigned int warheadCount =
+								srcCraft->warheadData[g_modelDefs[modelIdx].warheadLauncherLastSlot[launcher]]
+									.count +
+								srcCraft
+									->warheadData[g_modelDefs[modelIdx].warheadLauncherFirstSlot[launcher]]
+									.count;
+							uint16_t slotType = srcCraft->warheadSlotTypeIds[launcher];
+							if (g_objectTable[damageSourceObjIdx].genusId == GENUS_Starship &&
+								g_objectTable[damageSourceObjIdx].objectType == OBJ_Dreadnaught2 &&
+								g_objectTable[targetObjIdx].objectType == OBJ_SuperStarDestroyer &&
+								srcCraft->craftState != CRAFT_STATE_DYING && slotType == 293) {
+								craftDamage += 4800000;
+							} else {
 #ifdef XWA_MODERN
-					if (XwaMissionSettings_WarheadCollisionBonusAnyTarget() || tgtGenus == GENUS_Starship ||
-						tgtGenus == GENUS_Platform) {
+								craftDamage += (warheadCount *
+												(unsigned int)XwaWeaponStats_Value(
+													(int)damageSourceObjIdx, slotType, XWA_WEAPON_STAT_POWER,
+													g_projectileDamageByType[slotType - OBJ_LaserRebel])) >>
+											   3;
 #else
-					if (tgtGenus == GENUS_Starship || tgtGenus == GENUS_Platform) {
+								craftDamage +=
+									(g_projectileDamageByType[slotType - OBJ_LaserRebel] * warheadCount) >> 3;
 #endif
-						int modelIdx = GetModelDefIndexFromType((ObjectTypeId)damageKind);
-						if (modelIdx != 0xFFFF) {
-							unsigned int launcherCount = srcCraft->warheadLauncherCount;
-							if (launcherCount != 0) {
-								uint16_t* slotTypeIds = srcCraft->warheadSlotTypeIds;
-								uint8_t sourceGenus = g_objectTable[damageSourceObjIdx].genusId;
-								unsigned int launcher;
-								for (launcher = 0; launcher < launcherCount; ++launcher) {
-									uint16_t slotType = slotTypeIds[launcher];
-									if (sourceGenus == GENUS_Starship &&
-										g_objectTable[damageSourceObjIdx].objectType == OBJ_Dreadnaught2 &&
-										g_objectTable[targetObjIdx].objectType == OBJ_SuperStarDestroyer &&
-										srcCraft->craftState != CRAFT_STATE_DYING && slotType == 293) {
-										damageAmount += 4800000;
-									} else {
-										uint8_t firstSlot =
-											g_modelDefs[modelIdx].warheadLauncherFirstSlot[launcher];
-										uint8_t lastSlot =
-											g_modelDefs[modelIdx].warheadLauncherLastSlot[launcher];
-#ifdef XWA_MODERN
-										damageAmount +=
-											((srcCraft->warheadData[firstSlot].count +
-											  srcCraft->warheadData[lastSlot].count) *
-											 (unsigned int)XwaWeaponStats_Value(
-												 (int)damageSourceObjIdx, slotType, XWA_WEAPON_STAT_POWER,
-												 g_projectileDamageByType[slotType - OBJ_LaserRebel])) >>
-											3;
-#else
-										damageAmount +=
-											((srcCraft->warheadData[firstSlot].count +
-											  srcCraft->warheadData[lastSlot].count) *
-											 (unsigned int)
-												 g_projectileDamageByType[slotType - OBJ_LaserRebel]) >>
-											3;
-#endif
-									}
-								}
 							}
 						}
 					}
 				}
 				if (g_objectTable[damageSourceObjIdx].objectType == OBJ_SuperStarDestroyer) {
-					damageAmount *= 16;
+					craftDamage *= 16;
 				}
+				damage = craftDamage;
+			} else {
+				damage = srcMobj->damageAmount;
 			}
 		} else {
-			if ((unsigned int)g_objectTypes[damageKind].maxBoundsExtent >= 0x8000)
-				damageAmount = 0x20000;
+			damage = g_objectTypes[damageKind].maxBoundsExtent;
+			if (damage < 0x8000)
+				damage *= 4;
 			else
-				damageAmount = 4 * g_objectTypes[damageKind].maxBoundsExtent;
+				damage = 0x20000;
 		}
-		damage = damageAmount;
 	}
 
 	if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
 		PlayerViewState* viewState = &g_players[g_objectTable[targetObjIdx].playerOwnerIdx].viewState;
 		if ((viewState->cameraPanDeltaZ & viewState->cameraPanDeltaX & viewState->cameraPanDeltaY) == 0) {
 			if (syntheticStarshipDamage) {
-				if (damageAmount > 0xA) {
+				if (damage > 0xA) {
 					viewState->cameraPanDeltaX = GameRand() & 0x8007;
 					viewState->cameraPanDeltaY = GameRand() & 0x8007;
 					viewState->cameraPanDeltaZ = GameRand() & 0x8007;
@@ -4640,18 +2448,8 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 					viewState->cameraPanDeltaY = -(viewState->cameraPanDeltaY & 0x7FFF);
 				if (viewState->cameraPanDeltaZ & 0x8000)
 					viewState->cameraPanDeltaZ = -(viewState->cameraPanDeltaZ & 0x7FFF);
-			} else if (damageSourceObjIdx == 0xFFFF || g_objectTable[damageSourceObjIdx].mobj == NULL) {
-				viewState->cameraPanDeltaX = GameRand() & 0x801F;
-				if (viewState->cameraPanDeltaX & 0x8000)
-					viewState->cameraPanDeltaX = -(viewState->cameraPanDeltaX & 0x7FFF);
-				viewState->cameraPanDeltaY = GameRand() & 0x801F;
-				if (viewState->cameraPanDeltaY & 0x8000)
-					viewState->cameraPanDeltaY = -(viewState->cameraPanDeltaY & 0x7FFF);
-				viewState->cameraPanDeltaZ = GameRand() & 0x801F;
-				if (viewState->cameraPanDeltaZ & 0x8000)
-					viewState->cameraPanDeltaZ = -(viewState->cameraPanDeltaZ & 0x7FFF);
-			} else {
-				int magnitude = (damage > 0x12C) ? 31 : 15;
+			} else if (damageSourceObjIdx != 0xFFFF && g_objectTable[damageSourceObjIdx].mobj != NULL) {
+				uint16_t magnitude = (damage > 0x12C) ? 31 : 15;
 				if (g_objectTable[damageSourceObjIdx].mobj->orientMatrixDirty != 0) {
 					FVIEW_calcrotatemove(g_objectTable[damageSourceObjIdx].pitch,
 										 g_objectTable[damageSourceObjIdx].yaw,
@@ -4661,209 +2459,204 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 										   &g_objectTable[damageSourceObjIdx]);
 				}
 				viewState->cameraPanDeltaX =
-					-Xwa_Q15Mul(magnitude, g_objectTable[damageSourceObjIdx].mobj->cachedFwdX);
+					-Math_MulQ15(magnitude, g_objectTable[damageSourceObjIdx].mobj->cachedFwdX);
 				viewState->cameraPanDeltaY =
-					-Xwa_Q15Mul(magnitude, g_objectTable[damageSourceObjIdx].mobj->cachedFwdY);
+					-Math_MulQ15(magnitude, g_objectTable[damageSourceObjIdx].mobj->cachedFwdY);
 				viewState->cameraPanDeltaZ =
-					-Xwa_Q15Mul(magnitude, g_objectTable[damageSourceObjIdx].mobj->cachedFwdZ);
+					-Math_MulQ15(magnitude, g_objectTable[damageSourceObjIdx].mobj->cachedFwdZ);
+			} else {
+				viewState->cameraPanDeltaX = GameRand() & 0x801F;
+				if (viewState->cameraPanDeltaX & 0x8000)
+					viewState->cameraPanDeltaX = -(viewState->cameraPanDeltaX & 0x7FFF);
+				viewState->cameraPanDeltaY = GameRand() & 0x801F;
+				if (viewState->cameraPanDeltaY & 0x8000)
+					viewState->cameraPanDeltaY = -(viewState->cameraPanDeltaY & 0x7FFF);
+				viewState->cameraPanDeltaZ = GameRand() & 0x801F;
+				if (viewState->cameraPanDeltaZ & 0x8000)
+					viewState->cameraPanDeltaZ = -(viewState->cameraPanDeltaZ & 0x7FFF);
 			}
 		}
 	}
 
+	if (g_objectTable[targetObjIdx].genusId == GENUS_Starship ||
+		g_objectTable[targetObjIdx].genusId == GENUS_Platform)
+		damage >>= 4;
+	if (g_objectTable[targetObjIdx].genusId == GENUS_Freighter ||
+		g_objectTable[targetObjIdx].genusId == GENUS_Container)
+		damage >>= 2;
+	targetCraft->damageReceivedTotal += damage;
 	attackerSrcIdx = 0xFFFF;
 	creditPlayerIdx = -1;
-	{
-		ModelGenusId tgtGenus = g_objectTable[targetObjIdx].genusId;
+	if (damageSourceObjIdx != 0xFFFF && g_objectTable[damageSourceObjIdx].mobj != NULL) {
+		MobileObject* srcMobj = g_objectTable[damageSourceObjIdx].mobj;
 
-		if (tgtGenus == GENUS_Starship || tgtGenus == GENUS_Platform)
-			damageAmount >>= 4;
-		if (tgtGenus == GENUS_Freighter || tgtGenus == GENUS_Container)
-			damageAmount >>= 2;
-		targetCraft->damageReceivedTotal += damageAmount;
-		damage = damageAmount;
-
-		if (damageSourceObjIdx == 0xFFFF || g_objectTable[damageSourceObjIdx].mobj == NULL) {
-			if (damageSourceObjIdx == 0xFFFF) {
-				if (syntheticStarshipDamage)
-					targetCraft->damageFromStarship += damageAmount;
-			} else if (g_objectTable[damageSourceObjIdx].genusId == GENUS_Asteroid) {
-				targetCraft->damageFromCollision += damageAmount;
-			}
-		} else {
-			MobileObject* srcMobj = g_objectTable[damageSourceObjIdx].mobj;
-
-			if (g_applyingProximityDamage == 1 && (damageSourceObjIdx < g_projectileObjectSlotStart ||
-												   damageSourceObjIdx >= g_projectileObjectSlotEnd)) {
-				uint16_t proximitySrcIdx = 0xFFFF;
-				if (damageSourceObjIdx < g_activeRegionObjectSlotStart ||
-					damageSourceObjIdx >= g_activeRegionCraftObjectSlotEnd) {
-					if (damageSourceObjIdx >= g_explosionObjectSlotStart &&
-						damageSourceObjIdx < g_explosionObjectSlotEnd)
-						proximitySrcIdx = srcMobj->sourceObjIdx;
-				} else {
-					proximitySrcIdx = (uint16_t)damageSourceObjIdx;
-				}
-				if (proximitySrcIdx != 0xFFFF) {
-					uint8_t bestFg = 0xFF;
-					unsigned bestAmount = 0;
-					CraftData* contributorCraft = g_objectTable[proximitySrcIdx].mobj->pCraft;
-					int i;
-					if (contributorCraft) {
-						for (i = 0; i < 8; ++i) {
-							if ((uint8_t)contributorCraft->damageFromFlightGroupIdx[i] != 0xFF &&
-								(unsigned int)contributorCraft->damageFromFlightGroupAmount[i] > bestAmount) {
-								bestAmount = contributorCraft->damageFromFlightGroupAmount[i];
-								bestFg = (uint8_t)contributorCraft->damageFromFlightGroupIdx[i];
+		if (g_applyingProximityDamage == 1 && (damageSourceObjIdx < g_projectileObjectSlotStart ||
+											   damageSourceObjIdx >= g_projectileObjectSlotEnd)) {
+			uint16_t proximitySrcIdx = 0xFFFF;
+			if (damageSourceObjIdx >= g_activeRegionObjectSlotStart &&
+				damageSourceObjIdx < g_activeRegionCraftObjectSlotEnd)
+				proximitySrcIdx = (uint16_t)damageSourceObjIdx;
+			else if (damageSourceObjIdx >= g_explosionObjectSlotStart &&
+					 damageSourceObjIdx < g_explosionObjectSlotEnd)
+				proximitySrcIdx = srcMobj->sourceObjIdx;
+			if (proximitySrcIdx != 0xFFFF) {
+				uint8_t bestFg = 0xFF;
+				unsigned bestAmount = 0;
+				CraftData* contributorCraft = g_objectTable[proximitySrcIdx].mobj->pCraft;
+				int i;
+				if (contributorCraft) {
+					for (i = 0; i < 8; ++i) {
+						if ((uint8_t)contributorCraft->damageFromFlightGroupIdx[i] != 0xFF &&
+							(unsigned int)contributorCraft->damageFromFlightGroupAmount[i] > bestAmount) {
+							bestAmount = contributorCraft->damageFromFlightGroupAmount[i];
+							bestFg = (uint8_t)contributorCraft->damageFromFlightGroupIdx[i];
+						}
+					}
+					if (bestFg != 0xFF) {
+						int idx;
+						for (idx = 0; idx < 8; ++idx) {
+							if ((uint8_t)targetCraft->damageFromFlightGroupIdx[idx] == bestFg) {
+								targetCraft->damageFromFlightGroupAmount[idx] += damage;
+								break;
 							}
 						}
-						if (bestFg != 0xFF) {
-							int idx;
+						if (idx >= 8) {
 							for (idx = 0; idx < 8; ++idx) {
-								if ((uint8_t)targetCraft->damageFromFlightGroupIdx[idx] == bestFg) {
-									targetCraft->damageFromFlightGroupAmount[idx] += damageAmount;
+								if ((uint8_t)targetCraft->damageFromFlightGroupIdx[idx] == 0xFF) {
+									targetCraft->damageFromFlightGroupAmount[idx] = damage;
+									targetCraft->damageFromFlightGroupIdx[idx] = (char)bestFg;
 									break;
 								}
 							}
-							if (idx == 8) {
-								for (idx = 0; idx < 8; ++idx) {
-									if ((uint8_t)targetCraft->damageFromFlightGroupIdx[idx] == 0xFF) {
-										targetCraft->damageFromFlightGroupAmount[idx] = damageAmount;
-										targetCraft->damageFromFlightGroupIdx[idx] = (char)bestFg;
-										break;
-									}
-								}
-							}
-							if (idx == 8) {
-								for (idx = 0; idx < 8; ++idx) {
-									if ((unsigned int)targetCraft->damageFromFlightGroupAmount[idx] <
-										damageAmount) {
-										targetCraft->damageFromFlightGroupAmount[idx] = damageAmount;
-										targetCraft->damageFromFlightGroupIdx[idx] = (char)bestFg;
-										break;
-									}
+						}
+						if (idx >= 8) {
+							for (idx = 0; idx < 8; ++idx) {
+								if ((unsigned int)targetCraft->damageFromFlightGroupAmount[idx] < damage) {
+									targetCraft->damageFromFlightGroupAmount[idx] = damage;
+									targetCraft->damageFromFlightGroupIdx[idx] = (char)bestFg;
+									break;
 								}
 							}
 						}
 					}
+				}
+#ifdef XWA_MODERN
+				/* No flight group attacked this craft if, for example, the Death Star's superlaser
+				   destroyed it. The original then reads past the end of the array. */
+				if (bestFg != 0xFF) {
 					creditPlayerIdx = g_missionFlightGroups[bestFg].playerOwnerIdx;
 				}
-			} else if (g_applyingProximityDamage != 1 && !srcMobj->state) {
-				attackerSrcIdx = (uint16_t)damageSourceObjIdx;
-				creditPlayerIdx = g_objectTable[damageSourceObjIdx].playerOwnerIdx;
-			} else {
-				attackerSrcIdx = srcMobj->sourceObjIdx;
-				if (attackerSrcIdx == 0xFFFF) {
-					creditPlayerIdx = -1;
-				} else {
-					creditPlayerIdx = g_objectTable[attackerSrcIdx].playerOwnerIdx;
-					if (srcMobj->state == 1 && srcMobj->pWarheadGuidance)
-						creditPlayerIdx = srcMobj->pWarheadGuidance->sourcePlayerIdx;
-				}
+#else
+				creditPlayerIdx = g_missionFlightGroups[bestFg].playerOwnerIdx;
+#endif
 			}
+		} else if (g_applyingProximityDamage != 1 && !srcMobj->state) {
+			attackerSrcIdx = (uint16_t)damageSourceObjIdx;
+			creditPlayerIdx = g_objectTable[attackerSrcIdx].playerOwnerIdx;
+		} else {
+			attackerSrcIdx = srcMobj->sourceObjIdx;
+			if (attackerSrcIdx == 0xFFFF) {
+				creditPlayerIdx = -1;
+			} else {
+				creditPlayerIdx = g_objectTable[attackerSrcIdx].playerOwnerIdx;
+				if (srcMobj->state == 1 && srcMobj->pWarheadGuidance)
+					creditPlayerIdx = srcMobj->pWarheadGuidance->sourcePlayerIdx;
+			}
+		}
 
-			if (creditPlayerIdx == -1) {
-				if (attackerSrcIdx != 0xFFFF) {
-					if (g_objectTable[damageSourceObjIdx].mobj->state) {
-						ObjectRecord* attrObj = &g_objectTable[attackerSrcIdx];
-						if (attrObj->genusId) {
-							if (attackerSrcIdx < g_objScanStart ||
-								attackerSrcIdx >= g_regionStaticObjectSlotEnd)
-								targetCraft->damageFromStarship += damageAmount;
-							else
-								targetCraft->damageFromMine += damageAmount;
-						} else {
-							targetCraft->damageFromAiSkill[g_missionFlightGroups[attrObj->flightGroupIdx]
-															   .fg.groupAI] += damageAmount;
-						}
-					} else {
-						targetCraft->damageFromCollision += damageAmount;
-					}
-				}
+		if (creditPlayerIdx != -1) {
+			if (g_objectTable[targetObjIdx].objectType != OBJ_AccelRing2 &&
+				g_objectTable[targetObjIdx].objectType != OBJ_AccelRing3)
+				targetCraft->damageFromPlayer[creditPlayerIdx] += damage;
+			if (g_objectTable[damageSourceObjIdx].mobj->state == 0)
+				targetCraft->damageFromCollision += damage;
+		} else if (attackerSrcIdx != 0xFFFF) {
+			if (g_objectTable[damageSourceObjIdx].mobj->state == 0) {
+				targetCraft->damageFromCollision += damage;
+			} else if (g_objectTable[attackerSrcIdx].genusId == GENUS_Fighter) {
+				targetCraft
+					->damageFromAiSkill[g_missionFlightGroups[g_objectTable[attackerSrcIdx].flightGroupIdx]
+											.fg.groupAI] += damage;
+			} else if (attackerSrcIdx >= g_objScanStart && attackerSrcIdx < g_regionStaticObjectSlotEnd) {
+				targetCraft->damageFromMine += damage;
 			} else {
-				ObjectTypeId tt = g_objectTable[targetObjIdx].objectType;
-				if (tt != OBJ_AccelRing2 && tt != OBJ_AccelRing3)
-					targetCraft->damageFromPlayer[creditPlayerIdx] += damageAmount;
-				if (!g_objectTable[damageSourceObjIdx].mobj->state)
-					targetCraft->damageFromCollision += damageAmount;
+				targetCraft->damageFromStarship += damage;
 			}
-			if (attackerSrcIdx != 0xFFFF) {
-				uint8_t fgIdx = g_objectTable[attackerSrcIdx].flightGroupIdx;
-				int idx;
+		}
+		if (attackerSrcIdx != 0xFFFF) {
+			uint8_t fgIdx = g_objectTable[attackerSrcIdx].flightGroupIdx;
+			int idx;
+			for (idx = 0; idx < 8; ++idx) {
+				if ((uint8_t)targetCraft->damageFromFlightGroupIdx[idx] == fgIdx) {
+					targetCraft->damageFromFlightGroupAmount[idx] += damage;
+					break;
+				}
+			}
+			if (idx >= 8) {
 				for (idx = 0; idx < 8; ++idx) {
-					if ((uint8_t)targetCraft->damageFromFlightGroupIdx[idx] == fgIdx) {
-						targetCraft->damageFromFlightGroupAmount[idx] += damageAmount;
+					if ((uint8_t)targetCraft->damageFromFlightGroupIdx[idx] == 0xFF) {
+						targetCraft->damageFromFlightGroupAmount[idx] = damage;
+						targetCraft->damageFromFlightGroupIdx[idx] = (char)fgIdx;
 						break;
 					}
 				}
-				if (idx == 8) {
-					for (idx = 0; idx < 8; ++idx) {
-						if ((uint8_t)targetCraft->damageFromFlightGroupIdx[idx] == 0xFF) {
-							targetCraft->damageFromFlightGroupAmount[idx] = damageAmount;
-							targetCraft->damageFromFlightGroupIdx[idx] = (char)fgIdx;
-							break;
-						}
-					}
-				}
-				if (idx == 8) {
-					for (idx = 0; idx < 8; ++idx) {
-						if ((unsigned int)targetCraft->damageFromFlightGroupAmount[idx] < damageAmount) {
-							targetCraft->damageFromFlightGroupAmount[idx] = damageAmount;
-							targetCraft->damageFromFlightGroupIdx[idx] = (char)fgIdx;
-							break;
-						}
+			}
+			if (idx >= 8) {
+				for (idx = 0; idx < 8; ++idx) {
+					if ((unsigned int)targetCraft->damageFromFlightGroupAmount[idx] < damage) {
+						targetCraft->damageFromFlightGroupAmount[idx] = damage;
+						targetCraft->damageFromFlightGroupIdx[idx] = (char)fgIdx;
+						break;
 					}
 				}
 			}
 		}
+	} else if (damageSourceObjIdx != 0xFFFF && g_objectTable[damageSourceObjIdx].mobj == NULL) {
+		if (g_objectTable[damageSourceObjIdx].genusId == GENUS_Asteroid)
+			targetCraft->damageFromCollision += damage;
+	} else if (syntheticStarshipDamage) {
+		targetCraft->damageFromStarship += damage;
 	}
 
 	if (g_objectTable[targetObjIdx].playerOwnerIdx != -1)
-		targetCraft->damageReceivedByPlayerOwnedCraft += damageAmount;
+		targetCraft->damageReceivedByPlayerOwnedCraft += damage;
 
-	/* Pre-shield component/engine-glow damage for explosion meshes (skipped when a
-	   shield is up on the highest difficulty). */
-	if (!missionStatus20DamageCap && (uint16_t)componentId != 0xFFFF) {
-		int shieldsUp = (targetCraft->shieldFront + targetCraft->shieldRear) != 0;
-		if (shieldsUp) {
-#ifdef XWA_MODERN
-			if (g_flightDifficulty != 2 || XwaMissionSettings_DamageThroughShieldsOnHard()) {
-#else
-			if (g_flightDifficulty != 2) {
-#endif
-				ModelDefIndex modelIdx = GetModelDefIndexFromType(g_objectTable[targetObjIdx].objectType);
-				if (modelIdx != (ModelDefIndex)0xFFFF && g_modelDefs[modelIdx].engineGlowCount) {
-					savedCurCraft = g_curCraft;
-					g_curCraft = targetCraft;
-					damage = Craft_DamageNearestEngineEmitterForMesh((uint16_t)targetObjIdx,
-																	 (int16_t)componentId, damageAmount);
-					g_curCraft = savedCurCraft;
-				}
-				if (ModelMesh_HasExplosionType1(g_objectTable[targetObjIdx].objectType,
-												(uint16_t)componentId - 1)) {
-					savedCurCraft = g_curCraft;
-					g_curCraft = targetCraft;
-#ifdef XWA_MODERN
-					XwaEffectRecords_BeginDamage(damageSourceObjIdx);
-#endif
-					damage =
-						Craft_DamageComponent((uint16_t)targetObjIdx, componentId, damage, attackerSrcIdx);
-#ifdef XWA_MODERN
-					XwaEffectRecords_EndDamage();
-#endif
-					g_curCraft = savedCurCraft;
-				}
-			}
-		} else {
+	/* Component and engine damage for explosion meshes, before the shields are
+	   used. Skipped when a shield is up on the highest difficulty. */
+	if (!missionStatus20DamageCap && componentId != 0xFFFF) {
+		if (targetCraft->shieldFront + targetCraft->shieldRear == 0 && g_flightDifficulty == 2) {
 			ModelDefIndex modelIdx = GetModelDefIndexFromType(g_objectTable[targetObjIdx].objectType);
 			if (modelIdx != (ModelDefIndex)0xFFFF && g_modelDefs[modelIdx].engineGlowCount) {
 				savedCurCraft = g_curCraft;
 				g_curCraft = targetCraft;
-				damage = Craft_DamageNearestEngineEmitterForMesh((uint16_t)targetObjIdx, (int16_t)componentId,
-																 damageAmount);
+				damage = Craft_DamageNearestEngineEmitterForMesh((uint16_t)targetObjIdx, componentId, damage);
 				g_curCraft = savedCurCraft;
 			}
-			if (ModelMesh_HasExplosionType1(g_objectTable[targetObjIdx].objectType,
-											(uint16_t)componentId - 1)) {
+			if (ModelMesh_HasExplosionType1(g_objectTable[targetObjIdx].objectType, componentId - 1)) {
+				savedCurCraft = g_curCraft;
+				g_curCraft = targetCraft;
+#ifdef XWA_MODERN
+				XwaEffectRecords_BeginDamage(damageSourceObjIdx);
+#endif
+				damage = Craft_DamageComponent((uint16_t)targetObjIdx, componentId, damage, attackerSrcIdx);
+#ifdef XWA_MODERN
+				XwaEffectRecords_EndDamage();
+#endif
+				g_curCraft = savedCurCraft;
+			}
+#ifdef XWA_MODERN
+		} else if (g_flightDifficulty != 2 || XwaMissionSettings_DamageThroughShieldsOnHard()) {
+#else
+		} else if (g_flightDifficulty != 2) {
+#endif
+			ModelDefIndex modelIdx = GetModelDefIndexFromType(g_objectTable[targetObjIdx].objectType);
+			if (modelIdx != (ModelDefIndex)0xFFFF && g_modelDefs[modelIdx].engineGlowCount) {
+				savedCurCraft = g_curCraft;
+				g_curCraft = targetCraft;
+				damage = Craft_DamageNearestEngineEmitterForMesh((uint16_t)targetObjIdx, componentId, damage);
+				g_curCraft = savedCurCraft;
+			}
+			if (ModelMesh_HasExplosionType1(g_objectTable[targetObjIdx].objectType, componentId - 1)) {
 				savedCurCraft = g_curCraft;
 				g_curCraft = targetCraft;
 #ifdef XWA_MODERN
@@ -4879,11 +2672,11 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 
 		/* Proving-ground race-gate (AccelRing) scoring on a beam-system mesh hit. */
 		{
-			uint16_t tgtType = g_objectTable[targetObjIdx].objectType;
-			if (tgtType == OBJ_AccelRing2 || tgtType == OBJ_AccelRing3) {
+			if (g_objectTable[targetObjIdx].objectType == OBJ_AccelRing2 ||
+				g_objectTable[targetObjIdx].objectType == OBJ_AccelRing3) {
 				if ((uint16_t)ModelMesh_GetObjectTypeMeshType(g_objectTable[targetObjIdx].objectType,
-															  (uint16_t)componentId - 1) == MESH_BeamSystem &&
-					!targetCraft->meshRotation[(uint16_t)componentId + 49]) {
+															  componentId - 1) == MESH_BeamSystem &&
+					!targetCraft->meshRotation[componentId + 49]) {
 					++g_yardContext.playerChallengeStates[creditPlayerIdx].field_40;
 					++targetCraft->damageFromPlayer[creditPlayerIdx];
 					targetCraft->aiController.aiPlanState = 1416;
@@ -4906,7 +2699,11 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 		if ((tt < OBJ_Rubble01 || tt > OBJ_Rubble12) &&
 			(uint16_t)g_objectTable[damageSourceObjIdx].mobj->sourceObjIdx ==
 				g_players[g_localPlayer].objectIndex &&
-			!Object_IsHostileToTeam((uint16_t)targetObjIdx, (uint16_t)g_players[g_localPlayer].playerIff)) {
+#ifdef XWA_MODERN
+			/* A hit counts once, not in each predicted step that finds it again. */
+			!g_flightSimSideEffectsSuppressed &&
+#endif
+			!Object_IsHostileToTeam((uint16_t)targetObjIdx, g_players[g_localPlayer].playerIff)) {
 			++g_fsfxLocalPlayerTargetedProjectileFriendlyHitCount;
 			if (g_fsfxLocalPlayerTargetedProjectileFriendlyHitCount == 2)
 				fsfx_SpeakTacticalOfficerEvent(5, 124, targetObjIdx, 0xFFFF);
@@ -4915,12 +2712,12 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 		}
 	}
 
-	shieldPtr = (&targetCraft->shieldFront) + (uint16_t)shieldSide;
+	shieldPtr = (&targetCraft->shieldFront) + shieldSide;
 	if (*shieldPtr <= (int)damage &&
 		(damageKind != 264 || targetCraft->shieldFront + targetCraft->shieldRear < (int)damage)) {
 		/* Shields depleted: the overflow continues into systems / hull. */
 		if (g_objectTable[targetObjIdx].playerOwnerIdx == g_localPlayer && !syntheticStarshipDamage)
-			ForceFeedback_PlayLongDirectionalDamageEffect((uint16_t)damageDirection);
+			ForceFeedback_PlayLongDirectionalDamageEffect(damageDirection);
 		if (g_gameConfig.voiceTacticalOfficerEnabled == 2 && g_objectTable[targetObjIdx].genusId &&
 			*shieldPtr && !targetCraft->hullDamage)
 			fsfx_SpeakTacticalOfficerEvent(4, 78, targetObjIdx, 0xFFFF);
@@ -4939,15 +2736,14 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 			damage = damage - s;
 		}
 		if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
-			int other;
-			int otherVal;
-			if (!(uint16_t)shieldSide && !syntheticStarshipDamage && (uint16_t)GameRand() < 0x1000)
+			int* otherShieldPtr;
+			if (shieldSide == 0 && !syntheticStarshipDamage && GameRand() < 0x1000)
 				fsfx_PlaySound(124, 0xFFFF, g_objectTable[targetObjIdx].playerOwnerIdx);
-			other = (uint16_t)shieldSide ^ 1;
-			otherVal = (&targetCraft->shieldFront)[other];
-			if (otherVal) {
-				(&targetCraft->shieldFront)[other] = otherVal - otherVal / 2;
-				*shieldPtr += otherVal / 2;
+			otherShieldPtr = &(&targetCraft->shieldFront)[(uint16_t)(shieldSide ^ 1)];
+			if (*otherShieldPtr) {
+				int moved = *otherShieldPtr / 2;
+				*otherShieldPtr -= moved;
+				*shieldPtr += moved;
 				targetCraft->shieldDistribMode = 1;
 			}
 		}
@@ -4988,7 +2784,7 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 				int lastHit = targetCraft->lastSystemHitTime;
 				int now = g_gameTime;
 				targetCraft->lastSystemHitTime = g_gameTime;
-				if ((int)(1180 * damage * (now - lastHit)) > targetCraft->hullMax - targetCraft->hullDamage)
+				if ((int)((now - lastHit) * damage * 1180) > targetCraft->hullMax - targetCraft->hullDamage)
 					targetCraft->systemHitFlag = 1;
 			}
 			if (g_provingGroundsModeActive && damageSourceObjIdx != 0xFFFF && g_flightPlayerCount > 1) {
@@ -5016,7 +2812,79 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 				}
 			}
 
-			if (damageKind == 284 || damageKind == 285 || damageKind == 290 || damageKind == 296) {
+			if (damageKind != 284 && damageKind != 285 && damageKind != 290 && damageKind != 296) {
+				/* Component then hull damage. */
+				if (!missionStatus20DamageCap && componentId != 0xFFFF) {
+					ModelDefIndex modelIdx = GetModelDefIndexFromType(g_objectTable[targetObjIdx].objectType);
+					if (modelIdx != (ModelDefIndex)0xFFFF && g_modelDefs[modelIdx].engineGlowCount) {
+						savedCurCraft = g_curCraft;
+						g_curCraft = targetCraft;
+						damage = Craft_DamageNearestEngineEmitterForMesh((uint16_t)targetObjIdx, componentId,
+																		 damage);
+						g_curCraft = savedCurCraft;
+					}
+					if (ModelMesh_IsObjectTypeMeshDamageable(g_objectTable[targetObjIdx].objectType,
+															 componentId - 1)) {
+						savedCurCraft = g_curCraft;
+						g_curCraft = targetCraft;
+#ifdef XWA_MODERN
+						XwaEffectRecords_BeginDamage(damageSourceObjIdx);
+#endif
+						damage = Craft_DamageComponent((uint16_t)targetObjIdx, componentId, damage,
+													   attackerSrcIdx);
+#ifdef XWA_MODERN
+						XwaEffectRecords_EndDamage();
+#endif
+						g_curCraft = savedCurCraft;
+					}
+				}
+
+				{
+					unsigned int hullDamageBefore = targetCraft->hullDamage;
+					targetCraft->hullDamage = hullDamageBefore + damage;
+					if (g_gameConfig.voiceTacticalOfficerEnabled == 2 &&
+						g_objectTable[targetObjIdx].genusId) {
+						unsigned int threshold = MATH2_longfraction(targetCraft->hullMax, 0xF333);
+						if (hullDamageBefore < threshold &&
+							(unsigned int)targetCraft->hullDamage >= threshold) {
+							fsfx_SpeakTacticalOfficerEvent(4, 84, targetObjIdx, 0xFFFF);
+						} else {
+							threshold = MATH2_longfraction(targetCraft->hullMax, 0xC000);
+							if (hullDamageBefore < threshold &&
+								(unsigned int)targetCraft->hullDamage >= threshold) {
+								fsfx_SpeakTacticalOfficerEvent(4, 83, targetObjIdx, 0xFFFF);
+							} else {
+								threshold = MATH2_longfraction(targetCraft->hullMax, 0x4000);
+								if (hullDamageBefore < threshold &&
+									(unsigned int)targetCraft->hullDamage >= threshold)
+									fsfx_SpeakTacticalOfficerEvent(4, 82, targetObjIdx, 0xFFFF);
+							}
+						}
+					}
+					if (g_objectTable[targetObjIdx].genusId == GENUS_Fighter && !hullDamageBefore &&
+						targetCraft->hullDamage)
+						fsfx_speakorderack(g_localPlayer, targetObjIdx, 7, 0, targetObjIdx, 0x4000);
+					if (g_objectTable[targetObjIdx].playerOwnerIdx != -1 && !syntheticStarshipDamage) {
+						g_playerFlightTransientTimers[g_objectTable[targetObjIdx].playerOwnerIdx].field_04 +=
+							59;
+						if (!missionStatus20DamageCap && GameRand() < 0x4000) {
+							uint16_t sysIdx = GameRand() & 7;
+							sysIdx += GameRand() & 1;
+							sysIdx += GameRand() & 1;
+							if (targetCraft->workingSubsystems & g_subsystemIdToFlag[sysIdx]) {
+								targetCraft->workingSubsystems &= g_subsystemIdToFlag[sysIdx] ^ 0x3FF;
+								g_msgArgTable[0] = g_subsystemMessageArgById[sysIdx];
+								g_msgArgTable[1] = 94;
+								if (g_objectTable[targetObjIdx].playerOwnerIdx == g_localPlayer &&
+									!g_players[g_localPlayer].regionSessionId)
+									msg_emitInFlightMessage(MSG_SYSTEMCOND, g_localPlayer);
+								targetCraft->systemHealth[sysIdx] = 0;
+								targetCraft->systemTimer[sysIdx] = g_subsystemRepairDuration[sysIdx];
+							}
+						}
+					}
+				}
+			} else {
 				/* Ion / subsystem damage: degrade systems instead of the hull. */
 				int16_t systemStrengthRemaining;
 				int i;
@@ -5040,9 +2908,7 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 					if (damageKind == 296)
 						targetCraft->subsystemDamage += 30;
 				}
-				if (targetCraft->modelDefIndex == (ModelDefIndex)0xFFFF)
-					systemStrengthRemaining = 100;
-				else
+				if (targetCraft->modelDefIndex != (ModelDefIndex)0xFFFF)
 #ifdef XWA_MODERN
 					systemStrengthRemaining =
 						(int16_t)(XwaStatsProfiles_Value(
@@ -5053,29 +2919,26 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 					systemStrengthRemaining =
 						g_modelDefs[targetCraft->modelDefIndex].systemStrength - targetCraft->subsystemDamage;
 #endif
+				else
+					systemStrengthRemaining = 100;
 				if (targetCraft->workingSubsystems && systemStrengthRemaining <= 10) {
-					if ((int)damage > 0) {
-						int count = (damage + 199) / 0xC8;
-						do {
-							uint16_t working = targetCraft->workingSubsystems;
-							uint16_t sysIdx = 0;
-							while (sysIdx < 10 && (working & g_subsystemIdToFlag[sysIdx]) == 0)
-								++sysIdx;
-							if (sysIdx < 10)
-								targetCraft->workingSubsystems =
-									working & (g_subsystemIdToFlag[sysIdx] ^ 0x3FF);
-							if (sysIdx < 10 && g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
-								targetCraft->systemHealth[sysIdx] = 0;
-								targetCraft->systemTimer[sysIdx] = g_subsystemRepairDuration[sysIdx];
+					for (i = 0; i < (int)damage; i += 200) {
+						uint16_t sysIdx;
+						for (sysIdx = 0; sysIdx < 10; ++sysIdx) {
+							if (targetCraft->workingSubsystems & g_subsystemIdToFlag[sysIdx]) {
+								targetCraft->workingSubsystems &= g_subsystemIdToFlag[sysIdx] ^ 0x3FF;
+								break;
 							}
-							--count;
-						} while (count);
+						}
+						if (sysIdx < 10 && g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
+							targetCraft->systemHealth[sysIdx] = 0;
+							targetCraft->systemTimer[sysIdx] = g_subsystemRepairDuration[sysIdx];
+						}
 					}
 					if (systemStrengthRemaining <= 0 && g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
 						for (i = 0; i < 10; ++i) {
-							uint16_t flag = g_subsystemIdToFlag[i];
-							if (targetCraft->workingSubsystems & flag) {
-								targetCraft->workingSubsystems &= (flag ^ 0x3FF);
+							if (targetCraft->workingSubsystems & g_subsystemIdToFlag[i]) {
+								targetCraft->workingSubsystems &= g_subsystemIdToFlag[i] ^ 0x3FF;
 								targetCraft->systemHealth[i] = 0;
 								targetCraft->systemTimer[i] = g_subsystemRepairDuration[i];
 							}
@@ -5097,7 +2960,7 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 						msg_emitCraftMessage((uint16_t)targetObjIdx, targetCraft, 145);
 						if (fsfx_SpeakTacticalOfficerEvent(4, 93, targetObjIdx, 0xFFFF) &&
 							!Object_IsHostileToTeam((uint16_t)targetObjIdx,
-													(uint16_t)g_players[g_localPlayer].playerIff)) {
+													g_players[g_localPlayer].playerIff)) {
 							int localObjIdx = g_players[g_localPlayer].objectIndex;
 							if (localObjIdx != 0xFFFF) {
 								int isRebelFighter;
@@ -5121,17 +2984,15 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 						}
 						if (g_objectTable[targetObjIdx].playerOwnerIdx == -1) {
 							unsigned int slot;
-							if (targetCraft->laserSlotCount) {
-								for (slot = 0; slot < targetCraft->laserSlotCount; ++slot) {
-									if (targetCraft->warheadData[slot].weaponType >= 4)
-										targetCraft->warheadData[slot].turretTargetObjIdx = -1;
-								}
+							for (slot = 0; slot < targetCraft->laserSlotCount; ++slot) {
+								if (targetCraft->warheadData[slot].weaponType >= 4)
+									targetCraft->warheadData[slot].turretTargetObjIdx = -1;
 							}
 							for (slot = 0; slot < targetCraft->cannonClassCount; ++slot)
 								targetCraft->laserLinkMode[slot] = 0;
 						}
 						{
-							int fgIdx = g_objectTable[targetObjIdx].flightGroupIdx;
+							uint16_t fgIdx = g_objectTable[targetObjIdx].flightGroupIdx;
 							++g_missionFgStats[fgIdx].outcomeCount[14];
 							if (g_missionFlightGroups[fgIdx].fg.specialCargoCraft == targetCraft->waveNumber)
 								g_missionFgStats[fgIdx].specialCargoOutcome[14] = 1;
@@ -5140,132 +3001,62 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 				}
 				if (g_objectTable[targetObjIdx].playerOwnerIdx == g_localPlayer)
 					fsfx_PlaySound((GameRand2() & 1) + 48, targetObjIdx, g_localPlayer);
-			} else {
-				/* Component then hull damage. */
-				if (!missionStatus20DamageCap && (uint16_t)componentId != 0xFFFF) {
-					ModelDefIndex modelIdx = GetModelDefIndexFromType(g_objectTable[targetObjIdx].objectType);
-					if (modelIdx != (ModelDefIndex)0xFFFF && g_modelDefs[modelIdx].engineGlowCount) {
-						savedCurCraft = g_curCraft;
-						g_curCraft = targetCraft;
-						damage = Craft_DamageNearestEngineEmitterForMesh((uint16_t)targetObjIdx,
-																		 (int16_t)componentId, damage);
-						g_curCraft = savedCurCraft;
-					}
-					if (ModelMesh_IsObjectTypeMeshDamageable(g_objectTable[targetObjIdx].objectType,
-															 (uint16_t)componentId - 1)) {
-						savedCurCraft = g_curCraft;
-						g_curCraft = targetCraft;
-#ifdef XWA_MODERN
-						XwaEffectRecords_BeginDamage(damageSourceObjIdx);
-#endif
-						damage = Craft_DamageComponent((uint16_t)targetObjIdx, componentId, damage,
-													   attackerSrcIdx);
-#ifdef XWA_MODERN
-						XwaEffectRecords_EndDamage();
-#endif
-						g_curCraft = savedCurCraft;
-					}
-				}
-
-				{
-					unsigned int hullDamageBefore = targetCraft->hullDamage;
-					targetCraft->hullDamage = hullDamageBefore + damage;
-					if (g_gameConfig.voiceTacticalOfficerEnabled == 2 &&
-						g_objectTable[targetObjIdx].genusId) {
-						unsigned int t95 = MATH2_longfraction(targetCraft->hullMax, 0xF333);
-						if (hullDamageBefore >= t95 || (unsigned int)targetCraft->hullDamage < t95) {
-							unsigned int t75 = MATH2_longfraction(targetCraft->hullMax, 0xC000);
-							if (hullDamageBefore >= t75 || (unsigned int)targetCraft->hullDamage < t75) {
-								unsigned int t25 = MATH2_longfraction(targetCraft->hullMax, 0x4000);
-								if (hullDamageBefore < t25 && (unsigned int)targetCraft->hullDamage >= t25)
-									fsfx_SpeakTacticalOfficerEvent(4, 82, targetObjIdx, 0xFFFF);
-							} else {
-								fsfx_SpeakTacticalOfficerEvent(4, 83, targetObjIdx, 0xFFFF);
-							}
-						} else {
-							fsfx_SpeakTacticalOfficerEvent(4, 84, targetObjIdx, 0xFFFF);
-						}
-					}
-					if (g_objectTable[targetObjIdx].genusId == GENUS_Fighter && !hullDamageBefore &&
-						targetCraft->hullDamage)
-						fsfx_speakorderack(g_localPlayer, targetObjIdx, 7, 0, targetObjIdx, 0x4000);
-					if (g_objectTable[targetObjIdx].playerOwnerIdx != -1 && !syntheticStarshipDamage) {
-						g_playerFlightTransientTimers[g_objectTable[targetObjIdx].playerOwnerIdx].field_04 +=
-							59;
-						if (!missionStatus20DamageCap && (uint16_t)GameRand() < 0x4000) {
-							uint16_t working = targetCraft->workingSubsystems;
-							int sysIdx = GameRand() & 7;
-							sysIdx += GameRand() & 1;
-							sysIdx += GameRand() & 1;
-							if (working & g_subsystemIdToFlag[sysIdx]) {
-								targetCraft->workingSubsystems =
-									working & (g_subsystemIdToFlag[sysIdx] ^ 0x3FF);
-								g_msgArgTable[0] = g_subsystemMessageArgById[sysIdx];
-								g_msgArgTable[1] = 94;
-								if (g_objectTable[targetObjIdx].playerOwnerIdx == g_localPlayer &&
-									!g_players[g_localPlayer].regionSessionId)
-									msg_emitInFlightMessage(MSG_SYSTEMCOND, g_localPlayer);
-								targetCraft->systemHealth[sysIdx] = 0;
-								targetCraft->systemTimer[sysIdx] = g_subsystemRepairDuration[sysIdx];
-							}
-						}
-					}
-				}
 			}
 
-			/* Hull crossed the system-damage threshold: random HUD feature failure. */
-			{
-				int handledThresholdFeedback = 0;
-				if (!missionStatus20DamageCap &&
-					(unsigned int)targetCraft->hullDamage >=
-						(unsigned int)targetCraft->systemDamageHullThreshold &&
-					!syntheticStarshipDamage) {
-					uint16_t mask = g_subsystemFailureHudMaskByRandomSlot[GameRand() & 0xF];
-					if (!((g_provingGroundsModeActive && mask == 1) ||
-						  (mask & targetCraft->installedHudFeatureMask) == 0)) {
-						if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
-							uint16_t tt = g_objectTable[targetObjIdx].objectType;
-							fsfx_PlaySound((GameRand2() & 1) + 43, targetObjIdx,
-										   g_objectTable[targetObjIdx].playerOwnerIdx);
-							playGenericImpactFeedback = 0;
-							if (tt == OBJ_XWing || tt == OBJ_YWing || tt == OBJ_AWing || tt == OBJ_Z95 ||
-								tt == OBJ_BWing) {
-								if (mask <= 8) {
-									if (mask == 8 || mask == 4 || mask == 2)
-										mask = 0xE;
-								} else if (mask <= 0x100) {
-									if (mask == 0x100 || mask == 0x80)
-										mask = 0x180;
-								} else if (mask <= 0x400) {
-									if (mask == 0x400 || mask == 0x200)
-										mask = 0xE00;
-								} else if (mask == 0x800 || mask == 0x1000) {
+			/* When the hull damage is over the threshold, a random HUD feature fails. */
+			if (!missionStatus20DamageCap &&
+				(unsigned int)targetCraft->hullDamage >=
+					(unsigned int)targetCraft->systemDamageHullThreshold &&
+				!syntheticStarshipDamage) {
+				uint16_t mask = g_subsystemFailureHudMaskByRandomSlot[GameRand() & 0xF];
+				if ((!g_provingGroundsModeActive || mask != 1) &&
+					(mask & targetCraft->installedHudFeatureMask)) {
+					if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
+						fsfx_PlaySound((GameRand2() & 1) + 43, targetObjIdx,
+									   g_objectTable[targetObjIdx].playerOwnerIdx);
+						playGenericImpactFeedback = 0;
+						if (g_objectTable[targetObjIdx].objectType == OBJ_XWing ||
+							g_objectTable[targetObjIdx].objectType == OBJ_YWing ||
+							g_objectTable[targetObjIdx].objectType == OBJ_AWing ||
+							g_objectTable[targetObjIdx].objectType == OBJ_Z95 ||
+							g_objectTable[targetObjIdx].objectType == OBJ_BWing) {
+							switch (mask) {
+								case 0x2:
+								case 0x4:
+								case 0x8:
+									mask = 0xE;
+									break;
+								case 0x80:
+								case 0x100:
+									mask = 0x180;
+									break;
+								case 0x200:
+								case 0x400:
+								case 0x800:
+								case 0x1000:
 									mask = 0xE00;
-								}
+									break;
 							}
 						}
-						targetCraft->activeHudFeatureMask &= ~mask;
 					}
-					if (targetCraft->craftState == CRAFT_STATE_NORMAL &&
-						(int)targetObjIdx != g_players[g_localPlayer].objectIndex)
-						fsfx_speakorderack(g_localPlayer, targetObjIdx, 7, 9, targetObjIdx, 0x8000);
-					handledThresholdFeedback = 1;
+					targetCraft->activeHudFeatureMask &= ~mask;
 				}
-				if (!handledThresholdFeedback) {
-					if (g_objectTable[targetObjIdx].playerOwnerIdx == g_localPlayer &&
-						!syntheticStarshipDamage) {
-						fsfx_PlaySound(GameRand2() % 3 + 45, targetObjIdx, g_localPlayer);
-						playGenericImpactFeedback = 0;
-					}
-					if ((int)targetObjIdx != g_players[g_localPlayer].objectIndex)
-						fsfx_speakorderack(g_localPlayer, targetObjIdx, 3, -1, targetObjIdx, 0x4000);
+				if (targetCraft->craftState == CRAFT_STATE_NORMAL &&
+					(int)targetObjIdx != g_players[g_localPlayer].objectIndex)
+					fsfx_speakorderack(g_localPlayer, targetObjIdx, 7, 9, targetObjIdx, 0x8000);
+			} else {
+				if (g_objectTable[targetObjIdx].playerOwnerIdx == g_localPlayer && !syntheticStarshipDamage) {
+					fsfx_PlaySound(GameRand2() % 3 + 45, targetObjIdx, g_localPlayer);
+					playGenericImpactFeedback = 0;
 				}
+				if ((int)targetObjIdx != g_players[g_localPlayer].objectIndex)
+					fsfx_speakorderack(g_localPlayer, targetObjIdx, 3, -1, targetObjIdx, 0x4000);
 			}
 		}
 	} else {
 		/* Shields absorb the hit. */
 		if (g_objectTable[targetObjIdx].playerOwnerIdx == g_localPlayer && !syntheticStarshipDamage)
-			ForceFeedback_PlayShortDirectionalDamageEffect((uint16_t)damageDirection);
+			ForceFeedback_PlayShortDirectionalDamageEffect(damageDirection);
 		if (damageKind == 264) {
 			int shieldFront = targetCraft->shieldFront;
 			int half = (int)damage >> 1;
@@ -5286,14 +3077,12 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 			*shieldPtr -= damage;
 			if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
 				int* otherPtr;
-				int otherVal;
-				g_lastShieldDamageSide = (uint16_t)shieldSide;
-				otherPtr = (&targetCraft->shieldFront) + ((uint16_t)shieldSide ^ 1);
+				g_lastShieldDamageSide = shieldSide;
+				otherPtr = (&targetCraft->shieldFront) + (uint16_t)(shieldSide ^ 1);
 				g_playerFlightTransientTimers[g_objectTable[targetObjIdx].playerOwnerIdx].field_02 = 59;
-				otherVal = *otherPtr;
 				if (*otherPtr > *shieldPtr) {
-					int give = (otherVal - *shieldPtr) / 2;
-					*otherPtr = otherVal - give;
+					int give = (*otherPtr - *shieldPtr) / 2;
+					*otherPtr -= give;
 					*shieldPtr += give;
 					targetCraft->shieldDistribMode = 1;
 				}
@@ -5322,13 +3111,385 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 	if (missionStatus20DamageCap &&
 		(unsigned int)targetCraft->hullDamage >= (unsigned int)targetCraft->hullMax)
 		targetCraft->hullDamage = targetCraft->hullMax - 1;
-	craftState = targetCraft->craftState;
 	if (!g_flightSimSideEffectsSuppressed) {
-		if ((craftState == CRAFT_STATE_NORMAL || craftState == CRAFT_STATE_ENTERING_HYPERSPACE) &&
-			(unsigned int)targetCraft->hullDamage >= (unsigned int)targetCraft->hullMax)
-			collide_HandleCraftDestruction(targetObjIdx, targetCraft, damageKind, damageSourceObjIdx,
-										   creditPlayerIdx, attackerSrcIdx, &playGenericImpactFeedback);
-	} else if ((craftState == CRAFT_STATE_NORMAL || craftState == CRAFT_STATE_ENTERING_HYPERSPACE) &&
+		if ((targetCraft->craftState == CRAFT_STATE_NORMAL ||
+			 targetCraft->craftState == CRAFT_STATE_ENTERING_HYPERSPACE) &&
+			(unsigned int)targetCraft->hullDamage >= (unsigned int)targetCraft->hullMax) {
+			/* The craft is destroyed: credit the kill, take the players off the
+			   craft, clear the links other craft have to it, record the outcome,
+			   play the sounds and music, and start the breakup or explosion. */
+			unsigned int killCreditCode;
+			int playerIdxd;
+			int i;
+
+			if (damageSourceObjIdx != 0xFFFF && g_objectTable[damageSourceObjIdx].mobj != NULL) {
+				if (g_applyingProximityDamage == 1 && creditPlayerIdx != -1 &&
+					g_players[creditPlayerIdx].objectIndex != 0xFFFF)
+					Mission_CreditDestructionDamageContributors(
+						(uint16_t)g_players[creditPlayerIdx].objectIndex, (uint16_t)targetObjIdx);
+				else if (g_objectTable[damageSourceObjIdx].mobj->state == 0)
+					Mission_CreditDestructionDamageContributors((uint16_t)damageSourceObjIdx,
+																(uint16_t)targetObjIdx);
+				else if ((uint16_t)g_objectTable[damageSourceObjIdx].mobj->sourceObjIdx != 0xFFFF)
+					Mission_CreditDestructionDamageContributors(
+						g_objectTable[damageSourceObjIdx].mobj->sourceObjIdx, (uint16_t)targetObjIdx);
+			}
+			if (damageSourceObjIdx != 0xFFFF && g_objectTable[damageSourceObjIdx].mobj != NULL &&
+				(uint16_t)g_objectTable[damageSourceObjIdx].mobj->sourceObjIdx ==
+					g_players[g_localPlayer].objectIndex &&
+				Object_IsHostileToTeam((uint16_t)targetObjIdx, g_players[g_localPlayer].playerIff)) {
+				if (!ModelMesh_HasFuselage(g_objectTable[targetObjIdx].objectType) &&
+					g_objectTable[targetObjIdx].genusId != GENUS_Fighter) {
+					if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN)
+						Music_TriggerSequence(2120, g_objectTable[targetObjIdx].regionIdx, 0);
+					else
+						Music_TriggerSequence(2100, g_objectTable[targetObjIdx].regionIdx, 0);
+				} else {
+					if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN)
+						Music_TriggerSequence(2125, g_objectTable[targetObjIdx].regionIdx, 0);
+					else
+						Music_TriggerSequence(2105, g_objectTable[targetObjIdx].regionIdx, 0);
+				}
+				if (g_objectTable[targetObjIdx].genusId == GENUS_Fighter) {
+					if (g_objectTable[targetObjIdx].mobj != NULL &&
+						g_objectTable[targetObjIdx].mobj->pCraft != NULL &&
+						g_objectTable[targetObjIdx].playerOwnerIdx == -1) {
+						unsigned int aiTarget =
+							(uint16_t)g_objectTable[targetObjIdx].mobj->pCraft->aiController.targetObjIdx;
+						if (aiTarget != 0xFFFF && aiTarget < g_regionObjectSlotEnd &&
+							g_missionFlightGroups[g_objectTable[aiTarget].flightGroupIdx].fg.globalUnit ==
+								g_missionFlightGroups[g_players[g_localPlayer].boundFlightGroupIdx]
+									.fg.globalUnit)
+							fsfx_speakorderack(g_localPlayer, aiTarget, 38, -1, 0xFFFF, 0xFFFF);
+						else
+							fsfx_speakorderack(g_localPlayer, -1, 38, -1, 0xFFFF, 0x8000);
+					} else {
+						fsfx_speakorderack(g_localPlayer, -1, 38, -1, 0xFFFF, 0x8000);
+					}
+				}
+			}
+			killCreditCode = Mission_RecordPlayerCraftLoss((uint16_t)targetObjIdx, 0);
+
+			playerIdxd = -1;
+			for (i = 0; i < XWA_PLAYER_COUNT; ++i) {
+				if (g_players[i].connectedFlag && g_players[i].hasCheckpointFlag &&
+					g_players[i].objectIndex == (int)targetObjIdx) {
+					playerIdxd = i;
+					break;
+				}
+			}
+
+			for (i = 0; i < XWA_PLAYER_COUNT; ++i) {
+				if (g_players[i].boundObjectSignature == g_objectTable[targetObjIdx].objectSignature &&
+					g_players[i].mapCameraState && g_players[i].connectedFlag == 1) {
+					int savedMapCam;
+					Mission_ProcessFlightGroupWaveCompletion(g_players[i].boundFlightGroupIdx);
+					savedMapCam = g_players[i].mapCameraState;
+					g_players[i].mapCameraState = 0;
+					if (!Player_BindToAvailableCraft(i, 0xFFFF, g_players[i].boundObjectSignature, 0)) {
+						Hud_RestorePlayerHudState(i);
+						g_players[i].mapCameraState = 0;
+						g_players[i].altViewObjectIdx = 0xFFFF;
+						if (i == g_localPlayer)
+							ForceFeedback_EnableEffects();
+					} else {
+						g_players[i].mapCameraState = savedMapCam;
+					}
+				}
+			}
+
+			if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
+				Player_ReleaseCarriedObject(g_objectTable[targetObjIdx].playerOwnerIdx);
+				Player_SaveCraftSettings(g_objectTable[targetObjIdx].playerOwnerIdx);
+				if (g_provingGroundsModeActive)
+					Yard_SavePlayerRecoveryState(targetObjIdx);
+			}
+			if (playerIdxd != -1)
+				Player_SaveCraftSettings(playerIdxd);
+			if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
+				Player_StartPostDestructionState(g_objectTable[targetObjIdx].playerOwnerIdx, attackerSrcIdx,
+												 killCreditCode);
+				if (playerIdxd != -1)
+					Player_StartPostDestructionState(playerIdxd, attackerSrcIdx, killCreditCode);
+				if (g_objectTable[targetObjIdx].playerOwnerIdx == g_localPlayer ||
+					playerIdxd == g_localPlayer) {
+					ForceFeedback_StopAllEffects();
+					ForceFeedback_EnableEffects();
+					ForceFeedback_PlayCraftDestructionEffect();
+					Music_TriggerSequence(2195, g_objectTable[targetObjIdx].regionIdx, 0);
+				}
+			}
+			if (g_objectTable[targetObjIdx].playerOwnerIdx != -1)
+				g_flightGlobalCountdownTimers[3] = 0; /* missionArrivalTriggerScanTimer */
+			Mission_RecordCraftOutcome((uint16_t)targetObjIdx, g_objectTable[targetObjIdx].flightGroupIdx, 2);
+
+			/* Release carried/carrier links that referenced the destroyed craft. */
+			{
+				uint16_t slot;
+				for (slot = g_activeRegionObjectSlotStart; slot < g_activeRegionCraftObjectSlotEnd; ++slot) {
+					if (g_objectTable[slot].objectType != OBJ_None) {
+						CraftData* craft = g_objectTable[slot].mobj->pCraft;
+						if (craft->carriedObjectIndex == targetObjIdx) {
+							craft->carriedObjectIndex = 0xFFFF;
+							craft->aiFlight.motionScale = -1;
+						}
+					}
+				}
+				for (slot = g_activeRegionObjectSlotStart; slot < g_activeRegionCraftObjectSlotEnd; ++slot) {
+					if (g_objectTable[slot].objectType != OBJ_None) {
+						CraftData* craft = g_objectTable[slot].mobj->pCraft;
+						if (craft->carrierObjIdx == targetObjIdx)
+							craft->carrierObjIdx = 0xFFFF;
+					}
+				}
+			}
+
+			/* Walk to the tail of the linked-craft chain and unlink the whole group. */
+			{
+				uint16_t linkIdx;
+				CraftData* linkCraft;
+				linkIdx = (uint16_t)targetObjIdx;
+				while (g_objectTable[linkIdx].mobj->pCraft->nextLinkObjectIdx != 0xFFFF)
+					linkIdx = g_objectTable[linkIdx].mobj->pCraft->nextLinkObjectIdx;
+				linkCraft = g_objectTable[linkIdx].mobj->pCraft;
+				linkCraft->workingSubsystems = 0;
+				while (linkCraft->linkedPrevObjectIdx != 0xFFFF) {
+					linkIdx = linkCraft->linkedPrevObjectIdx;
+					linkCraft->linkedPrevObjectIdx = 0xFFFF;
+					linkCraft = g_objectTable[linkIdx].mobj->pCraft;
+					linkCraft->nextLinkObjectIdx = 0xFFFF;
+					linkCraft->workingSubsystems = 0;
+					g_objectTable[linkIdx].mobj->speed = 0;
+					g_objectTable[linkIdx].mobj->speedRemainder = 0;
+				}
+			}
+
+			msg_emitCraftMessage((uint16_t)targetObjIdx, targetCraft, 144);
+			{
+				int attackerIdx = attackerSrcIdx;
+				if (g_missionFlightGroups[g_players[g_localPlayer].boundFlightGroupIdx].fg.globalUnit ==
+					g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx].fg.globalUnit) {
+					if (!fsfx_speakorderack(g_localPlayer, targetObjIdx, 8, -1, targetObjIdx, 0xC000))
+						fsfx_speakorderack(g_localPlayer, -1, 26, -1, targetObjIdx, 0xC000);
+				} else if (attackerIdx != -1 && attackerIdx >= g_activeRegionObjectSlotStart &&
+						   attackerIdx < g_activeRegionCraftObjectSlotEnd &&
+						   attackerIdx != g_players[g_localPlayer].objectIndex &&
+						   g_missionFlightGroups[g_players[g_localPlayer].boundFlightGroupIdx]
+								   .fg.globalUnit ==
+							   g_missionFlightGroups[g_objectTable[attackerIdx].flightGroupIdx]
+								   .fg.globalUnit) {
+					if (g_objectTable[targetObjIdx].genusId != GENUS_Fighter &&
+						g_objectTable[targetObjIdx].genusId != GENUS_Transport)
+						fsfx_speakorderack(g_localPlayer, attackerIdx, 20, -1, targetObjIdx, 0xA000);
+					else
+						fsfx_speakorderack(g_localPlayer, attackerIdx, 19, -1, targetObjIdx, 0xFFFF);
+				}
+			}
+			if (Object_IsFriendlyToTeam((uint16_t)targetObjIdx, g_players[g_localPlayer].playerIff) &&
+				g_objectTable[targetObjIdx].playerOwnerIdx != g_localPlayer) {
+				if (!ModelMesh_HasFuselage(g_objectTable[targetObjIdx].objectType) &&
+					g_objectTable[targetObjIdx].genusId != GENUS_Fighter) {
+					if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN)
+						Music_TriggerSequence(2130, g_objectTable[targetObjIdx].regionIdx, 0);
+					else
+						Music_TriggerSequence(2110, g_objectTable[targetObjIdx].regionIdx, 0);
+				} else {
+					if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN)
+						Music_TriggerSequence(2135, g_objectTable[targetObjIdx].regionIdx, 0);
+					else
+						Music_TriggerSequence(2115, g_objectTable[targetObjIdx].regionIdx, 0);
+				}
+			}
+			if (fsfx_SpeakTacticalOfficerEvent(4, 89, targetObjIdx, 0xFFFF) &&
+				Object_IsFriendlyToTeam((uint16_t)targetObjIdx, g_players[g_localPlayer].playerIff)) {
+				int localObjIdx = g_players[g_localPlayer].objectIndex;
+				if (localObjIdx != 0xFFFF) {
+					int isRebelFighter;
+					uint16_t lt = g_objectTable[localObjIdx].objectType;
+					isRebelFighter = lt == OBJ_XWing || lt == OBJ_YWing || lt == OBJ_AWing || lt == OBJ_Z95 ||
+									 lt == OBJ_BWing;
+					if (isRebelFighter)
+						fsfx_PlaySound(122, 0xFFFF, g_localPlayer);
+					else
+						fsfx_PlaySound(60, 0xFFFF, g_localPlayer);
+				}
+			}
+
+			{
+				uint16_t destroyedType = g_objectTable[targetObjIdx].objectType;
+				ForceFeedback_PlayProximityEffectForObject(1, targetObjIdx);
+#ifdef XWA_MODERN
+				fsfx_PlaySound(XwaCraftSounds_Explosion(targetObjIdx, fsfx_PickRandomSmallExplosionSfx()),
+							   targetObjIdx, g_localPlayer);
+#else
+				fsfx_PlaySound(fsfx_PickRandomSmallExplosionSfx(), targetObjIdx, g_localPlayer);
+#endif
+
+				if (!ModelMesh_HasFuselage(destroyedType) && g_objectTable[targetObjIdx].genusId &&
+					g_objectTable[targetObjIdx].genusId != 9) {
+					/* Debris breakup: random tumble + scheduled final explosion. */
+					ModelDefIndex modelIndex = targetCraft->modelDefIndex;
+					uint16_t tumbleRate;
+
+					tumbleRate = (GameRand() & 0x3FFF) + 0x2000;
+					while (tumbleRate > g_modelDefs[modelIndex].maxTumbleAngle)
+						tumbleRate >>= 1;
+					GameRand();
+					g_objectTable[targetObjIdx].mobj->rollImpulseRate = 0;
+
+					tumbleRate = (GameRand() & 0x3FFF) + 0x2000;
+					while (tumbleRate > g_modelDefs[modelIndex].maxTumbleAngle)
+						tumbleRate >>= 1;
+					tumbleRate >>= 1;
+					if (GameRand() < 0x8000)
+						tumbleRate = -tumbleRate;
+					g_objectTable[targetObjIdx].mobj->pCraft->breakupYawRate = tumbleRate;
+
+					tumbleRate = (GameRand() & 0x3FFF) + 0x2000;
+					while (tumbleRate > g_modelDefs[modelIndex].maxTumbleAngle)
+						tumbleRate >>= 1;
+					tumbleRate >>= 1;
+					if (GameRand() < 0x8000)
+						tumbleRate = -tumbleRate;
+					g_objectTable[targetObjIdx].mobj->pCraft->breakupPitchRate = tumbleRate;
+					targetCraft->craftState = CRAFT_STATE_DYING;
+
+					if (damageSourceObjIdx != 0xFFFF &&
+						g_objectTable[damageSourceObjIdx].objectType == OBJ_LaserImperialDS &&
+						g_objectTable[targetObjIdx].mobj) {
+						g_objectTable[targetObjIdx].mobj->lifetimeTimer = 2 * (uint16_t)g_elapsedTicks + 300;
+					} else if (g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx]
+								   .fg.craftExplosionTime) {
+						g_objectTable[targetObjIdx].mobj->lifetimeTimer =
+							1180 * g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx]
+									   .fg.craftExplosionTime -
+							1179;
+					} else if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
+						g_objectTable[targetObjIdx].mobj->lifetimeTimer = 708;
+					} else if (g_objectTable[targetObjIdx].objectType == 61) {
+						g_objectTable[targetObjIdx].mobj->lifetimeTimer = 236 * ((GameRand() & 3) + 2);
+					} else if (g_objectTable[targetObjIdx].objectType == 47 ||
+							   g_objectTable[targetObjIdx].objectType == 48) {
+						g_objectTable[targetObjIdx].mobj->lifetimeTimer = 236 * ((GameRand() & 1) + 1);
+					} else if (g_objectTable[targetObjIdx].objectType == 203 ||
+							   g_objectTable[targetObjIdx].objectType == 205 ||
+							   g_objectTable[targetObjIdx].objectType == 204 ||
+							   g_objectTable[targetObjIdx].objectType == 207 ||
+							   g_objectTable[targetObjIdx].objectType == 206) {
+						targetCraft->craftState = CRAFT_STATE_DESTROYED;
+						g_objectTable[targetObjIdx].mobj->lifetimeTimer = 1;
+						Craft_DetachDamageableComponent((uint16_t)targetObjIdx, 1, 0xFFFF);
+						fsfx_PlaySound(138, targetObjIdx, g_localPlayer);
+					} else {
+						g_objectTable[targetObjIdx].mobj->lifetimeTimer = 236 * ((GameRand() & 7) + 5);
+					}
+#ifdef XWA_MODERN
+					if (targetCraft->craftState == CRAFT_STATE_DYING) {
+						XwaEffectRecords_StartDying(targetObjIdx,
+													g_objectTable[targetObjIdx].mobj->lifetimeTimer);
+					}
+#endif
+
+					if (g_objectTable[targetObjIdx].mobj->orientMatrixDirty ||
+						g_objectTable[targetObjIdx].mobj->moveVectorDirty) {
+						FVIEW_calcrotatemove(g_objectTable[targetObjIdx].pitch,
+											 g_objectTable[targetObjIdx].yaw, &g_objectTable[targetObjIdx]);
+						FVIEW_calcrotateorient(g_objectTable[targetObjIdx].roll,
+											   g_objectTable[targetObjIdx].angleD,
+											   &g_objectTable[targetObjIdx]);
+					}
+					g_objectTable[targetObjIdx].mobj->velocityOverrideActive = 1;
+					g_objectTable[targetObjIdx].mobj->velocityOverrideDuration = 0;
+					g_objectTable[targetObjIdx].mobj->velocityOverrideSpeed =
+						g_objectTable[targetObjIdx].mobj->speed;
+					g_objectTable[targetObjIdx].mobj->velocityOverrideElapsed = 0;
+					g_objectTable[targetObjIdx].mobj->velocityOverrideDirX =
+						g_objectTable[targetObjIdx].mobj->cachedFwdX;
+					g_objectTable[targetObjIdx].mobj->velocityOverrideDirY =
+						g_objectTable[targetObjIdx].mobj->cachedFwdY;
+					g_objectTable[targetObjIdx].mobj->velocityOverrideDirZ =
+						g_objectTable[targetObjIdx].mobj->cachedFwdZ;
+				} else if ((damageKind == 0 || g_objectTypes[damageKind].maxBoundsExtent <= 1095 ||
+							g_objectTypes[damageKind].familyId != 0) &&
+						   damageKind != 78 && g_objectTable[targetObjIdx].mobj->speed != 0 &&
+						   !g_provingGroundsModeActive) {
+					if (g_objectTable[targetObjIdx].playerOwnerIdx != -1 &&
+						(g_objectTable[targetObjIdx].mobj->speed < 50 || GameRand() < 0x2000)) {
+						g_objectTable[targetObjIdx].mobj->pCraft->throttleSpeed = 0;
+						g_objectTable[targetObjIdx].mobj->pCraft->engineOutputScale = 0;
+						g_objectTable[targetObjIdx].mobj->lifetimeTimer = 1;
+						fsfx_PlaySound(24, targetObjIdx, g_localPlayer);
+						ForceFeedback_PlayProximityEffectForObject(0, targetObjIdx);
+						playGenericImpactFeedback = 0;
+						targetCraft->craftState = CRAFT_STATE_DESTROYED;
+					} else {
+						/* The craft spins and breaks up before it explodes. */
+						ModelMesh_GetObjectTypeMeshCount(destroyedType);
+						g_objectTable[targetObjIdx].mobj->pCraft->throttleSpeed = 0;
+						g_objectTable[targetObjIdx].mobj->pCraft->engineOutputScale = 0;
+						{
+							uint16_t spin = (GameRand() & 0x3FFF) + 0x2000;
+							if (spin < 0x8000)
+								spin = -spin;
+							g_objectTable[targetObjIdx].mobj->rollImpulseRate = 0;
+							g_objectTable[targetObjIdx].mobj->spinRate = spin;
+							g_objectTable[targetObjIdx].mobj->spinRateFrac = 0;
+							g_objectTable[targetObjIdx].mobj->renderOffsetX = 0;
+							g_objectTable[targetObjIdx].mobj->renderOffsetY = 0;
+							g_objectTable[targetObjIdx].mobj->renderOffsetZ = 0;
+						}
+						MobileObject_SetRandomSpinAxis(targetObjIdx);
+						targetCraft->craftState = CRAFT_STATE_DYING;
+						if (g_objectTable[targetObjIdx].playerOwnerIdx != -1)
+							g_objectTable[targetObjIdx].mobj->lifetimeTimer = 708;
+						else
+							g_objectTable[targetObjIdx].mobj->lifetimeTimer = GameRand() % 944 + 118;
+#ifdef XWA_MODERN
+						XwaEffectRecords_StartDying(targetObjIdx,
+													g_objectTable[targetObjIdx].mobj->lifetimeTimer);
+#endif
+						if (g_useHardware3D && g_flightSideEffectsEnabled &&
+							g_objRenderState[targetObjIdx].drawnThisFrame) {
+							Vec3f direction;
+							direction.x = 0.0f;
+							direction.y = 1.0f;
+							direction.z = 0.0f;
+							/* Modern port: XWA_CRAFT_ANIM_FRAME is a separate field. The
+							   original uses componentState[49], which a model with 50 or
+							   more meshes uses for a mesh. */
+							if (GameRand2() > 0x6000) {
+								Particle_AttachEffectToObject(1, (uint16_t)targetObjIdx, NULL, &direction);
+								if (g_flightPlayerCount > 1 || g_filmRecording == 2 ||
+									g_filmPlaybackMode == 2)
+									XWA_CRAFT_ANIM_FRAME(targetCraft) = 1;
+							} else {
+								XWA_CRAFT_ANIM_FRAME(targetCraft) = 1;
+							}
+						} else {
+							XWA_CRAFT_ANIM_FRAME(targetCraft) = 1;
+						}
+						{
+							uint16_t meshCount = (uint16_t)ModelMesh_GetObjectTypeMeshCount(
+								g_objectTable[targetObjIdx].objectType);
+							uint16_t mesh;
+							for (mesh = 0; mesh < meshCount; ++mesh)
+								Craft_DetachDamageableComponent((uint16_t)targetObjIdx, 0, mesh);
+						}
+					}
+				} else {
+					/* The craft explodes at once. */
+					g_objectTable[targetObjIdx].mobj->pCraft->throttleSpeed = 0;
+					g_objectTable[targetObjIdx].mobj->pCraft->engineOutputScale = 0;
+					g_objectTable[targetObjIdx].mobj->lifetimeTimer = 1;
+					fsfx_PlaySound(24, targetObjIdx, g_localPlayer);
+					ForceFeedback_PlayProximityEffectForObject(0, targetObjIdx);
+					playGenericImpactFeedback = 0;
+					targetCraft->craftState = CRAFT_STATE_DESTROYED;
+				}
+			}
+		}
+	} else if ((targetCraft->craftState == CRAFT_STATE_NORMAL ||
+				targetCraft->craftState == CRAFT_STATE_ENTERING_HYPERSPACE) &&
 			   (unsigned int)targetCraft->hullDamage >= (unsigned int)targetCraft->hullMax) {
 		targetCraft->hullDamage = targetCraft->hullMax - 1;
 	}
@@ -5503,15 +3664,15 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 					if (recordAttacker == 1) {
 						targetCraft->lastAttackerObjIdx = sourceRef;
 						targetCraft->lastHitTimestamp = (uint16_t)Mission_GameTimeToSeconds(
-							g_missionElapsedClock.hours, g_missionElapsedClock.minutes,
-							g_missionElapsedClock.seconds);
+							g_missionElapsedClock.time[0], g_missionElapsedClock.time[1],
+							g_missionElapsedClock.time[2]);
 					}
 				}
 			}
 		} else if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
 			targetCraft->lastAttackerObjIdx = sourceRef;
 			targetCraft->lastHitTimestamp = (uint16_t)Mission_GameTimeToSeconds(
-				g_missionElapsedClock.hours, g_missionElapsedClock.minutes, g_missionElapsedClock.seconds);
+				g_missionElapsedClock.time[0], g_missionElapsedClock.time[1], g_missionElapsedClock.time[2]);
 		}
 
 		{
@@ -5533,8 +3694,8 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 			hitOffY = (int16_t)(g_collisionProbeWorldY - g_collisionSegmentStartWorldY);
 			hitOffZ = (int16_t)(g_collisionProbeWorldZ - g_collisionSegmentStartWorldZ);
 
-			dotFwd = Xwa_Dot3Q15Wrapped(targetMobj->cachedFwdX, targetMobj->cachedFwdY,
-										targetMobj->cachedFwdZ, hitOffX, hitOffY, hitOffZ);
+			dotFwd = Math_Dot3Q15Wrapped(targetMobj->cachedFwdX, targetMobj->cachedFwdY,
+										 targetMobj->cachedFwdZ, hitOffX, hitOffY, hitOffZ);
 			forwardPositive = ((int16_t)dotFwd >= 0);
 
 			targetPlayerOwner = g_objectTable[targetObjIdx].playerOwnerIdx;
@@ -5546,8 +3707,8 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 					int hx = (int16_t)(g_collisionProbeWorldX - g_collisionSegmentStartWorldX);
 					int hy = (int16_t)(g_collisionProbeWorldY - g_collisionSegmentStartWorldY);
 					int hz = (int16_t)(g_collisionProbeWorldZ - g_collisionSegmentStartWorldZ);
-					int dotSide = Xwa_Dot3Q15Wrapped(targetMobj->cachedSideX, targetMobj->cachedSideY,
-													 targetMobj->cachedSideZ, hx, hy, hz);
+					int dotSide = Math_Dot3Q15Wrapped(targetMobj->cachedSideX, targetMobj->cachedSideY,
+													  targetMobj->cachedSideZ, hx, hy, hz);
 					uint32_t sq = (uint32_t)(hx * hx) + (uint32_t)(hy * hy) + (uint32_t)(hz * hz);
 					int distHalf = (int32_t)sq >> 1;
 
@@ -5714,37 +3875,28 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 				int relX = g_collisionSegmentStartWorldX + g_collisionHitOffsetX - obj->world_x;
 				int relY = g_collisionSegmentStartWorldY + (g_collisionHitOffsetY - obj->world_y);
 				int relZ = g_collisionSegmentStartWorldZ + (g_collisionHitOffsetZ - obj->world_z);
-				int localSide = Xwa_Dot3Q15Inline(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ,
-												  relX, relY, relZ);
+				int localSide =
+					Math_Dot3Q15(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ, relX, relY, relZ);
 				int localFwd =
-					Xwa_Dot3Q15Inline(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, relX, relY, relZ);
+					Math_Dot3Q15(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, relX, relY, relZ);
 				int localUp =
-					Xwa_Dot3Q15Inline(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, relX, relY, relZ);
+					Math_Dot3Q15(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, relX, relY, relZ);
 				uint16_t mesh =
 					ModelMesh_FindNearestByBounds((uint16_t)obj->objectType, localSide, -localFwd, localUp);
-#ifdef XWA_MODERN
-				Vec3f* pickedVertex = NULL;
+				Vec3f* pickedVertex;
 
-				ModelMesh_PickRandomVertex((uint16_t)obj->objectType, mesh, &pickedVertex);
-#else
-				// The vertex replaces the component id after its final use.
-				ModelMesh_PickRandomVertex((uint16_t)obj->objectType, mesh, (Vec3f**)&hitComponentId);
+#ifdef XWA_MODERN
+				/* The original leaves this unset when the model isn't loaded. */
+				pickedVertex = NULL;
 #endif
+				ModelMesh_PickRandomVertex((uint16_t)obj->objectType, mesh, &pickedVertex);
 				{
 					Vec3f dir = { 0.0f, 1.0f, 0.0f };
 
 					if ((uint16_t)GameRand2() < 0x4000u) {
-#ifdef XWA_MODERN
 						Particle_AttachEffectToObject(7, targetObjIdx, pickedVertex, &dir);
-#else
-						Particle_AttachEffectToObject(7, targetObjIdx, (Vec3f*)hitComponentId, &dir);
-#endif
 					} else {
-#ifdef XWA_MODERN
 						Particle_AttachEffectToObject(0, targetObjIdx, pickedVertex, &dir);
-#else
-						Particle_AttachEffectToObject(0, targetObjIdx, (Vec3f*)hitComponentId, &dir);
-#endif
 					}
 				}
 			} else {
@@ -6133,333 +4285,6 @@ int collide_ApplyDefaultProximityDamage(unsigned int sourceObjIdx, unsigned int 
 	return collide_ApplyProximityDamageFalloff(sourceObjIdx, maxDamage, radius, excludedObjIdx);
 }
 
-// FUNCTION: XWA 0x4E4480
-// Apply a projectile/object hit to a static or special object slot (XWA equivalent of
-// TIE's static_laserhitstatic): update mission flight-group outcome stats, handle mine
-// retaliation and DeathStar power nodes, select ion vs normal impact effects, apply
-// warhead proximity damage, and spawn the impact effect object with SFX/force feedback.
-#ifdef XWA_MODERN
-/* The record of the explosion of a hit on a static object, which the hit may have destroyed: the static's
-   type and the projectile's are taken before the hit. */
-static void collide_ModernRecordStaticHit(XwaExplosionRecord* record, unsigned int staticObjIdx,
-										  uint16_t staticType, uint16_t weaponType) {
-	if (record == NULL) {
-		return;
-	}
-	XwaEffectRecords_SetSource(record, staticObjIdx);
-	record->source_type = staticType;
-	record->source_length = g_objectTypes[staticType].maxBoundsExtent;
-	record->weapon_type = weaponType;
-	XwaEffectRecords_SetPointFromWorld(record, g_collisionSegmentStartWorldX + g_collisionHitOffsetX,
-									   g_collisionSegmentStartWorldY + g_collisionHitOffsetY,
-									   g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ);
-}
-
-static int collide_ModernStaticHitCause(unsigned int staticObjIdx, uint16_t staticType, uint16_t genusId) {
-	const int destroyed = staticType != OBJ_None && g_objectTable[staticObjIdx].objectType == OBJ_None;
-
-	if (genusId == GENUS_DeathStarTunnelSegment) {
-		return destroyed ? XWA_EFFECT_CAUSE_DEATH_STAR_NODE : XWA_EFFECT_CAUSE_STATIC_HIT;
-	}
-	return destroyed ? XWA_EFFECT_CAUSE_STATIC_DESTROYED : XWA_EFFECT_CAUSE_STATIC_HIT;
-}
-#endif
-
-void static_laserhitstatic(unsigned int sourceObjIdx, unsigned int staticObjIdx,
-						   unsigned int hitComponentId) {
-	uint16_t effectType;
-	uint16_t genusId;
-	unsigned int genus;
-#ifdef XWA_MODERN
-	const uint16_t modernStaticType = g_objectTable[staticObjIdx].objectType;
-	const uint16_t modernWeaponType = g_objectTable[sourceObjIdx].genusId == GENUS_PlayerProjectile ||
-											  g_objectTable[sourceObjIdx].genusId == GENUS_NpcProjectile
-										  ? g_objectTable[sourceObjIdx].objectType
-										  : 0;
-#endif
-
-	genusId = g_objectTable[staticObjIdx].genusId;
-	genus = genusId;
-	if (genus != GENUS_Asteroid) {
-		if (genus != GENUS_DeathStarTunnelSegment) {
-			if (sourceObjIdx >= g_activeRegionObjectSlotStart &&
-				sourceObjIdx < g_activeRegionCraftObjectSlotEnd) {
-				uint16_t flightGroupIdx = g_objectTable[staticObjIdx].flightGroupIdx;
-				++g_missionFgStats[flightGroupIdx].outcomeCount[2];
-				effectType = OBJ_ExplosionTextureGroup2002;
-				g_objectTable[staticObjIdx].objectType = OBJ_None;
-				Mission_CreditDestructionDamageContributors((uint16_t)sourceObjIdx, (uint16_t)staticObjIdx);
-			} else {
-				uint16_t srcType = g_objectTable[sourceObjIdx].objectType;
-				if (srcType != OBJ_LaserIon && srcType != OBJ_LaserIonTurbo) {
-					uint16_t flightGroupIdx = g_objectTable[staticObjIdx].flightGroupIdx;
-					++g_missionFgStats[flightGroupIdx].outcomeCount[2];
-					effectType = OBJ_ExplosionTextureGroup2002;
-					if (g_objectTable[staticObjIdx].objectType == OBJ_Mine3)
-						laser_createprojectilefromstatic((uint16_t)staticObjIdx,
-														 g_objectTable[sourceObjIdx].mobj->sourceObjIdx);
-					g_objectTable[staticObjIdx].objectType = OBJ_None;
-					Mission_CreditDestructionDamageContributors(
-						g_objectTable[sourceObjIdx].mobj->sourceObjIdx, (uint16_t)staticObjIdx);
-				} else {
-					g_objectTable[staticObjIdx].typeSpecificWord = 0;
-					++g_missionFgStats[g_objectTable[staticObjIdx].flightGroupIdx].outcomeCount[14];
-					effectType = OBJ_SparkTextureGroup3001;
-				}
-			}
-		} else {
-			effectType = (ObjectTypeId)(uint16_t)DeathStar_HandlePowerNodeHit(sourceObjIdx, staticObjIdx,
-																			  hitComponentId);
-		}
-	} else {
-		uint16_t srcType;
-		srcType = g_objectTable[sourceObjIdx].objectType;
-		if (srcType == OBJ_LaserIon || srcType == OBJ_LaserIonTurbo) {
-			effectType = OBJ_SparkTextureGroup3001;
-		} else {
-			effectType = OBJ_SparkTextureGroup3000;
-		}
-	}
-
-#ifdef XWA_MODERN
-	if (laser_GetProjectileWarheadClass(g_objectTable[sourceObjIdx].objectType) > 0) {
-#else
-	if (g_projectileWarheadClassByType[(uint16_t)g_objectTable[sourceObjIdx].objectType - OBJ_LaserRebel]) {
-#endif
-		effectType = OBJ_ExplosionTextureGroup2002;
-		collide_ApplyDefaultProximityDamage(sourceObjIdx, g_objectTable[sourceObjIdx].mobj->damageAmount,
-											(int)staticObjIdx);
-	}
-
-	if (effectType) {
-		if (sourceObjIdx >= g_activeRegionObjectSlotStart &&
-			sourceObjIdx < g_activeRegionCraftObjectSlotEnd) {
-			sourceObjIdx = (uint16_t)Object_AllocSlotForGenus(GENUS_Explosion);
-			if (sourceObjIdx == 0xFFFF) {
-#ifdef XWA_MODERN
-				XwaExplosionRecord unplaced;
-
-				XwaEffectRecords_InitRecord(
-					&unplaced, collide_ModernStaticHitCause(staticObjIdx, modernStaticType, genusId));
-				collide_ModernRecordStaticHit(&unplaced, staticObjIdx, modernStaticType, modernWeaponType);
-				XwaEffectRecords_AddUnplaced(&unplaced, g_collisionSegmentStartWorldX + g_collisionHitOffsetX,
-											 g_collisionSegmentStartWorldY + g_collisionHitOffsetY,
-											 g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ);
-#endif
-				return;
-			}
-			g_objectTable[sourceObjIdx].objectType = OBJ_LaserRebel;
-		}
-
-		g_objectTable[sourceObjIdx].world_x = g_collisionSegmentStartWorldX + g_collisionHitOffsetX;
-		g_objectTable[sourceObjIdx].world_y = g_collisionSegmentStartWorldY + g_collisionHitOffsetY;
-		g_objectTable[sourceObjIdx].world_z = g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ;
-		g_objectTable[sourceObjIdx].objectType = effectType;
-		g_objectTable[sourceObjIdx].genusId = GENUS_Explosion;
-		g_objectTable[sourceObjIdx].mobj->state = 5;
-		g_objectTable[sourceObjIdx].typeSpecificByte[0] = 1;
-		g_objectTable[sourceObjIdx].mobj->speed = 0;
-		g_objectTable[sourceObjIdx].mobj->instanceExtent =
-			g_objectTypes[(uint16_t)g_objectTable[sourceObjIdx].objectType].maxBoundsExtent;
-		g_objectTable[sourceObjIdx].mobj->framesAlive = 0;
-		g_objectTable[sourceObjIdx].mobj->lifetimeTimer = 0;
-		g_objectTable[sourceObjIdx].mobj->sourceObjIdx = -1;
-		g_objectTable[sourceObjIdx].pitch = 0;
-		g_objectTable[sourceObjIdx].yaw = 0;
-		g_objectTable[sourceObjIdx].roll = 0;
-		g_objectTable[sourceObjIdx].angleD = 0;
-		g_objectTable[sourceObjIdx].mobj->orientMatrixDirty = 1;
-		g_objectTable[sourceObjIdx].mobj->moveVectorDirty = 1;
-		if (genusId == GENUS_DeathStarTunnelSegment &&
-			(uint16_t)effectType >= OBJ_ExplosionTextureGroup2000 &&
-			(uint16_t)effectType <= OBJ_ExplosionTextureGroup2005)
-			*(unsigned int*)&g_objectTable[sourceObjIdx].mobj->instanceExtent >>= 2;
-#ifdef XWA_MODERN
-		collide_ModernRecordStaticHit(
-			XwaEffectRecords_StartExplosion(
-				sourceObjIdx, collide_ModernStaticHitCause(staticObjIdx, modernStaticType, genusId)),
-			staticObjIdx, modernStaticType, modernWeaponType);
-#endif
-
-		if (effectType == OBJ_SparkTextureGroup3000 || effectType == OBJ_SparkTextureGroup3001) {
-			fsfx_PlaySound(34, sourceObjIdx, g_localPlayer);
-			return;
-		}
-#ifdef XWA_MODERN
-		fsfx_PlaySound(XwaCraftSounds_Explosion(sourceObjIdx, fsfx_PickRandomSmallExplosionSfx()),
-					   sourceObjIdx, g_localPlayer);
-#else
-		fsfx_PlaySound(fsfx_PickRandomSmallExplosionSfx(), sourceObjIdx, g_localPlayer);
-#endif
-		ForceFeedback_PlayProximityEffectForObject(1, sourceObjIdx);
-	}
-}
-
-// FUNCTION: XWA 0x4E28F0
-// Apply engine-wash damage from sourceObjIdx to victimObjIdx when the victim lies
-// inside one of the source's engine mesh plumes. Transforms the victim into the
-// source's local axes, tests each MESH_Engine box with an expanding wake volume,
-// scales intensity by the engine emitter's health, records the strongest player
-// engine-wash source, halves damage 8x for unshielded victims, then applies it via
-// the synthetic-starship-damage path of collide_damagecraft.
-void collide_ApplyEngineWashDamage(int victimObjIdx, int sourceObjIdx) {
-	ObjectRecord* sourceObj = &g_objectTable[sourceObjIdx];
-	int sourceBoundsExtent;
-	int localUp;
-	int deltaX;
-	int deltaY;
-	int deltaZ;
-	MobileObject* sm;
-	int localSide, localForward;
-	CraftData* sourceCraft;
-	int meshIndex;
-	int meshCount;
-
-	{
-		uint16_t sourceType = sourceObj->objectType;
-		sourceBoundsExtent = g_objectTypes[sourceType].maxBoundsExtent;
-	}
-	deltaX = g_objectTable[victimObjIdx].world_x - sourceObj->world_x;
-	deltaY = g_objectTable[victimObjIdx].world_y - sourceObj->world_y;
-	deltaZ = g_objectTable[victimObjIdx].world_z - sourceObj->world_z;
-
-	if (collide_roughdistance3d(deltaX, deltaY, deltaZ) > 3 * sourceBoundsExtent)
-		return;
-	sm = sourceObj->mobj;
-	if (!sm)
-		return;
-	if (sm->orientMatrixDirty) {
-		FVIEW_calcrotatemove(sourceObj->pitch, sourceObj->yaw, sourceObj);
-		FVIEW_calcrotateorient(sourceObj->roll, sourceObj->angleD, sourceObj);
-	}
-
-	localSide = Xwa_Dot3Q15ReuseXSlot(deltaX, deltaY, deltaZ, sourceObj->mobj->cachedSideX,
-									  sourceObj->mobj->cachedSideY, sourceObj->mobj->cachedSideZ);
-	localForward = -Xwa_Dot3Q15Inline(deltaX, deltaY, deltaZ, sourceObj->mobj->cachedFwdX,
-									  sourceObj->mobj->cachedFwdY, sourceObj->mobj->cachedFwdZ);
-	if (localForward < -sourceBoundsExtent)
-		return;
-	localUp = Xwa_Dot3Q15ReuseXSlot(deltaX, deltaY, deltaZ, sourceObj->mobj->cachedUpX,
-									sourceObj->mobj->cachedUpY, sourceObj->mobj->cachedUpZ);
-
-	sourceCraft = sourceObj->mobj->pCraft;
-	meshCount = ModelMesh_GetObjectTypeMeshCount(sourceObj->objectType);
-	for (meshIndex = 0; meshIndex < meshCount; ++meshIndex) {
-		MeshDescriptor* desc = ModelMesh_GetObjectTypeMeshDescriptor(sourceObj->objectType, meshIndex);
-		uint16_t objType;
-		int xExtent, zExtent, engineMeshExtent;
-		int washLength, depthIntoWash;
-		double intensity;
-		ModelDefIndex modelIdx;
-		int washDamage, playerOwnerIdx;
-		MobileObject* vm;
-
-		if (!desc)
-			continue;
-		if (desc->meshType != MESH_Engine) {
-			DebugPrintf((const char*)(uintptr_t)sourceObj->objectType, meshIndex);
-			continue;
-		}
-
-		engineMeshExtent = (int)(desc->boxMax.y - desc->boxMin.y);
-		objType = sourceObj->objectType;
-		if (objType == OBJ_SuperStarDestroyer)
-			engineMeshExtent >>= 6;
-		xExtent = (int)(desc->boxMax.x - desc->boxMin.x);
-		zExtent = (int)(desc->boxMax.z - desc->boxMin.z);
-		if (objType == OBJ_SuperStarDestroyer && (float)localUp > desc->boxMax.z) {
-			DebugPrintf((const char*)(uintptr_t)0x8C, meshIndex);
-			continue;
-		}
-		if (objType == OBJ_CalamariCruiserNew && desc->center.z < g_collideZeroFloat &&
-			(float)localUp > desc->boxMax.z) {
-			DebugPrintf((const char*)(uintptr_t)0x87, meshIndex);
-			continue;
-		}
-
-		if (xExtent > engineMeshExtent)
-			engineMeshExtent = xExtent;
-		if (zExtent > engineMeshExtent)
-			engineMeshExtent = zExtent;
-		washLength = 8 * engineMeshExtent;
-		if (washLength > 2 * sourceBoundsExtent)
-			washLength = 2 * sourceBoundsExtent;
-		if (objType == OBJ_SuperStarDestroyer) {
-			depthIntoWash = localForward + (washLength >> 8) - (int)desc->boxMax.y;
-		} else {
-			depthIntoWash = localForward - (int)desc->boxMin.y;
-		}
-		if (depthIntoWash <= 0 || depthIntoWash > washLength) {
-			DebugPrintf((const char*)(uintptr_t)(uint16_t)objType, meshIndex);
-			continue;
-		}
-
-		{
-			int offSide = localSide - (int)desc->center.x;
-			int offUp = localUp - (int)desc->center.z;
-			int extentExpansion;
-			xExtent += xExtent >> 1;
-			extentExpansion = xExtent * depthIntoWash / washLength;
-			xExtent += extentExpansion;
-			zExtent += zExtent >> 1;
-			extentExpansion = zExtent * depthIntoWash / washLength;
-			zExtent += extentExpansion;
-			if (offSide < 0)
-				offSide = -offSide;
-			if (offUp < 0)
-				offUp = -offUp;
-			if (offSide > xExtent || offUp > zExtent) {
-				DebugPrintf((const char*)(uintptr_t)(uint16_t)objType, meshIndex);
-				continue;
-			}
-
-			DebugPrintf((const char*)(uintptr_t)(uint16_t)objType, meshIndex);
-			modelIdx = GetModelDefIndexFromType(sourceObj->objectType);
-			intensity = g_engineWashFullIntensity;
-			if (modelIdx != (ModelDefIndex)0xFFFF) {
-				unsigned int g;
-				for (g = 0; g < g_modelDefs[modelIdx].engineGlowCount; ++g) {
-					if (g_modelDefs[modelIdx].engineGlowMeshIdx[g] == meshIndex) {
-						intensity = (double)(sourceCraft->engineEmitterHealth[g] /
-											 (int)g_modelDefs[modelIdx].componentMaxHp);
-						break;
-					}
-				}
-			}
-			if (intensity < g_engineWashMinimumIntensity)
-				continue;
-
-			washDamage = (washLength >> 8) *
-						 (100 * (washLength - depthIntoWash) / washLength *
-						  (100 * (zExtent + xExtent - offSide - offUp) / (zExtent + xExtent)) / 100) /
-						 100;
-		}
-		if (sourceObj->objectType == OBJ_SuperStarDestroyer) {
-			washDamage >>= 4;
-			washDamage += washDamage >> 1;
-		}
-		washDamage = (int)((double)washDamage * intensity);
-		if (washDamage > 64)
-			washDamage = 64;
-
-		playerOwnerIdx = g_objectTable[victimObjIdx].playerOwnerIdx;
-		if (playerOwnerIdx != -1 && washDamage > g_players[playerOwnerIdx].engineWashStrength) {
-			g_players[playerOwnerIdx].engineWashSourceObjIdx = (ObjectIndex)sourceObjIdx;
-			g_players[playerOwnerIdx].engineWashStrength = (uint16_t)washDamage;
-		}
-
-		vm = g_objectTable[victimObjIdx].mobj;
-		if (vm) {
-			CraftData* vc = vm->pCraft;
-			if (vc && !(vc->shieldFront + vc->shieldRear))
-				washDamage >>= 3;
-		}
-		if (washDamage < 1)
-			washDamage = 1;
-		collide_damagecraft(victimObjIdx, 0xFFFFu, 0xFFFFFFFEu, washDamage, 0);
-	}
-}
-
 // FUNCTION: XWA 0x40B4F0
 // Apply a ricochet/deflection to objectObjIdx after it hits hitAgainstObjIdx: reflect
 // the object's velocity-override direction about the impact surface normal (in the
@@ -6497,23 +4322,16 @@ void collide_applySurfaceRicochet(unsigned int objectObjIdx, unsigned int hitAga
 	normY = (int16_t)(int)(my / mag);
 	normX = (int16_t)(int)(mx / mag);
 
-	dot = Xwa_Q15MulInline(-outDir.z, normZ) + Xwa_Q15MulInline(-outDir.y, normY) +
-		  Xwa_Q15MulInline(-outDir.x, normX);
+	dot = Math_Dot3Q15(-outDir.x, -outDir.y, -outDir.z, normX, normY, normZ);
 	absDot = (dot <= 0) ? -dot : dot;
 	proj = (int)((float)absDot * mag * g_collideRicochetProjectionScale);
 
-#ifdef XWA_MODERN
-	reflX = (int)((uint32_t)collide_MulWrap32(proj, outDir.x) +
-				  (uint32_t)collide_MulWrap32((int)mobj->velocityOverrideSpeed, mobj->velocityOverrideDirX));
-	reflY = (int)((uint32_t)collide_MulWrap32(proj, outDir.y) +
-				  (uint32_t)collide_MulWrap32((int)mobj->velocityOverrideSpeed, mobj->velocityOverrideDirY));
-	reflZ = (int)((uint32_t)collide_MulWrap32(proj, outDir.z) +
-				  (uint32_t)collide_MulWrap32((int)mobj->velocityOverrideSpeed, mobj->velocityOverrideDirZ));
-#else
-	reflX = proj * outDir.x + mobj->velocityOverrideSpeed * mobj->velocityOverrideDirX;
-	reflY = proj * outDir.y + mobj->velocityOverrideSpeed * mobj->velocityOverrideDirY;
-	reflZ = proj * outDir.z + mobj->velocityOverrideSpeed * mobj->velocityOverrideDirZ;
-#endif
+	reflX =
+		(int)((uint32_t)proj * outDir.x + (uint32_t)mobj->velocityOverrideSpeed * mobj->velocityOverrideDirX);
+	reflY =
+		(int)((uint32_t)proj * outDir.y + (uint32_t)mobj->velocityOverrideSpeed * mobj->velocityOverrideDirY);
+	reflZ =
+		(int)((uint32_t)proj * outDir.z + (uint32_t)mobj->velocityOverrideSpeed * mobj->velocityOverrideDirZ);
 	rx = (float)reflX;
 	ry = (float)reflY;
 	rz = (float)reflZ;
@@ -6538,11 +4356,11 @@ void collide_applySurfaceRicochet(unsigned int objectObjIdx, unsigned int hitAga
 	surfaceBackoff = 20;
 
 	g_objectTable[objectObjIdx].world_x =
-		outLocalX + Xwa_Q15Mul(surfaceBackoff, outDir.x) + g_objectTable[hitAgainstObjIdx].world_x;
+		outLocalX + Math_MulQ15(surfaceBackoff, outDir.x) + g_objectTable[hitAgainstObjIdx].world_x;
 	g_objectTable[objectObjIdx].world_y =
-		outLocalY + Xwa_Q15Mul(surfaceBackoff, outDir.y) + g_objectTable[hitAgainstObjIdx].world_y;
+		outLocalY + Math_MulQ15(surfaceBackoff, outDir.y) + g_objectTable[hitAgainstObjIdx].world_y;
 	g_objectTable[objectObjIdx].world_z =
-		outLocalZ + Xwa_Q15Mul(surfaceBackoff, outDir.z) + g_objectTable[hitAgainstObjIdx].world_z;
+		outLocalZ + Math_MulQ15(surfaceBackoff, outDir.z) + g_objectTable[hitAgainstObjIdx].world_z;
 	if (g_collideSweepAuxHardpointIdx != -1) {
 		int worldX = g_objectTable[objectObjIdx].world_x;
 		int worldY = g_objectTable[objectObjIdx].world_y;
@@ -6570,7 +4388,7 @@ void collide_applySurfaceRicochet(unsigned int objectObjIdx, unsigned int hitAga
 		hullStrength = (unsigned int)XwaStatsProfiles_Value(
 			objectObjIdx, XWA_STATS_HULL, g_modelDefs[objCraft->modelDefIndex].hullStrength);
 #else
-		hullStrength = (unsigned int)g_modelDefs[objCraft->modelDefIndex].hullStrength;
+		hullStrength = g_modelDefs[objCraft->modelDefIndex].hullStrength;
 #endif
 		speedRatio = (double)g_objectTable[objectObjIdx].mobj->speed /
 					 (double)(uint16_t)objCraft->aiFlight.maxSpeedCache;
@@ -6650,629 +4468,77 @@ void collide_applySurfaceRicochet(unsigned int objectObjIdx, unsigned int hitAga
 	}
 }
 
-// Refresh a player's per-tick engine-wash state and reapply wash from nearby large craft.
-// Mirrors the engine-wash pass at the top of collide_collisions' player branch.
-static __inline void collide_RefreshPlayerEngineWash(unsigned int ownerObjIdx, int playerIdx) {
-	unsigned int idx;
-
-	g_players[playerIdx].engineWashSourceObjIdx = -1;
-	g_players[playerIdx].engineWashStrength = 0;
-	g_players[playerIdx].impactDamageCooldownTime = g_gameTime + 29;
-
-	for (idx = g_activeRegionObjectSlotStart; idx < g_activeRegionCraftObjectSlotEnd; ++idx) {
-		ObjectRecord* o = &g_objectTable[idx];
-		CraftData* c;
-		ModelGenusId g;
-		if (o->objectType == OBJ_None) {
-			continue;
-		}
-		c = o->mobj->pCraft;
-		if (!c || !c->workingSubsystems || !c->engineOutputScale) {
-			continue;
-		}
-		g = o->genusId;
-		if (g >= GENUS_Freighter && g <= GENUS_Starship) {
-			collide_ApplyEngineWashDamage(ownerObjIdx, idx);
-		}
-	}
-}
-
-// Find candidateObjIdx in the proximity list and shift the remaining entries down, dropping the count.
-// Reproduces the in-place removal used at the invalid-candidate and dead-candidate sites.
-static __inline void collide_RemoveProximityEntry(MobileObjectProximityList* list,
-												  unsigned int candidateObjIdx) {
-	int count = list->count;
-	int pos;
-	int i;
-
-	for (pos = 0; pos < count; ++pos) {
-		if (list->objIdx[pos] == candidateObjIdx) {
-			break;
-		}
-	}
-	if (pos == count) {
-		return;
-	}
-	for (i = pos + 1; i < list->count; ++i) {
-		list->objIdx[i - 1] = list->objIdx[i];
-		list->score[i - 1] = list->score[i];
-	}
-	--list->count;
-}
-
-// Per-player target inspection: when the player's current target is an unidentified craft, mark it
-// partially or fully inspected based on range, accumulate per-flight-group/team inspection stats and
-// goal scoring, and emit the inspection messages/SFX. Assumes the collision probe globals already hold
-// the owner object's world/previous-world position.
-static __inline void collide_HandleTargetInspection(int playerIdx, unsigned int objIdx) {
-	uint16_t targetIdx;
-	CraftData* tcraft;
-	uint8_t craftState;
-	unsigned int broadRadius;
-	int fg;
-	uint8_t maxLevel;
-	int t;
-	int specialCargoFlag;
-	int goalScore;
-	int inspectGoalMatch;
-
-	targetIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
-	if (targetIdx < (unsigned int)g_activeRegionObjectSlotStart ||
-		targetIdx >= g_activeRegionCraftObjectSlotEnd) {
-		return;
-	}
-
-	if (g_objectTable[targetIdx].objectType == OBJ_None ||
-		g_objectTable[targetIdx].genusId == GENUS_Explosion) {
-		return;
-	}
-
-	g_collisionSweepEndX = g_objectTable[targetIdx].world_x;
-	g_collisionSweepEndY = g_objectTable[targetIdx].world_y;
-	g_collisionSweepEndZ = g_objectTable[targetIdx].world_z;
-	g_collisionSweepStartX = g_objectTable[targetIdx].mobj->prevWorldX;
-	g_collisionSweepStartY = g_objectTable[targetIdx].mobj->prevWorldY;
-	g_collisionSweepStartZ = g_objectTable[targetIdx].mobj->prevWorldZ;
-
-	g_approxDist = collide_roughdistance3d_inline(g_collisionProbeWorldX - g_collisionSweepEndX,
-												  g_collisionProbeWorldY - g_collisionSweepEndY,
-												  g_collisionProbeWorldZ - g_collisionSweepEndZ);
-
-	tcraft = g_objectTable[targetIdx].mobj->pCraft;
-	craftState = tcraft->craftState;
-	if (craftState == CRAFT_STATE_DYING || craftState == CRAFT_STATE_DESTROYED ||
-		(int8_t)tcraft->iffVisibility[g_objectTable[objIdx].mobj->team] >= 1) {
-		return;
-	}
-
-	broadRadius =
-		4u * (unsigned int)g_objectTypes[(uint16_t)g_objectTable[targetIdx].objectType].maxBoundsExtent;
-	if (broadRadius < 0x2800u) {
-		broadRadius = 10240;
-	}
-	if (broadRadius > 0xA000u) {
-		broadRadius = 40960;
-	}
-
-	if ((unsigned int)g_approxDist < broadRadius) {
-		// Close range: full inspection.
-		maxLevel = 0;
-		t = 10;
-		do {
-			if ((int8_t)tcraft->iffVisibility[10 - t] > (int)maxLevel) {
-				maxLevel = tcraft->iffVisibility[10 - t];
-			}
-		} while (--t);
-		++maxLevel;
-		tcraft->iffVisibility[(uint16_t)g_players[playerIdx].playerIff] = maxLevel;
-
-		fg = g_objectTable[targetIdx].flightGroupIdx;
-		++g_missionFlightRuntimeState
-			  .teamFgCounters[TEAM_FG_COUNTER_INSPECTED][(uint16_t)g_players[playerIdx].playerIff][fg];
-		++g_missionFgStats[fg].outcomeCount[8];
-		++g_missionFgStats[fg].teamInspected[(uint16_t)g_players[playerIdx].playerIff];
-		++g_players[playerIdx].perMissionKills.field2;
-
-		specialCargoFlag = 0;
-		if (g_missionFlightGroups[fg].fg.specialCargoCraft == tcraft->waveNumber) {
-			g_missionFgStats[fg].specialCargoOutcome[8] = 1;
-			specialCargoFlag = 1;
-			++g_missionFgStats[fg].teamSpecialCargoInspected[(uint16_t)g_players[playerIdx].playerIff];
-			++g_players[playerIdx].perMissionKills.numSpecialInspected;
-		}
-
-		goalScore =
-			Mission_ApplyFlightGroupGoalScore(5, (uint16_t)fg, playerIdx, maxLevel - 1, specialCargoFlag,
-											  (uint16_t)g_players[playerIdx].playerIff);
-
-		inspectGoalMatch = 0;
-		if (fg < (int16_t)g_missionHeader.numFlightGroups) {
-			XwaGoalFG* goals = g_missionFlightGroups[fg].fg.fgGoals;
-			int gi;
-			for (gi = 0; gi < 8; ++gi) {
-				if (goals[gi].payload.enabledForTeam[(uint16_t)g_players[playerIdx].playerIff] &&
-					(goals[gi].payload.condition == 5 ||
-					 (goals[gi].payload.amount == 6 &&
-					  (specialCargoFlag || !g_missionFgStats[fg].specialCargoOutcome[8]))) &&
-					(goals[gi].payload.argument == 0 || goals[gi].payload.argument == 2)) {
-					inspectGoalMatch = 1;
-				}
-			}
-		}
-
-		if (inspectGoalMatch && playerIdx == g_localPlayer) {
-			if (specialCargoFlag) {
-				msg_emitInFlightMessage(MSG_TARGET_INSPECT_SPC, g_localPlayer);
-			} else {
-				msg_emitInFlightMessage(MSG_TARGET_INSPECT_CMP, g_localPlayer);
-			}
-			g_playerFlightTransientTimers[g_localPlayer].targetDescriptionRefreshTimer = 944;
-		}
-
-		if ((!inspectGoalMatch && g_objectTable[targetIdx].genusId == 0 &&
-			 (g_flightLocatePlayersEnabled || g_objectTable[targetIdx].playerOwnerIdx == -1)) ||
-			playerIdx != g_localPlayer) {
-			return;
-		}
-
-		msg_emitCraftMessage(targetIdx, tcraft, 150);
-		fsfx_PlaySound(69, g_players[g_localPlayer].objectIndex, g_localPlayer);
-		if (goalScore && g_flightPlayerCount > 1 &&
-			(g_missionHeader.body.missionType == XWA_MISSION_TYPE_QUICK_START ||
-			 g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH)) {
-			g_msgArgTable[0] = (uint16_t)(maxLevel + 385);
-			msg_emitInFlightMessage(MSG_INSPECT_PLACE, g_localPlayer);
-		}
-	} else {
-		// Medium range: register a partial inspection.
-		if ((unsigned int)g_approxDist >= 6u * broadRadius) {
-			return;
-		}
-		if (tcraft->iffVisibility[(uint16_t)g_players[playerIdx].playerIff] == 0) {
-			return;
-		}
-		tcraft->iffVisibility[(uint16_t)g_players[playerIdx].playerIff] = 0;
-
-		fg = g_objectTable[targetIdx].flightGroupIdx;
-		++g_missionFgStats[fg].outcomeCount[29];
-		++g_missionFgStats[fg].teamPartiallyInspected[(uint16_t)g_players[playerIdx].playerIff];
-		if (g_missionFlightGroups[fg].fg.specialCargoCraft == tcraft->waveNumber) {
-			g_missionFgStats[fg].specialCargoOutcome[29] = 1;
-			++g_missionFgStats[fg]
-				  .teamSpecialCargoPartiallyInspected[(uint16_t)g_players[playerIdx].playerIff];
-		}
-		if (playerIdx != g_localPlayer) {
-			return;
-		}
-		fsfx_PlaySound(69, g_players[g_localPlayer].objectIndex, g_localPlayer);
-	}
-}
-
-// Offers the auto-land/tractor prompt when the player's craft drifts near a docking point of its
-// departure (or alternate) mothership. *ioMirrorDist carries the running mirror-side distance used to
-// decide which Calamari-cruiser docking offset is closer; it persists across objects exactly as the
-// original v233 scratch does.
-static __inline void collide_HandleDepartureDockPrompt(int playerIdx, unsigned int objIdx,
-													   int* ioMirrorDist) {
-	uint16_t slot;
-
-	if (g_objectTable[objIdx].mobj->framesAlive < 15u || g_players[playerIdx].inputDisabledFlag) {
-		return;
-	}
-
-	for (slot = 0; slot < 2; ++slot) {
-		uint16_t mothershipFg;
-		int mirrorDist;
-		unsigned int idx;
-		if (slot == 0) {
-			uint8_t departMethod =
-				g_missionFlightGroups[g_objectTable[objIdx].flightGroupIdx].fg.departMethod;
-			if (departMethod == 0 || departMethod == 2) {
-				continue;
-			}
-			mothershipFg = g_missionFlightGroups[g_objectTable[objIdx].flightGroupIdx].fg.departureMothership;
-		} else {
-			if (!g_missionFlightGroups[g_objectTable[objIdx].flightGroupIdx].fg.alternateMothershipUsed) {
-				continue;
-			}
-			mothershipFg = g_missionFlightGroups[g_objectTable[objIdx].flightGroupIdx].fg.alternateMothership;
-		}
-
-		if (g_activeRegionObjectSlotStart >= g_activeRegionCraftObjectSlotEnd) {
-			continue;
-		}
-
-		mirrorDist = *ioMirrorDist;
-		for (idx = g_activeRegionObjectSlotStart; idx < g_activeRegionCraftObjectSlotEnd; ++idx) {
-			ObjectRecord* cand = &g_objectTable[idx];
-			CraftData* ccraft;
-			unsigned int threshold;
-			ObjectTypeId ot;
-			int dist;
-			if (cand->objectType == OBJ_None || cand->genusId == GENUS_Explosion ||
-				cand->flightGroupIdx != mothershipFg) {
-				continue;
-			}
-
-			g_collisionSweepEndX = cand->world_x;
-			g_collisionSweepEndY = cand->world_y;
-			g_collisionSweepEndZ = cand->world_z;
-			g_collisionSweepStartX = cand->mobj->prevWorldX;
-			g_collisionSweepStartY = cand->mobj->prevWorldY;
-			g_collisionSweepStartZ = cand->mobj->prevWorldZ;
-
-			ccraft = cand->mobj->pCraft;
-			if (ccraft->craftState != CRAFT_STATE_NORMAL) {
-				continue;
-			}
-
-			threshold = 0x2000;
-			if (cand->genusId == GENUS_Starship) {
-				threshold =
-					(g_missionFlightRuntimeState
-						 .teamGoalStatus[(uint16_t)g_players[playerIdx].playerIff][TEAM_GOAL_PRIMARY] != 1)
-						? 0x2000
-						: 0x4000;
-			}
-
-			ot = cand->objectType;
-#ifdef XWA_MODERN
-			/* While hangar settings apply, every mothership except the family
-			   base also offers the mirrored dock point, like the Calamari
-			   cruisers. */
-			if (ot == OBJ_CalamariCruiserNew || ot == OBJ_CalamariWinged ||
-				(XwaHangars_IsActive() && ot != OBJ_FamilyBase)) {
-#else
-			if (ot == OBJ_CalamariCruiserNew || ot == OBJ_CalamariWinged) {
-#endif
-				// Evaluate the mirrored (-X) docking offset first.
-				pai_RotateLocalVectorToWorldScratch(cand,
-													-g_modelDefs[ccraft->modelDefIndex].meshAttachData[5],
-													g_modelDefs[ccraft->modelDefIndex].meshAttachData[6],
-													g_modelDefs[ccraft->modelDefIndex].meshAttachData[7]);
-				g_collisionSweepEndX += g_rotatedX;
-				g_collisionSweepEndY += g_rotatedY;
-				g_collisionSweepEndZ += g_rotatedZ;
-				mirrorDist = collide_roughdistance3d_inline(g_collisionSweepEndX - g_collisionProbeWorldX,
-															g_collisionSweepEndY - g_collisionProbeWorldY,
-															g_collisionSweepEndZ - g_collisionProbeWorldZ);
-				if ((unsigned int)mirrorDist < threshold) {
-					g_hangarLaunchMirrorAttachOffsets = 1;
-					if (!g_players[playerIdx].pendingActionId) {
-						if (playerIdx == g_localPlayer) {
-							msg_emitInFlightMessage(MSG_HANGAR_TRACTOR, g_localPlayer);
-						}
-						g_players[playerIdx].pendingActionId = 2;
-						g_players[playerIdx].pendingActionParam = (int16_t)idx;
-						g_players[playerIdx].pendingActionTimer = 1888;
-					}
-				}
-				g_collisionSweepEndX -= g_rotatedX;
-				g_collisionSweepEndY -= g_rotatedY;
-				g_collisionSweepEndZ -= g_rotatedZ;
-			}
-
-			// Evaluate the primary (+X) docking offset.
-			pai_RotateLocalVectorToWorldScratch(cand, g_modelDefs[ccraft->modelDefIndex].meshAttachData[5],
-												g_modelDefs[ccraft->modelDefIndex].meshAttachData[6],
-												g_modelDefs[ccraft->modelDefIndex].meshAttachData[7]);
-			g_collisionSweepEndX += g_rotatedX;
-			g_collisionSweepEndY += g_rotatedY;
-			g_collisionSweepEndZ += g_rotatedZ;
-			dist = collide_roughdistance3d_inline(g_collisionSweepEndX - g_collisionProbeWorldX,
-												  g_collisionSweepEndY - g_collisionProbeWorldY,
-												  g_collisionSweepEndZ - g_collisionProbeWorldZ);
-			if ((unsigned int)dist < threshold) {
-				if (dist < mirrorDist) {
-					g_hangarLaunchMirrorAttachOffsets = 0;
-				}
-				if (!g_players[playerIdx].pendingActionId) {
-					if (playerIdx == g_localPlayer) {
-						msg_emitInFlightMessage(MSG_HANGAR_TRACTOR, g_localPlayer);
-					}
-					g_players[playerIdx].pendingActionId = 2;
-					g_players[playerIdx].pendingActionParam = (int16_t)idx;
-					g_players[playerIdx].pendingActionTimer = 1888;
-				}
-			}
-		}
-		*ioMirrorDist = mirrorDist;
-	}
-}
-
-// Offers the "ask about hyperspace" prompt when the player's craft is near a hyperbuoy designating a
-// reachable region and not already in or near hyperspace.
-static __inline void collide_HandleHyperBuoyPrompt(int playerIdx, unsigned int objIdx) {
-	unsigned int idx;
-
-	if (g_players[playerIdx].hyperspacePhase != 0 ||
-		g_players[playerIdx].hyperspaceRuntime.hyperBuoyPromptCooldown ||
-		g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] == 1) {
-		return;
-	}
-
-	for (idx = g_activeRegionObjectSlotStart; idx < g_activeRegionCraftObjectSlotEnd; ++idx) {
-		ObjectRecord* o = &g_objectTable[idx];
-		int region;
-		if (o->objectType == OBJ_None || o->genusId != GENUS_SatelliteBuoy) {
-			continue;
-		}
-
-		region = collide_GetHyperRegionDesignationForPlayer(objIdx, idx, 0);
-		if (!region) {
-			region = collide_GetHyperRegionDesignationForPlayer(objIdx, idx, 1);
-			if (!region) {
-				continue;
-			}
-		}
-
-		pai_ObjectRefUpdateApproxRangeScore(objIdx, idx);
-		if ((unsigned int)g_targetRangeScore < 0x6000 && !g_players[playerIdx].pendingActionId) {
-			int regionIdx = region - 16;
-			if (playerIdx == g_localPlayer) {
-				msg_addMessagePtr(0, g_missionHeader.body.regions[regionIdx].name);
-				msg_emitInFlightMessage(MSG_ASK_ABOUT_HYPER, g_localPlayer);
-			}
-			g_players[playerIdx].pendingActionId = 10;
-			g_players[playerIdx].pendingActionParam = (int16_t)regionIdx;
-			g_players[playerIdx].pendingActionTimer = 708;
-		}
-	}
-}
-
-// Mutual elastic-bump response between two small craft that touched without a hard ricochet. Pushes
-// each craft's heading away from the contact, sets per-craft roll impulse and force feedback, records
-// the opposing object in each craft's aiFlight.impactObjIdx, and plays the collision message/SFX. This
-// is a distinct routine from collide_applyCraftImpactBounce: it uses current (not previous) world
-// positions, quarter-speed scaling and 5x/100x roll tuning inside the Death Star, rather than the
-// bounce routine's clamped speed / collide_ComputeRollImpulse handling.
-static __inline void collide_ApplyCraftCraftBump(unsigned int srcObjIdx, unsigned int candObjIdx) {
-	int srcSpeed;
-	int candSpeed;
-	int yawMagnitude;
-	int16_t cosTerm;
-	int v115;
-	int relSpeed;
-	int signedRelSpeed;
-	int dx;
-	int dy;
-	int dz;
-	int dxSq;
-	int dySq;
-	int dzSq;
-	int distSq;
-	int impX, impY;
-	int16_t srcNewMoveX;
-	int16_t srcNewMoveY;
-	Q16Angle srcYawBefore;
-	int candRoll;
-	int srcRollMagnitude;
-	int16_t candNewMoveX;
-	int16_t candNewMoveY;
-	Q16Angle candYawBefore;
-
-	g_objectTable[srcObjIdx].mobj->pCraft->aiFlight.impactObjIdx = (uint16_t)candObjIdx;
-
-	srcSpeed = (int16_t)g_objectTable[srcObjIdx].mobj->speed;
-	candSpeed = (int16_t)g_objectTable[candObjIdx].mobj->speed;
-	if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_DEATH_STAR) {
-		srcSpeed >>= 2;
-		candSpeed >>= 2;
-	}
-
-	yawMagnitude = collide_FoldYawDeltaToQuarterTurn(
-		(uint16_t)(g_objectTable[candObjIdx].yaw - g_objectTable[srcObjIdx].yaw));
-	if (yawMagnitude < 0x4000) {
-		cosTerm = trig2_cosinewordmult(candSpeed, yawMagnitude);
-		v115 = srcSpeed - cosTerm;
-	} else {
-		cosTerm = trig2_cosinewordmult(candSpeed, yawMagnitude);
-		v115 = srcSpeed + cosTerm;
-	}
-	relSpeed = ((int16_t)v115 < 0) ? -v115 : v115;
-	signedRelSpeed = (int)(int16_t)relSpeed;
-
-	dx = g_objectTable[srcObjIdx].world_x - g_objectTable[candObjIdx].world_x;
-	dy = g_objectTable[srcObjIdx].world_y - g_objectTable[candObjIdx].world_y;
-	dz = g_objectTable[srcObjIdx].world_z - g_objectTable[candObjIdx].world_z;
-	dxSq = collide_MulWrap32(dx, dx);
-	dySq = collide_MulWrap32(dy, dy);
-	dzSq = collide_MulWrap32(dz, dz);
-	distSq = (int)((uint32_t)dxSq + (uint32_t)dySq + (uint32_t)dzSq);
-
-	if (distSq <= 50) {
-		impX = 0;
-		impY = 100;
-	} else {
-#ifdef XWA_MODERN
-		dx = collide_ScaleBy1000Wrap32(collide_MulWrap32(dx, signedRelSpeed));
-		dy = collide_ScaleBy1000Wrap32(collide_MulWrap32(dy, signedRelSpeed));
-#else
-		dx *= 1000 * signedRelSpeed;
-		dy = 1000 * signedRelSpeed * dy;
-#endif
-		impX = dx / distSq;
-		impY = dy / distSq;
-	}
-
-	// First half: deflect the source craft, and stamp the (transient) candidate pitch/roll + cache.
-	if (g_objectTable[srcObjIdx].mobj->moveVectorDirty) {
-		FVIEW_calcrotatemove(g_objectTable[srcObjIdx].pitch, g_objectTable[srcObjIdx].yaw,
-							 &g_objectTable[srcObjIdx]);
-	}
-	srcNewMoveX = collide_AddMoveComponentNoSignOverflow(g_objectTable[srcObjIdx].mobj->moveX, impX);
-	srcNewMoveY = collide_AddMoveComponentNoSignOverflow(g_objectTable[srcObjIdx].mobj->moveY, impY);
-
-	srcYawBefore = g_objectTable[srcObjIdx].yaw;
-	g_objectTable[srcObjIdx].yaw = trig2_arctan((int16_t)srcNewMoveX, (int16_t)srcNewMoveY);
-	g_objectTable[candObjIdx].pitch = trig2_w_arcsin(srcNewMoveX);
-
-	candRoll = 100 * relSpeed;
-	srcRollMagnitude = 100 * relSpeed;
-	if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_DEATH_STAR) {
-		candRoll = 5 * relSpeed;
-	}
-	if ((uint16_t)candRoll >= 0x8000) {
-		candRoll = 0x7FFF;
-	}
-	if ((uint16_t)srcYawBefore < g_objectTable[candObjIdx].yaw) {
-		candRoll = -candRoll;
-	}
-	g_objectTable[candObjIdx].mobj->rollImpulseRate = (int16_t)candRoll;
-	if (g_objectTable[candObjIdx].playerOwnerIdx == g_localPlayer) {
-		int16_t r = g_objectTable[candObjIdx].mobj->rollImpulseRate;
-		if (r < 0) {
-			ForceFeedback_PlayImpactEffect(270, -r);
-		} else {
-			ForceFeedback_PlayImpactEffect(90, r);
-		}
-	}
-	FVIEW_calcrotatemove(g_objectTable[candObjIdx].pitch, g_objectTable[candObjIdx].yaw,
-						 &g_objectTable[candObjIdx]);
-	FVIEW_calcrotateorient(g_objectTable[candObjIdx].roll, g_objectTable[candObjIdx].angleD,
-						   &g_objectTable[candObjIdx]);
-
-	g_objectTable[candObjIdx].mobj->pCraft->aiFlight.impactObjIdx = (uint16_t)srcObjIdx;
-
-	distSq = (int)((uint32_t)dxSq + (uint32_t)dySq + (uint32_t)dzSq);
-	if (distSq <= 50) {
-		impX = 0;
-		impY = 100;
-	} else {
-#ifdef XWA_MODERN
-		impX = collide_DivideWrap32(collide_ScaleBy1000Wrap32(collide_MulWrap32(dx, signedRelSpeed)), distSq);
-		impY = collide_DivideWrap32(collide_ScaleBy1000Wrap32(collide_MulWrap32(dy, signedRelSpeed)), distSq);
-#else
-		impX = dx * (1000 * signedRelSpeed) / distSq;
-		impY = dy * (1000 * signedRelSpeed) / distSq;
-#endif
-	}
-
-	// Second half: deflect the candidate craft and apply roll impulse to the source craft.
-	if (g_objectTable[candObjIdx].mobj->moveVectorDirty) {
-		FVIEW_calcrotatemove(g_objectTable[candObjIdx].pitch, g_objectTable[candObjIdx].yaw,
-							 &g_objectTable[candObjIdx]);
-	}
-	candNewMoveX = collide_AddMoveComponentNoSignOverflow(g_objectTable[candObjIdx].mobj->moveX, impX);
-	candNewMoveY = collide_AddMoveComponentNoSignOverflow(g_objectTable[candObjIdx].mobj->moveY, impY);
-
-	candYawBefore = g_objectTable[candObjIdx].yaw;
-	g_objectTable[candObjIdx].yaw = trig2_arctan((int16_t)candNewMoveX, (int16_t)candNewMoveY);
-	g_objectTable[candObjIdx].pitch = trig2_w_arcsin(candNewMoveX);
-	g_objectTable[candObjIdx].mobj->orientMatrixDirty = 1;
-	g_objectTable[candObjIdx].mobj->moveVectorDirty = 1;
-
-	if ((uint16_t)srcRollMagnitude >= 0x8000) {
-		srcRollMagnitude = 0x7FFF;
-	}
-	if ((uint16_t)candYawBefore < g_objectTable[srcObjIdx].yaw) {
-		srcRollMagnitude = -srcRollMagnitude;
-	}
-	g_objectTable[srcObjIdx].mobj->rollImpulseRate = (int16_t)srcRollMagnitude;
-	if (g_objectTable[srcObjIdx].playerOwnerIdx == g_localPlayer) {
-		int16_t r = g_objectTable[srcObjIdx].mobj->rollImpulseRate;
-		if (r < 0) {
-			ForceFeedback_PlayImpactEffect(270, -r);
-		} else {
-			ForceFeedback_PlayImpactEffect(90, r);
-		}
-	}
-	FVIEW_calcrotatemove(g_objectTable[srcObjIdx].pitch, g_objectTable[srcObjIdx].yaw,
-						 &g_objectTable[srcObjIdx]);
-	FVIEW_calcrotateorient(g_objectTable[srcObjIdx].roll, g_objectTable[srcObjIdx].angleD,
-						   &g_objectTable[srcObjIdx]);
-
-	msg_emitInFlightMessage(MSG_COLLISION, g_objectTable[srcObjIdx].playerOwnerIdx);
-	fsfx_PlaySound((GameRand2() & 1) + 50, (uint16_t)srcObjIdx,
-				   (unsigned int)g_objectTable[srcObjIdx].playerOwnerIdx);
-	fsfx_PlaySound((GameRand2() & 1) + 50, (uint16_t)candObjIdx,
-				   (unsigned int)g_objectTable[candObjIdx].playerOwnerIdx);
-}
-
-// Copies the latest collision impact plane (center + normal) from the glow-mark scratch globals into
-// the impact-effect globals consumed by ricochet/particle code.
-static __inline void collide_CaptureImpactPlane(void) {
-	g_collisionImpactEffectNormal.x = g_glowMarkScratchNormalVec->x;
-	g_collisionImpactEffectNormal.y = g_glowMarkScratchNormalVec->y;
-	g_collisionImpactEffectNormal.z = g_glowMarkScratchNormalVec->z;
-	g_collisionImpactEffectCenter.x = g_glowMarkPlaneScratch.center.x;
-	g_collisionImpactEffectCenter.y = g_glowMarkPlaneScratch.center.y;
-	g_collisionImpactEffectCenter.z = g_glowMarkPlaneScratch.center.z;
-}
-
-// Returns nonzero if the projectile hit landed on one of the target model's engine-glow meshes.
-static __inline int collide_HitMeshIsEngineGlow(ObjectTypeId targetType, uint16_t hitComponent) {
-	ModelDefIndex modelIdx = GetModelDefIndexFromType(targetType);
-	unsigned int i;
-	if (modelIdx == (ModelDefIndex)0xFFFF) {
-		return 0;
-	}
-	for (i = 0; i < g_modelDefs[modelIdx].engineGlowCount; ++i) {
-		if ((uint16_t)g_modelDefs[modelIdx].engineGlowMeshIdx[i] == hitComponent) {
-			return 1;
-		}
-	}
-	return 0;
-}
-
-static __inline uint8_t collide_GetProjectileWarheadClass(ObjectTypeId projectileType) {
-#ifdef XWA_MODERN
-	return laser_GetProjectileWarheadClass(projectileType) > 0;
-#else
-	return g_projectileWarheadClassByType[(uint16_t)projectileType - OBJ_LaserRebel];
-#endif
-}
-
+/* Handles the collisions of every object in the region. For a player's craft it also
+   handles the engine wash, the inspection of the target, and the offers to dock or to
+   enter hyperspace. */
 #ifndef XWA_MODERN
 #pragma optimize("y", off)
 #endif
 // FUNCTION: XWA 0x408DC0
-// Per-region flight object interaction pass (XWA's expanded successor of TIE's collide_collisions).
-// For every active object it handles player-facing inspection / departure-dock / hyperbuoy prompts,
-// refreshes and ages the MobileObjectProximityList, then dispatches each nearby object pair through the
-// swept collision tests, applying ricochets, craft-to-craft bumps, projectile hits, damage, explosions,
-// glow marks, particles, SFX, and mission scoring side effects.
 void collide_collisions(void) {
-	unsigned int objIdx;
 	unsigned int sourceObjIdx;
-	int mirrorDist = 0xFFFF;
+	unsigned int mirrorDist;
 
+	mirrorDist = 0xFFFF;
 	g_collideUpdateCollisionObjLink = 1;
-
-	for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_debrisObjectSlotStart; ++objIdx) {
-		ObjectRecord* obj;
-		MobileObject* mobj;
-		int playerOwnerIdx;
-		MobileObject* sm;
+	for (sourceObjIdx = g_activeRegionObjectSlotStart; sourceObjIdx < g_debrisObjectSlotStart;
+		 ++sourceObjIdx) {
 		MobileObjectProximityList* list;
-		int newOverflow;
-		uint8_t count;
-		int entryIdx;
-		sourceObjIdx = objIdx;
+		uint16_t entryIdx;
+		int playerIdx;
+
+#ifdef XWA_MODERN
+		/* Goes on with the projectiles after the last used craft slot. */
+		if (sourceObjIdx >= XwaCraftSlots_End() && sourceObjIdx < g_activeRegionCraftObjectSlotEnd) {
+			sourceObjIdx = g_activeRegionCraftObjectSlotEnd - 1;
+			continue;
+		}
+#endif
 		if (g_objectTable[sourceObjIdx].objectType == OBJ_None ||
 			g_objectTable[sourceObjIdx].genusId == GENUS_Explosion) {
 			continue;
 		}
 
-		mobj = g_objectTable[sourceObjIdx].mobj;
-		if (mobj && (g_objectTable[sourceObjIdx].world_x != mobj->prevWorldX ||
-					 g_objectTable[sourceObjIdx].world_y != mobj->prevWorldY ||
-					 g_objectTable[sourceObjIdx].world_z != mobj->prevWorldZ)) {
-			mobj->collisionObjIdx = 0xFFFF;
+		if (g_objectTable[sourceObjIdx].mobj &&
+			(g_objectTable[sourceObjIdx].world_x != g_objectTable[sourceObjIdx].mobj->prevWorldX ||
+			 g_objectTable[sourceObjIdx].world_y != g_objectTable[sourceObjIdx].mobj->prevWorldY ||
+			 g_objectTable[sourceObjIdx].world_z != g_objectTable[sourceObjIdx].mobj->prevWorldZ)) {
+			g_objectTable[sourceObjIdx].mobj->collisionObjIdx = 0xFFFF;
 		}
 
-		playerOwnerIdx = g_objectTable[sourceObjIdx].playerOwnerIdx;
-		if (playerOwnerIdx != -1 && !g_provingGroundsModeActive) {
-			if (g_players[playerOwnerIdx].hyperspacePhase == PLAYER_HYPERSPACE_OUTBOUND) {
+		playerIdx = g_objectTable[sourceObjIdx].playerOwnerIdx;
+		if (playerIdx != -1 && !g_provingGroundsModeActive) {
+			unsigned int targetObjIdx;
+
+			if (g_players[playerIdx].hyperspacePhase == PLAYER_HYPERSPACE_OUTBOUND) {
 				continue;
 			}
+
+			/* engine wash of the large craft near the player */
 #ifdef XWA_MODERN
 			if (!XwaMissionSettings_NoEngineWash() &&
-				g_gameTime > g_players[playerOwnerIdx].impactDamageCooldownTime) {
+				g_gameTime > g_players[playerIdx].impactDamageCooldownTime) {
 #else
-			if (g_gameTime > g_players[playerOwnerIdx].impactDamageCooldownTime) {
+			if (g_gameTime > g_players[playerIdx].impactDamageCooldownTime) {
 #endif
-				collide_RefreshPlayerEngineWash(sourceObjIdx, playerOwnerIdx);
+				unsigned int objIdx;
+
+				g_players[playerIdx].engineWashSourceObjIdx = -1;
+				g_players[playerIdx].engineWashStrength = 0;
+				g_players[playerIdx].impactDamageCooldownTime = g_gameTime + 29;
+				for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_activeRegionCraftObjectSlotEnd;
+					 ++objIdx) {
+					if (g_objectTable[objIdx].objectType != OBJ_None) {
+						CraftData* craft;
+
+						craft = g_objectTable[objIdx].mobj->pCraft;
+						if (craft && craft->workingSubsystems && craft->engineOutputScale &&
+							g_objectTable[objIdx].genusId >= GENUS_Freighter &&
+							g_objectTable[objIdx].genusId <= GENUS_Starship) {
+							collide_ApplyEngineWashDamage(sourceObjIdx, objIdx);
+						}
+					}
+				}
 			}
 
 			g_collisionProbeWorldX = g_objectTable[sourceObjIdx].world_x;
@@ -7282,285 +4548,699 @@ void collide_collisions(void) {
 			g_collisionSegmentStartWorldY = g_objectTable[sourceObjIdx].mobj->prevWorldY;
 			g_collisionSegmentStartWorldZ = g_objectTable[sourceObjIdx].mobj->prevWorldZ;
 
-			collide_HandleTargetInspection(playerOwnerIdx, sourceObjIdx);
-			collide_HandleDepartureDockPrompt(playerOwnerIdx, sourceObjIdx, &mirrorDist);
-			collide_HandleHyperBuoyPrompt(playerOwnerIdx, sourceObjIdx);
+			/* inspection of the player's target */
+			targetObjIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
+			if (targetObjIdx >= (unsigned int)g_activeRegionObjectSlotStart &&
+				targetObjIdx < g_activeRegionCraftObjectSlotEnd &&
+				g_objectTable[targetObjIdx].objectType != OBJ_None &&
+				g_objectTable[targetObjIdx].genusId != GENUS_Explosion) {
+				CraftData* targetCraft;
+
+				g_collisionSweepEndX = g_objectTable[targetObjIdx].world_x;
+				g_collisionSweepEndY = g_objectTable[targetObjIdx].world_y;
+				g_collisionSweepEndZ = g_objectTable[targetObjIdx].world_z;
+				g_collisionSweepStartX = g_objectTable[targetObjIdx].mobj->prevWorldX;
+				g_collisionSweepStartY = g_objectTable[targetObjIdx].mobj->prevWorldY;
+				g_collisionSweepStartZ = g_objectTable[targetObjIdx].mobj->prevWorldZ;
+				g_approxDist = collide_roughdistance3d(g_collisionProbeWorldX - g_collisionSweepEndX,
+													   g_collisionProbeWorldY - g_collisionSweepEndY,
+													   g_collisionProbeWorldZ - g_collisionSweepEndZ);
+				targetCraft = g_objectTable[targetObjIdx].mobj->pCraft;
+				if (targetCraft->craftState != CRAFT_STATE_DYING &&
+					targetCraft->craftState != CRAFT_STATE_DESTROYED &&
+					(int8_t)targetCraft->iffVisibility[g_objectTable[sourceObjIdx].mobj->team] < 1) {
+					unsigned int inspectRange;
+
+					inspectRange =
+						4u * (unsigned int)g_objectTypes[(uint16_t)g_objectTable[targetObjIdx].objectType]
+								 .maxBoundsExtent;
+					if (inspectRange < 0x2800u) {
+						inspectRange = 0x2800u;
+					}
+					if (inspectRange > 0xA000u) {
+						inspectRange = 0xA000u;
+					}
+
+					if ((unsigned int)g_approxDist < inspectRange) {
+						uint8_t inspectLevel;
+						int teamIdx;
+						uint16_t flightGroupIdx;
+						int specialCargoFlag;
+						int goalScore;
+						int inspectGoalMatch;
+
+						inspectLevel = 0;
+						for (teamIdx = 0; teamIdx < 10; ++teamIdx) {
+							if ((int8_t)targetCraft->iffVisibility[teamIdx] > (int)inspectLevel) {
+								inspectLevel = targetCraft->iffVisibility[teamIdx];
+							}
+						}
+						++inspectLevel;
+						targetCraft->iffVisibility[(uint16_t)g_players[playerIdx].playerIff] = inspectLevel;
+
+						specialCargoFlag = 0;
+						++g_missionFlightRuntimeState
+							  .teamFgCounters[TEAM_FG_COUNTER_INSPECTED]
+											 [(uint16_t)g_players[playerIdx].playerIff]
+											 [g_objectTable[targetObjIdx].flightGroupIdx];
+						flightGroupIdx = g_objectTable[targetObjIdx].flightGroupIdx;
+						++g_missionFgStats[flightGroupIdx].outcomeCount[8];
+						++g_missionFgStats[flightGroupIdx]
+							  .teamInspected[(uint16_t)g_players[playerIdx].playerIff];
+						++g_players[playerIdx].perMissionKills.field2;
+						if (g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft ==
+							targetCraft->waveNumber) {
+							g_missionFgStats[flightGroupIdx].specialCargoOutcome[8] = 1;
+							specialCargoFlag = 1;
+							++g_missionFgStats[flightGroupIdx]
+								  .teamSpecialCargoInspected[(uint16_t)g_players[playerIdx].playerIff];
+							++g_players[playerIdx].perMissionKills.numSpecialInspected;
+						}
+						goalScore = Mission_ApplyFlightGroupGoalScore(
+							5, g_objectTable[targetObjIdx].flightGroupIdx, playerIdx, inspectLevel - 1,
+							specialCargoFlag, (uint16_t)g_players[playerIdx].playerIff);
+
+						inspectGoalMatch = 0;
+						if (flightGroupIdx < (int16_t)g_missionHeader.numFlightGroups) {
+							int goalIdx;
+
+							for (goalIdx = 0; goalIdx < 8; ++goalIdx) {
+								if (g_missionFlightGroups[flightGroupIdx]
+										.fg.fgGoals[goalIdx]
+										.payload.enabledForTeam[(uint16_t)g_players[playerIdx].playerIff] &&
+									(g_missionFlightGroups[flightGroupIdx]
+											 .fg.fgGoals[goalIdx]
+											 .payload.condition == 5 ||
+									 (g_missionFlightGroups[flightGroupIdx]
+											  .fg.fgGoals[goalIdx]
+											  .payload.amount == 6 &&
+									  (specialCargoFlag ||
+									   !g_missionFgStats[flightGroupIdx].specialCargoOutcome[8]))) &&
+									(g_missionFlightGroups[flightGroupIdx]
+											 .fg.fgGoals[goalIdx]
+											 .payload.argument == 0 ||
+									 g_missionFlightGroups[flightGroupIdx]
+											 .fg.fgGoals[goalIdx]
+											 .payload.argument == 2)) {
+									inspectGoalMatch = 1;
+								}
+							}
+						}
+						if (inspectGoalMatch && playerIdx == g_localPlayer) {
+							if (specialCargoFlag) {
+								msg_emitInFlightMessage(MSG_TARGET_INSPECT_SPC, g_localPlayer);
+							} else {
+								msg_emitInFlightMessage(MSG_TARGET_INSPECT_CMP, g_localPlayer);
+							}
+							g_playerFlightTransientTimers[g_localPlayer].targetDescriptionRefreshTimer = 944;
+						}
+						if ((inspectGoalMatch || g_objectTable[targetObjIdx].genusId != 0 ||
+							 (!g_flightLocatePlayersEnabled &&
+							  g_objectTable[targetObjIdx].playerOwnerIdx != -1)) &&
+							playerIdx == g_localPlayer) {
+							msg_emitCraftMessage(targetObjIdx, targetCraft, 150);
+							fsfx_PlaySound(69, g_players[g_localPlayer].objectIndex, g_localPlayer);
+							if (goalScore && g_flightPlayerCount > 1 &&
+								(g_missionHeader.body.missionType == XWA_MISSION_TYPE_QUICK_START ||
+								 g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH)) {
+								g_msgArgTable[0] = (uint16_t)(inspectLevel + 385);
+								msg_emitInFlightMessage(MSG_INSPECT_PLACE, g_localPlayer);
+							}
+						}
+					} else if ((unsigned int)g_approxDist < 6u * inspectRange) {
+						if (targetCraft->iffVisibility[(uint16_t)g_players[playerIdx].playerIff] != 0) {
+							uint16_t flightGroupIdx;
+
+							targetCraft->iffVisibility[(uint16_t)g_players[playerIdx].playerIff] = 0;
+							flightGroupIdx = g_objectTable[targetObjIdx].flightGroupIdx;
+							++g_missionFgStats[flightGroupIdx].outcomeCount[29];
+							++g_missionFgStats[flightGroupIdx]
+								  .teamPartiallyInspected[(uint16_t)g_players[playerIdx].playerIff];
+							if (g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft ==
+								targetCraft->waveNumber) {
+								g_missionFgStats[flightGroupIdx].specialCargoOutcome[29] = 1;
+								++g_missionFgStats[flightGroupIdx].teamSpecialCargoPartiallyInspected
+									  [(uint16_t)g_players[playerIdx].playerIff];
+							}
+							if (playerIdx == g_localPlayer) {
+								fsfx_PlaySound(69, g_players[g_localPlayer].objectIndex, g_localPlayer);
+							}
+						}
+					}
+				}
+			}
+
+			/* docking with the departure mothership */
+			if (g_objectTable[sourceObjIdx].mobj->framesAlive >= 15u &&
+				!g_players[playerIdx].inputDisabledFlag) {
+				uint16_t mothershipIdx;
+
+				for (mothershipIdx = 0; mothershipIdx < 2; ++mothershipIdx) {
+					uint16_t mothershipFgIdx;
+					unsigned int objIdx;
+
+					if (mothershipIdx == 0) {
+						if (g_missionFlightGroups[g_objectTable[sourceObjIdx].flightGroupIdx]
+									.fg.departMethod == 0 ||
+							g_missionFlightGroups[g_objectTable[sourceObjIdx].flightGroupIdx]
+									.fg.departMethod == 2) {
+							continue;
+						}
+						mothershipFgIdx = g_missionFlightGroups[g_objectTable[sourceObjIdx].flightGroupIdx]
+											  .fg.departureMothership;
+					} else {
+						if (!g_missionFlightGroups[g_objectTable[sourceObjIdx].flightGroupIdx]
+								 .fg.alternateMothershipUsed) {
+							continue;
+						}
+						mothershipFgIdx = g_missionFlightGroups[g_objectTable[sourceObjIdx].flightGroupIdx]
+											  .fg.alternateMothership;
+					}
+
+					for (objIdx = g_activeRegionObjectSlotStart;
+#ifdef XWA_MODERN
+						 objIdx < XwaCraftSlots_End();
+#else
+						 objIdx < g_activeRegionCraftObjectSlotEnd;
+#endif
+						 ++objIdx) {
+						CraftData* craft;
+						unsigned int dockRange;
+						unsigned int dist;
+
+						if (g_objectTable[objIdx].objectType == OBJ_None ||
+							g_objectTable[objIdx].genusId == GENUS_Explosion ||
+							g_objectTable[objIdx].flightGroupIdx != mothershipFgIdx) {
+							continue;
+						}
+
+						g_collisionSweepEndX = g_objectTable[objIdx].world_x;
+						g_collisionSweepEndY = g_objectTable[objIdx].world_y;
+						g_collisionSweepEndZ = g_objectTable[objIdx].world_z;
+						g_collisionSweepStartX = g_objectTable[objIdx].mobj->prevWorldX;
+						g_collisionSweepStartY = g_objectTable[objIdx].mobj->prevWorldY;
+						g_collisionSweepStartZ = g_objectTable[objIdx].mobj->prevWorldZ;
+						craft = g_objectTable[objIdx].mobj->pCraft;
+						if (craft->craftState != CRAFT_STATE_NORMAL) {
+							continue;
+						}
+
+						if (g_objectTable[objIdx].genusId == GENUS_Starship) {
+							dockRange = g_missionFlightRuntimeState
+													.teamGoalStatus[(uint16_t)g_players[playerIdx].playerIff]
+																   [TEAM_GOAL_PRIMARY] == 1
+											? 0x4000
+											: 0x2000;
+						} else {
+							dockRange = 0x2000;
+						}
+
+#ifdef XWA_MODERN
+						/* While hangar settings apply, every mothership except the family
+						   base also offers the mirrored dock point, like the Calamari
+						   cruisers. */
+						if (g_objectTable[objIdx].objectType == OBJ_CalamariCruiserNew ||
+							g_objectTable[objIdx].objectType == OBJ_CalamariWinged ||
+							(XwaHangars_IsActive() && g_objectTable[objIdx].objectType != OBJ_FamilyBase)) {
+#else
+						if (g_objectTable[objIdx].objectType == OBJ_CalamariCruiserNew ||
+							g_objectTable[objIdx].objectType == OBJ_CalamariWinged) {
+#endif
+							/* the dock point on the other side */
+							pai_RotateLocalVectorToWorldScratch(
+								&g_objectTable[objIdx], -g_modelDefs[craft->modelDefIndex].meshAttachData[5],
+								g_modelDefs[craft->modelDefIndex].meshAttachData[6],
+								g_modelDefs[craft->modelDefIndex].meshAttachData[7]);
+							g_collisionSweepEndX += g_rotatedX;
+							g_collisionSweepEndY += g_rotatedY;
+							g_collisionSweepEndZ += g_rotatedZ;
+							mirrorDist =
+								collide_roughdistance3d(g_collisionSweepEndX - g_collisionProbeWorldX,
+														g_collisionSweepEndY - g_collisionProbeWorldY,
+														g_collisionSweepEndZ - g_collisionProbeWorldZ);
+							if (mirrorDist < dockRange) {
+								g_hangarLaunchMirrorAttachOffsets = 1;
+								if (!g_players[playerIdx].pendingActionId) {
+									if (playerIdx == g_localPlayer) {
+										msg_emitInFlightMessage(MSG_HANGAR_TRACTOR, g_localPlayer);
+									}
+									g_players[playerIdx].pendingActionId = 2;
+									g_players[playerIdx].pendingActionParam = (int16_t)objIdx;
+									g_players[playerIdx].pendingActionTimer = 1888;
+								}
+							}
+							g_collisionSweepEndX -= g_rotatedX;
+							g_collisionSweepEndY -= g_rotatedY;
+							g_collisionSweepEndZ -= g_rotatedZ;
+						}
+
+						pai_RotateLocalVectorToWorldScratch(
+							&g_objectTable[objIdx], g_modelDefs[craft->modelDefIndex].meshAttachData[5],
+							g_modelDefs[craft->modelDefIndex].meshAttachData[6],
+							g_modelDefs[craft->modelDefIndex].meshAttachData[7]);
+						g_collisionSweepEndX += g_rotatedX;
+						g_collisionSweepEndY += g_rotatedY;
+						g_collisionSweepEndZ += g_rotatedZ;
+						dist = collide_roughdistance3d(g_collisionSweepEndX - g_collisionProbeWorldX,
+													   g_collisionSweepEndY - g_collisionProbeWorldY,
+													   g_collisionSweepEndZ - g_collisionProbeWorldZ);
+						if (dist < dockRange) {
+							if (dist < mirrorDist) {
+								g_hangarLaunchMirrorAttachOffsets = 0;
+							}
+							if (!g_players[playerIdx].pendingActionId) {
+								if (playerIdx == g_localPlayer) {
+									msg_emitInFlightMessage(MSG_HANGAR_TRACTOR, g_localPlayer);
+								}
+								g_players[playerIdx].pendingActionId = 2;
+								g_players[playerIdx].pendingActionParam = (int16_t)objIdx;
+								g_players[playerIdx].pendingActionTimer = 1888;
+							}
+						}
+					}
+				}
+			}
+
+			/* hyperspace buoys */
+			if (g_players[playerIdx].hyperspacePhase == 0 &&
+				!g_players[playerIdx].hyperspaceRuntime.hyperBuoyPromptCooldown &&
+				g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] != 1) {
+				unsigned int buoyObjIdx;
+
+				for (buoyObjIdx = g_activeRegionObjectSlotStart;
+#ifdef XWA_MODERN
+					 buoyObjIdx < XwaCraftSlots_End();
+#else
+					 buoyObjIdx < g_activeRegionCraftObjectSlotEnd;
+#endif
+					 ++buoyObjIdx) {
+					if (g_objectTable[buoyObjIdx].objectType != OBJ_None &&
+						g_objectTable[buoyObjIdx].genusId == GENUS_SatelliteBuoy) {
+						int regionIdx;
+
+						regionIdx = collide_GetHyperRegionDesignationForPlayer(sourceObjIdx, buoyObjIdx, 0);
+						if (!regionIdx) {
+							regionIdx =
+								collide_GetHyperRegionDesignationForPlayer(sourceObjIdx, buoyObjIdx, 1);
+						}
+						if (regionIdx) {
+							pai_ObjectRefUpdateApproxRangeScore(sourceObjIdx, buoyObjIdx);
+							if ((unsigned int)g_targetRangeScore < 0x6000 &&
+								!g_players[playerIdx].pendingActionId) {
+								regionIdx -= 16;
+								if (playerIdx == g_localPlayer) {
+									msg_addMessagePtr(0, g_missionHeader.body.regions[regionIdx].name);
+									msg_emitInFlightMessage(MSG_ASK_ABOUT_HYPER, g_localPlayer);
+								}
+								g_players[playerIdx].pendingActionId = 10;
+								g_players[playerIdx].pendingActionParam = (int16_t)regionIdx;
+								g_players[playerIdx].pendingActionTimer = 708;
+							}
+						}
+					}
+				}
+			}
 		}
 
-		// LABEL_176: refresh and age this object's proximity candidate list.
-		sm = g_objectTable[sourceObjIdx].mobj;
-		if (!sm) {
+		if (!g_objectTable[sourceObjIdx].mobj) {
 			continue;
 		}
-		list = &sm->proximityList;
-		newOverflow = list->overflowScore - (uint16_t)g_elapsedTicks;
-		list->overflowScore = newOverflow;
-		if (newOverflow <= 0) {
+		list = &g_objectTable[sourceObjIdx].mobj->proximityList;
+		list->overflowScore -= (uint16_t)g_elapsedTicks;
+		if (list->overflowScore <= 0) {
 			list->overflowScore = 0x7FFF;
 			collide_RefreshMobileObjectProximityCandidates(list, sourceObjIdx);
 		}
 
-		count = list->count;
-		if (count == 0) {
-			continue;
-		}
-
-		obj = &g_objectTable[sourceObjIdx];
-		entryIdx = 0;
-		while (1) {
-			uint16_t entrySlot = (uint16_t)entryIdx;
-			unsigned int candIdx = list->objIdx[entrySlot];
-			ObjectRecord* cand = &g_objectTable[candIdx];
-			ObjectTypeId candType = cand->objectType;
-			ModelGenusId candGenus;
-			MobileObject* candMobj;
-			int srcOwner;
+		for (entryIdx = 0; entryIdx < list->count; ++entryIdx) {
+			unsigned int candIdx;
 			int hitComponent;
-			MobileObject* cm;
 			int isRicochet;
 			int doRicochet;
-			int allowModelSweep;
-			int hitRadius;
-			ModelGenusId dg;
-			ModelGenusId cg;
-			unsigned int hitTarget;
-			unsigned int attacker;
-			ObjectTypeId srcType;
-			MobileObject* am2;
-			ObjectTypeId projType;
-			CraftData* candCraft;
-			int placeMark;
-			ObjectMeshTextureLayerBlock* patch;
+			int count;
+			int i;
 
-			candGenus = cand->genusId;
-			if (candType == OBJ_None || candGenus == GENUS_Explosion || candType == OBJ_NavBuoy3 ||
-				candType == OBJ_HyperBuoy) {
-				collide_RemoveProximityEntry(list, candIdx);
+			candIdx = list->objIdx[entryIdx];
+			if (g_objectTable[candIdx].objectType == OBJ_None ||
+				g_objectTable[candIdx].genusId == GENUS_Explosion ||
+				g_objectTable[candIdx].objectType == OBJ_NavBuoy3 ||
+				g_objectTable[candIdx].objectType == OBJ_HyperBuoy) {
+				count = list->count;
+				for (i = 0; i < count; ++i) {
+					if (list->objIdx[i] == candIdx) {
+						break;
+					}
+				}
+				if (i != count) {
+					for (++i; i < list->count; ++i) {
+						list->objIdx[i - 1] = list->objIdx[i];
+						list->score[i - 1] = list->score[i];
+					}
+					--list->count;
+				}
 				--entryIdx;
-				goto advance;
+				continue;
 			}
 
-			// Skip freshly-spawned non-projectile candidates unless the owner is a projectile.
-			if (!(g_provingGroundsModeActive || (candMobj = cand->mobj) == NULL ||
-				  candMobj->framesAlive >= 3u || candGenus == GENUS_PlayerProjectile)) {
-				if (candGenus != GENUS_NpcProjectile) {
-					ModelGenusId sg = obj->genusId;
-					if (sg != GENUS_PlayerProjectile && sg != GENUS_NpcProjectile) {
-						goto advance;
-					}
-				}
+			/* A craft that just appeared can only be hit by a projectile. */
+			if (!g_provingGroundsModeActive && g_objectTable[candIdx].mobj &&
+				g_objectTable[candIdx].mobj->framesAlive < 3u &&
+				g_objectTable[candIdx].genusId != GENUS_PlayerProjectile &&
+				g_objectTable[candIdx].genusId != GENUS_NpcProjectile &&
+				g_objectTable[sourceObjIdx].genusId != GENUS_PlayerProjectile &&
+				g_objectTable[sourceObjIdx].genusId != GENUS_NpcProjectile) {
+				continue;
 			}
 
-			list->score[entrySlot] -= (uint16_t)g_elapsedTicks;
-			if (list->score[entrySlot] > 0) {
-				goto advance;
+			list->score[entryIdx] -= (uint16_t)g_elapsedTicks;
+			if (list->score[entryIdx] > 0) {
+				continue;
 			}
 
-			if (!g_provingGroundsModeActive && obj->mobj->framesAlive < 3u) {
-				ModelGenusId sg = obj->genusId;
-				if (sg != GENUS_PlayerProjectile && sg != GENUS_NpcProjectile) {
-					ModelGenusId cg = cand->genusId;
-					if (cg != GENUS_PlayerProjectile && cg != GENUS_NpcProjectile) {
-						goto reinsert;
-					}
-				}
+			if (!g_provingGroundsModeActive && g_objectTable[sourceObjIdx].mobj->framesAlive < 3u &&
+				g_objectTable[sourceObjIdx].genusId != GENUS_PlayerProjectile &&
+				g_objectTable[sourceObjIdx].genusId != GENUS_NpcProjectile &&
+				g_objectTable[candIdx].genusId != GENUS_PlayerProjectile &&
+				g_objectTable[candIdx].genusId != GENUS_NpcProjectile) {
+				collide_InsertMobileObjectProximityCandidate(list, (uint16_t)sourceObjIdx, candIdx);
+				continue;
 			}
 
-			srcOwner = obj->playerOwnerIdx;
-			if (srcOwner != -1) {
-				// Owner is a player-controlled craft.
-				CraftData* srcCraft = obj->mobj->pCraft;
-				if (candIdx == srcCraft->aiFlight.impactObjIdx) {
-					goto reinsert;
+			playerIdx = g_objectTable[sourceObjIdx].playerOwnerIdx;
+			if (playerIdx != -1) {
+				CraftData* sourceCraft;
+
+				sourceCraft = g_objectTable[sourceObjIdx].mobj->pCraft;
+				if (candIdx == sourceCraft->aiFlight.impactObjIdx) {
+					collide_InsertMobileObjectProximityCandidate(list, (uint16_t)sourceObjIdx, candIdx);
+					continue;
 				}
-				if (candIdx == srcCraft->carriedObjectIndex || candIdx == srcCraft->lastReleasedObjectIdx ||
-					candIdx == srcCraft->linkedPrevObjectIdx || candIdx == srcCraft->nextLinkObjectIdx) {
-					goto advance;
+				if (candIdx == sourceCraft->carriedObjectIndex ||
+					candIdx == sourceCraft->lastReleasedObjectIdx ||
+					candIdx == sourceCraft->linkedPrevObjectIdx ||
+					candIdx == sourceCraft->nextLinkObjectIdx) {
+					continue;
 				}
-				if (g_players[srcOwner].inputDisabledFlag &&
-					candIdx == pai_GetEffectiveAIController(srcCraft)->targetObjIdx) {
-					goto advance;
+				if (g_players[playerIdx].inputDisabledFlag &&
+					candIdx == pai_GetEffectiveAIController(sourceCraft)->targetObjIdx) {
+					continue;
 				}
 
-				g_collisionProbeWorldX = obj->world_x;
-				g_collisionProbeWorldY = obj->world_y;
-				g_collisionProbeWorldZ = obj->world_z;
-				g_collisionSegmentStartWorldX = obj->mobj->prevWorldX;
-				g_collisionSegmentStartWorldY = obj->mobj->prevWorldY;
-				g_collisionSegmentStartWorldZ = obj->mobj->prevWorldZ;
+				g_collisionProbeWorldX = g_objectTable[sourceObjIdx].world_x;
+				g_collisionProbeWorldY = g_objectTable[sourceObjIdx].world_y;
+				g_collisionProbeWorldZ = g_objectTable[sourceObjIdx].world_z;
+				g_collisionSegmentStartWorldX = g_objectTable[sourceObjIdx].mobj->prevWorldX;
+				g_collisionSegmentStartWorldY = g_objectTable[sourceObjIdx].mobj->prevWorldY;
+				g_collisionSegmentStartWorldZ = g_objectTable[sourceObjIdx].mobj->prevWorldZ;
 
-				cm = cand->mobj;
-				if (cm) {
-					CraftData* candCraft = cm->pCraft;
-					if (candCraft) {
-						AiController* ctrl = pai_GetEffectiveAIController(candCraft);
-						if (!strcmp(g_planTable[ctrl->currentPlanId].name, "boardtogivepln") &&
-							ctrl->targetObjIdx == sourceObjIdx) {
-							goto reinsert;
+				if (g_objectTable[candIdx].mobj) {
+					if (g_objectTable[candIdx].mobj->pCraft) {
+						AiController* ai;
+
+						ai = pai_GetEffectiveAIController(g_objectTable[candIdx].mobj->pCraft);
+						if (strcmp(g_planTable[ai->currentPlanId].name, "boardtogivepln") == 0 &&
+							ai->targetObjIdx == sourceObjIdx) {
+							collide_InsertMobileObjectProximityCandidate(list, (uint16_t)sourceObjIdx,
+																		 candIdx);
+							continue;
 						}
 					}
 
-					g_collisionSweepEndX = cand->world_x;
-					g_collisionSweepEndY = cand->world_y;
-					g_collisionSweepEndZ = cand->world_z;
-					g_collisionSweepStartX = cand->mobj->prevWorldX;
-					g_collisionSweepStartY = cand->mobj->prevWorldY;
-					g_collisionSweepStartZ = cand->mobj->prevWorldZ;
-
+					g_collisionSweepEndX = g_objectTable[candIdx].world_x;
+					g_collisionSweepEndY = g_objectTable[candIdx].world_y;
+					g_collisionSweepEndZ = g_objectTable[candIdx].world_z;
+					g_collisionSweepStartX = g_objectTable[candIdx].mobj->prevWorldX;
+					g_collisionSweepStartY = g_objectTable[candIdx].mobj->prevWorldY;
+					g_collisionSweepStartZ = g_objectTable[candIdx].mobj->prevWorldZ;
 					hitComponent = (int)collide_lasercraftcollide(sourceObjIdx, candIdx);
-					collide_CaptureImpactPlane();
-					if ((uint16_t)hitComponent == 0) {
-						goto finalize;
-					}
+					g_collisionImpactEffectNormal = *g_glowMarkScratchNormalVec;
+					g_collisionImpactEffectCenter = g_glowMarkPlaneScratch.center;
+					if ((uint16_t)hitComponent) {
+						if (g_provingGroundsModeActive) {
+							doRicochet = Yard_HandleChallengeObjectCollision((uint16_t)sourceObjIdx,
+																			 (uint16_t)candIdx, hitComponent);
+							isRicochet = 1;
+						} else {
+							int allowModelSweep;
+							int hitRadius;
 
-					if (g_provingGroundsModeActive) {
-						doRicochet = Yard_HandleChallengeObjectCollision(sourceObjIdx, candIdx, hitComponent);
-						isRicochet = 1;
-					} else {
-						int allowModelSweep;
-						int hitRadius = collide_GetSweptHitRadius(sourceObjIdx, candIdx, &allowModelSweep);
-						isRicochet = 1;
-						if ((!allowModelSweep || hitRadius < 1095) && cand->objectType != OBJ_ContainerGem) {
-							ModelGenusId cg = cand->genusId;
-							if (cg != GENUS_DeathStarTunnelSegment &&
-								(cg != GENUS_PilotDroid || !g_provingGroundsModeActive) &&
-								cg != GENUS_SalvageJunk) {
-								isRicochet = 0;
+							hitRadius = collide_GetSweptHitRadius(sourceObjIdx, candIdx, &allowModelSweep);
+							isRicochet = (allowModelSweep && hitRadius >= 1095) ||
+										 g_objectTable[candIdx].objectType == OBJ_ContainerGem ||
+										 g_objectTable[candIdx].genusId == GENUS_DeathStarTunnelSegment ||
+										 (g_objectTable[candIdx].genusId == GENUS_PilotDroid &&
+										  g_provingGroundsModeActive) ||
+										 g_objectTable[candIdx].genusId == GENUS_SalvageJunk;
+							doRicochet = isRicochet;
+						}
+
+						if (isRicochet) {
+							if (doRicochet) {
+								collide_applySurfaceRicochet(sourceObjIdx, candIdx);
+							}
+						} else {
+							if (g_objectTable[candIdx].genusId == GENUS_Fighter ||
+								g_objectTable[candIdx].genusId == GENUS_Transport ||
+								g_objectTable[candIdx].genusId == GENUS_PilotDroid ||
+								g_objectTable[candIdx].genusId == GENUS_WeaponEmplacement ||
+								g_objectTable[candIdx].genusId == GENUS_Utility) {
+								int16_t sourceSpeed;
+								int16_t candSpeed;
+								uint16_t yawDelta;
+								int16_t relSpeed;
+								int dx;
+								int dy;
+								int dz;
+								int dxSq;
+								int dySq;
+								int dzSq;
+								int distSq;
+								int16_t newMoveX;
+								int16_t newMoveY;
+								Q16Angle yawBefore;
+								int sourceRoll;
+								int candRoll;
+
+								sourceCraft->aiFlight.impactObjIdx = (uint16_t)candIdx;
+								sourceSpeed = g_objectTable[sourceObjIdx].mobj->speed;
+								candSpeed = g_objectTable[candIdx].mobj->speed;
+								if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_DEATH_STAR) {
+									sourceSpeed >>= 2;
+									candSpeed >>= 2;
+								}
+								yawDelta =
+									(uint16_t)(g_objectTable[candIdx].yaw - g_objectTable[sourceObjIdx].yaw);
+								if (yawDelta >= 0x8000u) {
+									yawDelta = (uint16_t)-yawDelta;
+								}
+								if (yawDelta > 0x4000u) {
+									yawDelta = (uint16_t)(0x8000u - yawDelta);
+								}
+								if (yawDelta < 0x4000u) {
+									relSpeed =
+										(int16_t)(sourceSpeed - trig2_cosinewordmult(candSpeed, yawDelta));
+								} else {
+									relSpeed =
+										(int16_t)(sourceSpeed + trig2_cosinewordmult(candSpeed, yawDelta));
+								}
+								if (relSpeed < 0) {
+									relSpeed = (int16_t)-relSpeed;
+								}
+
+								/* Unsigned, because these products can wrap around. */
+								dx = g_objectTable[sourceObjIdx].world_x - g_objectTable[candIdx].world_x;
+								dy = g_objectTable[sourceObjIdx].world_y - g_objectTable[candIdx].world_y;
+								dz = g_objectTable[sourceObjIdx].world_z - g_objectTable[candIdx].world_z;
+								dxSq = (int)((unsigned int)dx * dx);
+								dySq = (int)((unsigned int)dy * dy);
+								dzSq = (int)((unsigned int)dz * dz);
+
+								/* first the source craft */
+								distSq = (int)((unsigned int)dzSq + dySq + dxSq);
+								if (distSq > 50) {
+									dx = (int)((unsigned int)dx * relSpeed * 1000);
+									newMoveX = (int16_t)(dx / distSq);
+									dy = (int)((unsigned int)dy * relSpeed * 1000);
+									newMoveY = (int16_t)(dy / distSq);
+								} else {
+									newMoveX = 0;
+									newMoveY = 100;
+								}
+								if (g_objectTable[sourceObjIdx].mobj->moveVectorDirty) {
+									FVIEW_calcrotatemove(g_objectTable[sourceObjIdx].pitch,
+														 g_objectTable[sourceObjIdx].yaw,
+														 &g_objectTable[sourceObjIdx]);
+								}
+								newMoveX += g_objectTable[sourceObjIdx].mobj->moveX;
+								if ((newMoveX ^ g_objectTable[sourceObjIdx].mobj->moveX) & 0x8000) {
+									newMoveX = g_objectTable[sourceObjIdx].mobj->moveX;
+								}
+								newMoveY += g_objectTable[sourceObjIdx].mobj->moveY;
+								if ((newMoveY ^ g_objectTable[sourceObjIdx].mobj->moveY) & 0x8000) {
+									newMoveY = g_objectTable[sourceObjIdx].mobj->moveY;
+								}
+								yawBefore = g_objectTable[sourceObjIdx].yaw;
+								g_objectTable[sourceObjIdx].yaw = trig2_arctan(newMoveX, newMoveY);
+								/* The original sets the other craft's pitch here. */
+								g_objectTable[candIdx].pitch = trig2_w_arcsin(newMoveX);
+								sourceRoll = 100 * relSpeed;
+								candRoll = sourceRoll;
+								if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_DEATH_STAR) {
+									candRoll = 5 * relSpeed;
+								}
+								if ((uint16_t)candRoll >= 0x8000u) {
+									candRoll = 0x7FFF;
+								}
+								if ((uint16_t)yawBefore < (uint16_t)g_objectTable[candIdx].yaw) {
+									candRoll = -candRoll;
+								}
+								g_objectTable[candIdx].mobj->rollImpulseRate = (int16_t)candRoll;
+								if (g_objectTable[candIdx].playerOwnerIdx == g_localPlayer) {
+									if (g_objectTable[candIdx].mobj->rollImpulseRate < 0) {
+										ForceFeedback_PlayImpactEffect(
+											270, -g_objectTable[candIdx].mobj->rollImpulseRate);
+									} else {
+										ForceFeedback_PlayImpactEffect(
+											90, g_objectTable[candIdx].mobj->rollImpulseRate);
+									}
+								}
+								FVIEW_calcrotatemove(g_objectTable[candIdx].pitch, g_objectTable[candIdx].yaw,
+													 &g_objectTable[candIdx]);
+								FVIEW_calcrotateorient(g_objectTable[candIdx].roll,
+													   g_objectTable[candIdx].angleD,
+													   &g_objectTable[candIdx]);
+								g_objectTable[candIdx].mobj->pCraft->aiFlight.impactObjIdx =
+									(uint16_t)sourceObjIdx;
+
+								/* then the other craft */
+								distSq = (int)((unsigned int)dzSq + dySq + dxSq);
+								if (distSq > 50) {
+									newMoveX = (int16_t)((int)((unsigned int)dx * relSpeed * 1000) / distSq);
+									newMoveY = (int16_t)((int)((unsigned int)dy * relSpeed * 1000) / distSq);
+								} else {
+									newMoveX = 0;
+									newMoveY = 100;
+								}
+								if (g_objectTable[candIdx].mobj->moveVectorDirty) {
+									FVIEW_calcrotatemove(g_objectTable[candIdx].pitch,
+														 g_objectTable[candIdx].yaw, &g_objectTable[candIdx]);
+								}
+								newMoveX += g_objectTable[candIdx].mobj->moveX;
+								if ((newMoveX ^ g_objectTable[candIdx].mobj->moveX) & 0x8000) {
+									newMoveX = g_objectTable[candIdx].mobj->moveX;
+								}
+								newMoveY += g_objectTable[candIdx].mobj->moveY;
+								if ((newMoveY ^ g_objectTable[candIdx].mobj->moveY) & 0x8000) {
+									newMoveY = g_objectTable[candIdx].mobj->moveY;
+								}
+								yawBefore = g_objectTable[candIdx].yaw;
+								g_objectTable[candIdx].yaw = trig2_arctan(newMoveX, newMoveY);
+								g_objectTable[candIdx].pitch = trig2_w_arcsin(newMoveX);
+								g_objectTable[candIdx].mobj->orientMatrixDirty = 1;
+								g_objectTable[candIdx].mobj->moveVectorDirty = 1;
+								if ((uint16_t)sourceRoll >= 0x8000u) {
+									sourceRoll = 0x7FFF;
+								}
+								if ((uint16_t)yawBefore < (uint16_t)g_objectTable[sourceObjIdx].yaw) {
+									sourceRoll = -sourceRoll;
+								}
+								g_objectTable[sourceObjIdx].mobj->rollImpulseRate = (int16_t)sourceRoll;
+								if (g_objectTable[sourceObjIdx].playerOwnerIdx == g_localPlayer) {
+									if (g_objectTable[sourceObjIdx].mobj->rollImpulseRate < 0) {
+										ForceFeedback_PlayImpactEffect(
+											270, -g_objectTable[sourceObjIdx].mobj->rollImpulseRate);
+									} else {
+										ForceFeedback_PlayImpactEffect(
+											90, g_objectTable[sourceObjIdx].mobj->rollImpulseRate);
+									}
+								}
+								FVIEW_calcrotatemove(g_objectTable[sourceObjIdx].pitch,
+													 g_objectTable[sourceObjIdx].yaw,
+													 &g_objectTable[sourceObjIdx]);
+								FVIEW_calcrotateorient(g_objectTable[sourceObjIdx].roll,
+													   g_objectTable[sourceObjIdx].angleD,
+													   &g_objectTable[sourceObjIdx]);
+								msg_emitInFlightMessage(MSG_COLLISION,
+														g_objectTable[sourceObjIdx].playerOwnerIdx);
+								fsfx_PlaySound((GameRand2() & 1) + 50, sourceObjIdx,
+											   g_objectTable[sourceObjIdx].playerOwnerIdx);
+								fsfx_PlaySound((GameRand2() & 1) + 50, candIdx,
+											   g_objectTable[candIdx].playerOwnerIdx);
+							}
+
+							if (g_flightCollisionsEnabled ||
+								g_objectTable[candIdx].genusId == GENUS_Starship ||
+								g_objectTable[candIdx].genusId == GENUS_Freighter ||
+								g_objectTable[candIdx].genusId == GENUS_Container ||
+								g_objectTable[candIdx].genusId == GENUS_Platform ||
+								g_objectTable[candIdx].genusId == GENUS_Rubble) {
+								int rx;
+								int ry;
+								int rz;
+								int dot;
+
+								collide_damagecraft(candIdx, (unsigned int)hitComponent, sourceObjIdx, 0, 0);
+								if (g_objectTable[sourceObjIdx].mobj->orientMatrixDirty) {
+									FVIEW_calcrotatemove(g_objectTable[sourceObjIdx].pitch,
+														 g_objectTable[sourceObjIdx].yaw,
+														 &g_objectTable[sourceObjIdx]);
+									FVIEW_calcrotateorient(g_objectTable[sourceObjIdx].roll,
+														   g_objectTable[sourceObjIdx].angleD,
+														   &g_objectTable[sourceObjIdx]);
+								}
+								rz = (int16_t)(g_collisionSweepEndZ - g_collisionSweepStartZ);
+								ry = (int16_t)(g_collisionSweepEndY - g_collisionSweepStartY);
+								rx = (int16_t)(g_collisionSweepEndX - g_collisionSweepStartX);
+								dot = Math_Dot3Q15Wrapped(g_objectTable[sourceObjIdx].mobj->cachedFwdX,
+														  g_objectTable[sourceObjIdx].mobj->cachedFwdY,
+														  g_objectTable[sourceObjIdx].mobj->cachedFwdZ, rx,
+														  ry, rz);
+								collide_damagecraft(sourceObjIdx, 0xFFFFu, candIdx, (int16_t)dot < 0, 0);
 							}
 						}
-						doRicochet = isRicochet;
 					}
-
-					if (isRicochet) {
-						if (doRicochet) {
-							goto do_ricochet;
-						}
-					} else {
-						ModelGenusId cg = cand->genusId;
-						if (cg == GENUS_Fighter || cg == GENUS_Transport || cg == GENUS_PilotDroid ||
-							cg == GENUS_WeaponEmplacement || cg == GENUS_Utility) {
-							collide_ApplyCraftCraftBump(sourceObjIdx, candIdx);
-						}
-						if (g_flightCollisionsEnabled) {
-							goto damage_both;
-						}
-						dg = cand->genusId;
-						if (dg == GENUS_Starship || dg == GENUS_Freighter || dg == GENUS_Container ||
-							dg == GENUS_Platform || dg == GENUS_Rubble) {
-							goto damage_both;
-						}
-					}
-					goto post;
 				} else {
-					// Candidate is a static object.
-					int16_t hit = static_laserstaticcollide(sourceObjIdx, candIdx);
-					collide_CaptureImpactPlane();
-					if ((uint16_t)hit == 0) {
-						goto finalize;
-					}
-					hitRadius = collide_GetSweptHitRadius(sourceObjIdx, candIdx, &allowModelSweep);
-					isRicochet = 1;
-					if ((!allowModelSweep || hitRadius < 1095) && cand->objectType != OBJ_ContainerGem) {
-						cg = cand->genusId;
-						if (cg != GENUS_DeathStarTunnelSegment &&
-							(cg != GENUS_PilotDroid || !g_provingGroundsModeActive) &&
-							cg != GENUS_SalvageJunk) {
-							isRicochet = 0;
+					int16_t staticHit;
+
+					staticHit = static_laserstaticcollide(sourceObjIdx, candIdx);
+					g_collisionImpactEffectNormal = *g_glowMarkScratchNormalVec;
+					g_collisionImpactEffectCenter = g_glowMarkPlaneScratch.center;
+					if (staticHit) {
+						int allowModelSweep;
+						int hitRadius;
+
+						hitRadius = collide_GetSweptHitRadius(sourceObjIdx, candIdx, &allowModelSweep);
+						if ((allowModelSweep && hitRadius >= 1095) ||
+							g_objectTable[candIdx].objectType == OBJ_ContainerGem ||
+							g_objectTable[candIdx].genusId == GENUS_DeathStarTunnelSegment ||
+							(g_objectTable[candIdx].genusId == GENUS_PilotDroid &&
+							 g_provingGroundsModeActive) ||
+							g_objectTable[candIdx].genusId == GENUS_SalvageJunk) {
+							collide_applySurfaceRicochet(sourceObjIdx, candIdx);
+						} else {
+							collide_applyCraftImpactBounce(sourceObjIdx, candIdx);
+							if (g_flightCollisionsEnabled) {
+								if (g_missionFlightGroups[g_objectTable[candIdx].flightGroupIdx].fg.status1 !=
+										20 &&
+									g_missionFlightGroups[g_objectTable[candIdx].flightGroupIdx].fg.status2 !=
+										20 &&
+									g_missionFlightGroups[g_objectTable[sourceObjIdx].flightGroupIdx]
+											.fg.status1 != 20 &&
+									g_missionFlightGroups[g_objectTable[sourceObjIdx].flightGroupIdx]
+											.fg.status2 != 20) {
+									static_laserhitstatic(sourceObjIdx, candIdx, (uint16_t)staticHit - 1u);
+								}
+								if (!g_provingGroundsModeActive) {
+									collide_damagecraft(sourceObjIdx, 0xFFFFu, candIdx, 0, 0);
+								}
+							}
 						}
 					}
-					if (isRicochet) {
-						collide_applySurfaceRicochet(sourceObjIdx, candIdx);
-						goto finalize;
-					}
-					collide_applyCraftImpactBounce(sourceObjIdx, candIdx);
-					if (!g_flightCollisionsEnabled) {
-						goto finalize;
-					}
-					if (g_missionFlightGroups[cand->flightGroupIdx].fg.status1 != 20 &&
-						g_missionFlightGroups[cand->flightGroupIdx].fg.status2 != 20 &&
-						g_missionFlightGroups[obj->flightGroupIdx].fg.status1 != 20 &&
-						g_missionFlightGroups[obj->flightGroupIdx].fg.status2 != 20) {
-						static_laserhitstatic(sourceObjIdx, candIdx, (uint16_t)hit - 1u);
-					}
-					if (!g_provingGroundsModeActive) {
-						collide_damagecraft(sourceObjIdx, 0xFFFFu, candIdx, 0, 0);
-						goto finalize;
-					}
-					goto post;
 				}
-
-			do_ricochet:
-				collide_applySurfaceRicochet(sourceObjIdx, candIdx);
-				goto finalize;
-
-			damage_both:
-				collide_damagecraft(candIdx, (unsigned int)hitComponent, sourceObjIdx, 0, 0);
-				if (obj->mobj->orientMatrixDirty) {
-					FVIEW_calcrotatemove(obj->pitch, obj->yaw, obj);
-					FVIEW_calcrotateorient(obj->roll, obj->angleD, obj);
-				}
-				{
-					int rz = (int16_t)(g_collisionSweepEndZ - g_collisionSweepStartZ);
-					int ry = (int16_t)(g_collisionSweepEndY - g_collisionSweepStartY);
-					int rx = (int16_t)(g_collisionSweepEndX - g_collisionSweepStartX);
-					MobileObject* smo = obj->mobj;
-					int dot = rz * smo->cachedFwdZ + ry * smo->cachedFwdY + rx * smo->cachedFwdX;
-					if (dot >= 0x40000000) {
-						dot = 0x3FFFFFFF;
-					}
-					if (dot <= -1073741824) {
-						dot = -1073676288;
-					}
-					collide_damagecraft(sourceObjIdx, 0xFFFFu, candIdx, (((dot >> 15) & 0x8000) != 0), 0);
-				}
-				goto finalize;
 			} else {
-				// Owner is not player-controlled: dispatch on its genus.
-				switch (obj->genusId) {
-					case GENUS_Fighter:
-					case GENUS_Transport:
-					case GENUS_Utility:
-					case GENUS_PilotDroid:
-					case GENUS_WeaponEmplacement:
-						g_collisionProbeWorldX = obj->world_x;
-						g_collisionProbeWorldY = obj->world_y;
-						g_collisionProbeWorldZ = obj->world_z;
-						g_collisionSegmentStartWorldX = obj->mobj->prevWorldX;
-						g_collisionSegmentStartWorldY = obj->mobj->prevWorldY;
-						g_collisionSegmentStartWorldZ = obj->mobj->prevWorldZ;
-						if (candIdx >= (unsigned int)g_objScanStart &&
-							candIdx < g_regionStaticObjectSlotEnd) {
-							if (!static_laserstaticcollide(sourceObjIdx, candIdx)) {
-								goto finalize;
-							}
-							if (!g_flightCollisionsEnabled) {
-								collide_applyCraftImpactBounce(sourceObjIdx, candIdx);
-								goto finalize;
-							}
-							collide_damagecraft(sourceObjIdx, 0xFFFFu, candIdx, 0, 0);
-							goto finalize;
-						}
-						if (obj->genusId != GENUS_WeaponEmplacement) {
-							goto post;
-						}
-						g_collisionSweepEndX = cand->world_x;
-						g_collisionSweepEndY = cand->world_y;
-						g_collisionSweepEndZ = cand->world_z;
-						g_collisionSweepStartX = cand->mobj->prevWorldX;
-						g_collisionSweepStartY = cand->mobj->prevWorldY;
-						g_collisionSweepStartZ = cand->mobj->prevWorldZ;
-						if ((uint16_t)collide_lasercraftcollide(sourceObjIdx, candIdx)) {
-							collide_damagecraft(candIdx, 0xFFFFu, sourceObjIdx, 0, 0);
-							collide_ConvertObjectToExplosion(sourceObjIdx,
-															 (ObjectTypeId)((GameRand() & 3) + 266), 1);
-							obj->mobj->speed = 0;
-							obj->mobj->instanceExtent *= 4;
-#ifdef XWA_MODERN
-							XwaEffectRecords_SetCause(sourceObjIdx, XWA_EFFECT_CAUSE_EMPLACEMENT_COLLISION);
-#endif
-						}
-						goto finalize;
+				ObjectTypeId projectileType;
 
+				switch (g_objectTable[sourceObjIdx].genusId) {
 					case GENUS_Freighter:
 					case GENUS_Starship:
 					case GENUS_Platform:
@@ -7568,396 +5248,496 @@ void collide_collisions(void) {
 					case GENUS_Container:
 					case GENUS_Rubble:
 					case GENUS_SalvageJunk: {
-						CraftData* srcCraft = obj->mobj->pCraft;
-						if (srcCraft) {
-							AiController* ctrl = pai_GetEffectiveAIController(srcCraft);
-							uint8_t maneuverMode = ctrl->maneuverMode;
+						CraftData* craft;
+
+						craft = g_objectTable[sourceObjIdx].mobj->pCraft;
+						if (craft) {
+							AiController* ai;
+							uint8_t maneuverMode;
+
+							ai = pai_GetEffectiveAIController(craft);
+							maneuverMode = ai->maneuverMode;
 							if (maneuverMode == 30) {
 								entryIdx = 16;
-								goto advance;
+								continue;
 							}
-							if (srcCraft->carrierObjIdx != 0xFFFF) {
+							if (craft->carrierObjIdx != 0xFFFF) {
 								entryIdx = 16;
-								goto advance;
+								continue;
 							}
-							if (srcCraft->carriedObjectIndex == candIdx ||
-								(maneuverMode == 18 && ctrl->targetObjIdx == candIdx)) {
+							if (craft->carriedObjectIndex == candIdx ||
+								(maneuverMode == 18 && ai->targetObjIdx == candIdx)) {
 								collide_InsertMobileObjectProximityCandidate(list, (uint16_t)sourceObjIdx,
 																			 candIdx);
-								goto advance;
+								continue;
 							}
 						}
 
-						cm = cand->mobj;
-						if (cm) {
-							CraftData* candCraft = cm->pCraft;
-							if (candCraft) {
-								AiController* ctrl = pai_GetEffectiveAIController(candCraft);
-								const char* plan = g_planTable[ctrl->pendingPlanId].name;
-								int leaderMatch;
-								if (!strcmp(plan, "exithangarpln") || !strcmp(plan, "outofhyperspacepln") ||
-									!strcmp(plan, "enterhangarpln")) {
-									goto reinsert;
+						if (!g_objectTable[candIdx].mobj) {
+							if (candIdx >= (unsigned int)g_objScanStart &&
+								candIdx < g_regionStaticObjectSlotEnd) {
+								if (static_laserstaticcollide(sourceObjIdx, candIdx)) {
+									collide_damagecraft(sourceObjIdx, 0xFFFFu, candIdx, 0, 0);
 								}
-								leaderMatch = 0;
-								if (!strcmp(plan, "followhomeevadepln")) {
-									AiController* lead = pai_GetEffectiveAIController(
-										g_objectTable[candCraft->leader_obj_idx].mobj->pCraft);
-									const char* leadPlan = g_planTable[lead->pendingPlanId].name;
-									leaderMatch = !strcmp(leadPlan, "exithangarpln") ||
-												  !strcmp(leadPlan, "enterhangarpln");
-								}
-								if (leaderMatch || candCraft->carrierObjIdx != 0xFFFF ||
-									ctrl->maneuverMode == 18 || ctrl->maneuverMode == 21 ||
-									ctrl->maneuverMode == 30) {
+							}
+						} else {
+							unsigned int hitObjIdx;
+							unsigned int attackerObjIdx;
+
+							craft = g_objectTable[candIdx].mobj->pCraft;
+							if (craft) {
+								AiController* ai;
+
+								ai = pai_GetEffectiveAIController(craft);
+								if (strcmp(g_planTable[ai->pendingPlanId].name, "exithangarpln") == 0 ||
+									strcmp(g_planTable[ai->pendingPlanId].name, "outofhyperspacepln") == 0 ||
+									strcmp(g_planTable[ai->pendingPlanId].name, "enterhangarpln") == 0) {
 									collide_InsertMobileObjectProximityCandidate(list, (uint16_t)sourceObjIdx,
 																				 candIdx);
-									goto advance;
+									continue;
+								}
+								if (strcmp(g_planTable[ai->pendingPlanId].name, "followhomeevadepln") == 0) {
+									AiController* leaderAi;
+
+									leaderAi = pai_GetEffectiveAIController(
+										g_objectTable[craft->leader_obj_idx].mobj->pCraft);
+									if (strcmp(g_planTable[leaderAi->pendingPlanId].name, "exithangarpln") ==
+											0 ||
+										strcmp(g_planTable[leaderAi->pendingPlanId].name, "enterhangarpln") ==
+											0) {
+										collide_InsertMobileObjectProximityCandidate(
+											list, (uint16_t)sourceObjIdx, candIdx);
+										continue;
+									}
+								}
+								if (craft->carrierObjIdx != 0xFFFF || ai->maneuverMode == 18 ||
+									ai->maneuverMode == 21 || ai->maneuverMode == 30) {
+									collide_InsertMobileObjectProximityCandidate(list, (uint16_t)sourceObjIdx,
+																				 candIdx);
+									continue;
 								}
 							}
 
-							// Junk sources swap so the junk is treated as the target being hit.
-							srcType = obj->objectType;
-							if ((uint16_t)srcType < OBJ_Junk01 || (uint16_t)srcType > OBJ_Junk10) {
-								hitTarget = sourceObjIdx;
-								attacker = candIdx;
+							/* Junk hits the other object, whichever of the two comes first. */
+							if ((uint16_t)g_objectTable[sourceObjIdx].objectType >= OBJ_Junk01 &&
+								(uint16_t)g_objectTable[sourceObjIdx].objectType <= OBJ_Junk10) {
+								hitObjIdx = candIdx;
+								attackerObjIdx = sourceObjIdx;
 							} else {
-								hitTarget = candIdx;
-								attacker = sourceObjIdx;
+								hitObjIdx = sourceObjIdx;
+								attackerObjIdx = candIdx;
 							}
 
-							g_collisionProbeWorldX = g_objectTable[attacker].world_x;
-							g_collisionProbeWorldY = g_objectTable[attacker].world_y;
-							g_collisionProbeWorldZ = g_objectTable[attacker].world_z;
-							g_collisionSegmentStartWorldX = g_objectTable[attacker].mobj->prevWorldX;
-							g_collisionSegmentStartWorldY = g_objectTable[attacker].mobj->prevWorldY;
-							g_collisionSegmentStartWorldZ = g_objectTable[attacker].mobj->prevWorldZ;
-							g_collisionSweepEndX = g_objectTable[hitTarget].world_x;
-							g_collisionSweepEndY = g_objectTable[hitTarget].world_y;
-							g_collisionSweepEndZ = g_objectTable[hitTarget].world_z;
-							g_collisionSweepStartX = g_objectTable[hitTarget].mobj->prevWorldX;
-							g_collisionSweepStartY = g_objectTable[hitTarget].mobj->prevWorldY;
-							g_collisionSweepStartZ = g_objectTable[hitTarget].mobj->prevWorldZ;
+							g_collisionProbeWorldX = g_objectTable[attackerObjIdx].world_x;
+							g_collisionProbeWorldY = g_objectTable[attackerObjIdx].world_y;
+							g_collisionProbeWorldZ = g_objectTable[attackerObjIdx].world_z;
+							g_collisionSegmentStartWorldX = g_objectTable[attackerObjIdx].mobj->prevWorldX;
+							g_collisionSegmentStartWorldY = g_objectTable[attackerObjIdx].mobj->prevWorldY;
+							g_collisionSegmentStartWorldZ = g_objectTable[attackerObjIdx].mobj->prevWorldZ;
+							g_collisionSweepEndX = g_objectTable[hitObjIdx].world_x;
+							g_collisionSweepEndY = g_objectTable[hitObjIdx].world_y;
+							g_collisionSweepEndZ = g_objectTable[hitObjIdx].world_z;
+							g_collisionSweepStartX = g_objectTable[hitObjIdx].mobj->prevWorldX;
+							g_collisionSweepStartY = g_objectTable[hitObjIdx].mobj->prevWorldY;
+							g_collisionSweepStartZ = g_objectTable[hitObjIdx].mobj->prevWorldZ;
+							hitComponent = (int)collide_lasercraftcollide(attackerObjIdx, hitObjIdx);
+							g_collisionImpactEffectNormal = *g_glowMarkScratchNormalVec;
+							g_collisionImpactEffectCenter = g_glowMarkPlaneScratch.center;
+							if ((uint16_t)hitComponent) {
+								if (g_provingGroundsModeActive) {
+									doRicochet = Yard_HandleChallengeObjectCollision(
+										(uint16_t)attackerObjIdx, (uint16_t)hitObjIdx, hitComponent);
+									isRicochet = 1;
+								} else {
+									int allowModelSweep;
+									int hitRadius;
 
-							hitComponent = (int)collide_lasercraftcollide(attacker, hitTarget);
-							collide_CaptureImpactPlane();
-							if ((uint16_t)hitComponent == 0) {
-								goto finalize;
-							}
-
-							if (g_provingGroundsModeActive) {
-								doRicochet =
-									Yard_HandleChallengeObjectCollision(attacker, hitTarget, hitComponent);
-								isRicochet = 1;
-							} else {
-								int allowModelSweep;
-								int hitRadius =
-									collide_GetSweptHitRadius(attacker, hitTarget, &allowModelSweep);
-								isRicochet = 1;
-								if ((!allowModelSweep || hitRadius < 1095) &&
-									g_objectTable[hitTarget].objectType != OBJ_ContainerGem) {
-									ModelGenusId cg = g_objectTable[hitTarget].genusId;
-									if (cg != GENUS_DeathStarTunnelSegment &&
-										(cg != GENUS_PilotDroid || !g_provingGroundsModeActive) &&
-										cg != GENUS_SalvageJunk) {
-										isRicochet = 0;
-									}
+									hitRadius = collide_GetSweptHitRadius(attackerObjIdx, hitObjIdx,
+																		  &allowModelSweep);
+									isRicochet =
+										(allowModelSweep && hitRadius >= 1095) ||
+										g_objectTable[hitObjIdx].objectType == OBJ_ContainerGem ||
+										g_objectTable[hitObjIdx].genusId == GENUS_DeathStarTunnelSegment ||
+										(g_objectTable[hitObjIdx].genusId == GENUS_PilotDroid &&
+										 g_provingGroundsModeActive) ||
+										g_objectTable[hitObjIdx].genusId == GENUS_SalvageJunk;
+									doRicochet = isRicochet;
 								}
-								doRicochet = isRicochet;
-							}
 
-							if (!isRicochet) {
-								collide_damagecraft(hitTarget, (unsigned int)hitComponent, attacker, 0, 0);
-								collide_damagecraft(attacker, 0xFFFFu, hitTarget, 0, 0);
-								goto finalize;
-							}
-							if (doRicochet) {
-								MobileObject* am = g_objectTable[attacker].mobj;
-								uint16_t savedDuration = am->velocityOverrideDuration;
-								uint16_t savedSpeed = am->velocityOverrideSpeed;
-								uint16_t savedElapsed = am->velocityOverrideElapsed;
-								collide_applySurfaceRicochet(attacker, hitTarget);
-								if (!g_provingGroundsModeActive) {
-									if (g_missionHeader.body.missionType != XWA_MISSION_TYPE_DEATH_STAR) {
-										collide_damagecraft(hitTarget, (unsigned int)hitComponent, attacker,
-															0, 0);
+								if (isRicochet) {
+									if (doRicochet) {
+										uint16_t savedDuration;
+										uint16_t savedSpeed;
+										uint16_t savedElapsed;
+
+										savedDuration =
+											g_objectTable[attackerObjIdx].mobj->velocityOverrideDuration;
+										savedSpeed =
+											g_objectTable[attackerObjIdx].mobj->velocityOverrideSpeed;
+										savedElapsed =
+											g_objectTable[attackerObjIdx].mobj->velocityOverrideElapsed;
+										collide_applySurfaceRicochet(attackerObjIdx, hitObjIdx);
+										if (!g_provingGroundsModeActive &&
+											g_missionHeader.body.missionType != XWA_MISSION_TYPE_DEATH_STAR) {
+											collide_damagecraft(hitObjIdx, (unsigned int)hitComponent,
+																attackerObjIdx, 0, 0);
+										}
+										if (g_provingGroundsModeActive &&
+											g_objectTable[attackerObjIdx].mobj->velocityOverrideActive &&
+											(uint16_t)g_objectTable[attackerObjIdx].objectType >=
+												OBJ_Junk01 &&
+											(uint16_t)g_objectTable[attackerObjIdx].objectType <=
+												OBJ_Junk10) {
+											g_objectTable[attackerObjIdx].mobj->velocityOverrideDuration =
+												savedDuration;
+											g_objectTable[attackerObjIdx].mobj->velocityOverrideSpeed =
+												savedSpeed;
+											g_objectTable[attackerObjIdx].mobj->velocityOverrideElapsed =
+												savedElapsed;
+										}
 									}
-									if (!g_provingGroundsModeActive) {
-										goto finalize;
-									}
+								} else {
+									collide_damagecraft(hitObjIdx, (unsigned int)hitComponent, attackerObjIdx,
+														0, 0);
+									collide_damagecraft(attackerObjIdx, 0xFFFFu, hitObjIdx, 0, 0);
 								}
-								am2 = g_objectTable[attacker].mobj;
-								if (am2->velocityOverrideActive) {
-									ObjectTypeId at = g_objectTable[attacker].objectType;
-									if ((uint16_t)at >= OBJ_Junk01 && (uint16_t)at <= OBJ_Junk10) {
-										am2->velocityOverrideDuration = savedDuration;
-										am2->velocityOverrideSpeed = savedSpeed;
-										am2->velocityOverrideElapsed = savedElapsed;
-										goto finalize;
-									}
-								}
 							}
-						} else if (candIdx >= (unsigned int)g_objScanStart &&
-								   candIdx < g_regionStaticObjectSlotEnd) {
-							if (static_laserstaticcollide(sourceObjIdx, candIdx)) {
-								collide_damagecraft(sourceObjIdx, 0xFFFFu, candIdx, 0, 0);
-							}
-							goto finalize;
 						}
-						goto post;
+						break;
 					}
+
+					case GENUS_Fighter:
+					case GENUS_Transport:
+					case GENUS_Utility:
+					case GENUS_PilotDroid:
+					case GENUS_WeaponEmplacement:
+						g_collisionProbeWorldX = g_objectTable[sourceObjIdx].world_x;
+						g_collisionProbeWorldY = g_objectTable[sourceObjIdx].world_y;
+						g_collisionProbeWorldZ = g_objectTable[sourceObjIdx].world_z;
+						g_collisionSegmentStartWorldX = g_objectTable[sourceObjIdx].mobj->prevWorldX;
+						g_collisionSegmentStartWorldY = g_objectTable[sourceObjIdx].mobj->prevWorldY;
+						g_collisionSegmentStartWorldZ = g_objectTable[sourceObjIdx].mobj->prevWorldZ;
+						if (candIdx >= (unsigned int)g_objScanStart &&
+							candIdx < g_regionStaticObjectSlotEnd) {
+							if (static_laserstaticcollide(sourceObjIdx, candIdx)) {
+								if (g_flightCollisionsEnabled) {
+									collide_damagecraft(sourceObjIdx, 0xFFFFu, candIdx, 0, 0);
+								} else {
+									collide_applyCraftImpactBounce(sourceObjIdx, candIdx);
+								}
+							}
+						} else if (g_objectTable[sourceObjIdx].genusId == GENUS_WeaponEmplacement) {
+							g_collisionSweepEndX = g_objectTable[candIdx].world_x;
+							g_collisionSweepEndY = g_objectTable[candIdx].world_y;
+							g_collisionSweepEndZ = g_objectTable[candIdx].world_z;
+							g_collisionSweepStartX = g_objectTable[candIdx].mobj->prevWorldX;
+							g_collisionSweepStartY = g_objectTable[candIdx].mobj->prevWorldY;
+							g_collisionSweepStartZ = g_objectTable[candIdx].mobj->prevWorldZ;
+							if ((uint16_t)collide_lasercraftcollide(sourceObjIdx, candIdx)) {
+								collide_damagecraft(candIdx, 0xFFFFu, sourceObjIdx, 0, 0);
+								collide_ConvertObjectToExplosion(sourceObjIdx,
+																 (ObjectTypeId)((GameRand() & 3) + 266), 1);
+								g_objectTable[sourceObjIdx].mobj->speed = 0;
+								g_objectTable[sourceObjIdx].mobj->instanceExtent *= 4;
+#ifdef XWA_MODERN
+								XwaEffectRecords_SetCause(sourceObjIdx,
+														  XWA_EFFECT_CAUSE_EMPLACEMENT_COLLISION);
+#endif
+							}
+						}
+						break;
 
 					case GENUS_PlayerProjectile:
-					case GENUS_NpcProjectile: {
-						unsigned int shooter = sourceObjIdx;
+					case GENUS_NpcProjectile:
 						if (candIdx < g_activeRegionCraftObjectSlotEnd) {
-							AiController* ctrl = pai_GetEffectiveAIController(cand->mobj->pCraft);
-							if (!strcmp(g_planTable[ctrl->currentPlanId].name, "boardtogivepln") &&
-								ctrl->maneuverMode == 18 && ctrl->maneuverPhase == 2 &&
-								ctrl->targetObjIdx == sourceObjIdx) {
+							AiController* ai;
+
+							ai = pai_GetEffectiveAIController(g_objectTable[candIdx].mobj->pCraft);
+							if (strcmp(g_planTable[ai->currentPlanId].name, "boardtogivepln") == 0 &&
+								ai->maneuverMode == 18 && ai->maneuverPhase == 2 &&
+								ai->targetObjIdx == sourceObjIdx) {
 								collide_InsertMobileObjectProximityCandidate(list, (uint16_t)sourceObjIdx,
 																			 candIdx);
-								goto advance;
+								continue;
 							}
 						}
 
-						g_collisionProbeWorldX = obj->world_x;
-						g_collisionProbeWorldY = obj->world_y;
-						g_collisionProbeWorldZ = obj->world_z;
-						g_collisionSegmentStartWorldX = obj->mobj->prevWorldX;
-						g_collisionSegmentStartWorldY = obj->mobj->prevWorldY;
-						g_collisionSegmentStartWorldZ = obj->mobj->prevWorldZ;
+						g_collisionProbeWorldX = g_objectTable[sourceObjIdx].world_x;
+						g_collisionProbeWorldY = g_objectTable[sourceObjIdx].world_y;
+						g_collisionProbeWorldZ = g_objectTable[sourceObjIdx].world_z;
+						g_collisionSegmentStartWorldX = g_objectTable[sourceObjIdx].mobj->prevWorldX;
+						g_collisionSegmentStartWorldY = g_objectTable[sourceObjIdx].mobj->prevWorldY;
+						g_collisionSegmentStartWorldZ = g_objectTable[sourceObjIdx].mobj->prevWorldZ;
+						projectileType = g_objectTable[sourceObjIdx].objectType;
+						if (g_objectTable[candIdx].mobj) {
+							g_collisionSweepEndX = g_objectTable[candIdx].world_x;
+							g_collisionSweepEndY = g_objectTable[candIdx].world_y;
+							g_collisionSweepEndZ = g_objectTable[candIdx].world_z;
+							g_collisionSweepStartX = g_objectTable[candIdx].mobj->prevWorldX;
+							g_collisionSweepStartY = g_objectTable[candIdx].mobj->prevWorldY;
+							g_collisionSweepStartZ = g_objectTable[candIdx].mobj->prevWorldZ;
+							hitComponent = (int)collide_lasercraftcollide(sourceObjIdx, candIdx);
+							if ((uint16_t)hitComponent) {
+								CraftData* craft;
+								ModelDefIndex modelIdx;
+								unsigned int glowIdx;
+								int16_t drawMark;
 
-						projType = obj->objectType;
-						if (cand->mobj) {
-							g_collisionSweepEndX = cand->world_x;
-							g_collisionSweepEndY = cand->world_y;
-							g_collisionSweepEndZ = cand->world_z;
-							g_collisionSweepStartX = cand->mobj->prevWorldX;
-							g_collisionSweepStartY = cand->mobj->prevWorldY;
-							g_collisionSweepStartZ = cand->mobj->prevWorldZ;
-
-							hitComponent = (int)collide_lasercraftcollide(shooter, candIdx);
-							if ((uint16_t)hitComponent == 0) {
-								goto finalize;
-							}
-
-							if (candIdx < g_projectileObjectSlotStart ||
-								candIdx >= g_projectileObjectSlotEnd) {
-								// Candidate is a craft.
-								if (candIdx < g_activeRegionCraftObjectSlotEnd) {
-									Mission_RecordProjectileHitStats(shooter, 0);
-								}
-								collide_laserhitcraft(shooter, candIdx, hitComponent);
-							} else {
-								// Projectile-versus-projectile.
-								if (collide_GetProjectileWarheadClass(obj->objectType)) {
-									if (!collide_GetProjectileWarheadClass(cand->objectType)) {
-										Mission_RecordProjectileHitStats(candIdx, 1);
-									} else if (obj->mobj->pWarheadGuidance->targetObjIdx == candIdx) {
-										Mission_RecordProjectileHitStats(shooter, 1);
-									} else if (cand->mobj->pWarheadGuidance->targetObjIdx == shooter) {
-										Mission_RecordProjectileHitStats(candIdx, 1);
-									}
-									collide_ConvertObjectToExplosion(
-										shooter, (ObjectTypeId)((GameRand() & 3) + 266), 1);
+								if (candIdx >= g_projectileObjectSlotStart &&
+									candIdx < g_projectileObjectSlotEnd) {
+									/* one projectile hits another */
 #ifdef XWA_MODERN
-									XwaEffectRecords_SetCause(shooter, XWA_EFFECT_CAUSE_SHOT_HIT_SHOT);
+									if (laser_GetProjectileWarheadClass(
+											g_objectTable[sourceObjIdx].objectType) > 0) {
+#else
+									if (g_projectileWarheadClassByType[(uint16_t)g_objectTable[sourceObjIdx]
+																		   .objectType -
+																	   OBJ_LaserRebel]) {
 #endif
-								} else {
-									Mission_RecordProjectileHitStats(shooter, 1);
-									if (obj->objectType == OBJ_LaserIon ||
-										obj->objectType == OBJ_LaserIonTurbo ||
-										obj->objectType == OBJ_WarheadIonPulse) {
-										collide_ConvertObjectToExplosion(shooter, OBJ_SparkTextureGroup3001,
-																		 1);
+#ifdef XWA_MODERN
+										if (laser_GetProjectileWarheadClass(
+												g_objectTable[candIdx].objectType) <= 0) {
+#else
+										if (!g_projectileWarheadClassByType[(uint16_t)g_objectTable[candIdx]
+																				.objectType -
+																			OBJ_LaserRebel]) {
+#endif
+											Mission_RecordProjectileHitStats(candIdx, 1);
+										} else if (g_objectTable[sourceObjIdx]
+													   .mobj->pWarheadGuidance->targetObjIdx == candIdx) {
+											Mission_RecordProjectileHitStats(sourceObjIdx, 1);
+										} else if (g_objectTable[candIdx]
+													   .mobj->pWarheadGuidance->targetObjIdx ==
+												   sourceObjIdx) {
+											Mission_RecordProjectileHitStats(candIdx, 1);
+										}
+										collide_ConvertObjectToExplosion(
+											sourceObjIdx, (ObjectTypeId)((GameRand() & 3) + 266), 1);
 									} else {
-										collide_ConvertObjectToExplosion(shooter, OBJ_SparkTextureGroup3000,
-																		 1);
+										Mission_RecordProjectileHitStats(sourceObjIdx, 1);
+										if (g_objectTable[sourceObjIdx].objectType == OBJ_LaserIon ||
+											g_objectTable[sourceObjIdx].objectType == OBJ_LaserIonTurbo ||
+											g_objectTable[sourceObjIdx].objectType == OBJ_WarheadIonPulse) {
+											collide_ConvertObjectToExplosion(sourceObjIdx,
+																			 OBJ_SparkTextureGroup3001, 1);
+										} else {
+											collide_ConvertObjectToExplosion(sourceObjIdx,
+																			 OBJ_SparkTextureGroup3000, 1);
+										}
 									}
 #ifdef XWA_MODERN
-									XwaEffectRecords_SetCause(shooter, XWA_EFFECT_CAUSE_SHOT_HIT_SHOT);
+									XwaEffectRecords_SetCause(sourceObjIdx, XWA_EFFECT_CAUSE_SHOT_HIT_SHOT);
 #endif
-								}
-								collide_ConvertObjectToExplosion(candIdx,
-																 (ObjectTypeId)((GameRand() & 3) + 266), 1);
+									collide_ConvertObjectToExplosion(
+										candIdx, (ObjectTypeId)((GameRand() & 3) + 266), 1);
 #ifdef XWA_MODERN
-								XwaEffectRecords_SetCause(candIdx, XWA_EFFECT_CAUSE_SHOT_HIT_SHOT);
+									XwaEffectRecords_SetCause(candIdx, XWA_EFFECT_CAUSE_SHOT_HIT_SHOT);
 #endif
-							}
-
-							// LABEL_418: glow-mark / particle effects.
-							if (g_glowMarkWorldSegmentMode) {
-								g_glowMarkSegmentEndWorld[0] = g_collisionSegmentStartWorldX;
-								g_glowMarkSegmentEndWorld[1] = g_collisionSegmentStartWorldY;
-								g_glowMarkSegmentEndWorld[2] = g_collisionSegmentStartWorldZ;
-								if (g_collisionHitOffsetX || g_collisionHitOffsetY || g_collisionHitOffsetZ) {
-									g_glowMarkSegmentStartWorld[0] =
-										g_collisionSegmentStartWorldX + g_collisionHitOffsetX;
-									g_glowMarkSegmentStartWorld[1] =
-										g_collisionSegmentStartWorldY + g_collisionHitOffsetY;
-									g_glowMarkSegmentStartWorld[2] =
-										g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ;
 								} else {
-									g_glowMarkSegmentStartWorld[0] = g_collisionProbeWorldX;
-									g_glowMarkSegmentStartWorld[1] = g_collisionProbeWorldY;
-									g_glowMarkSegmentStartWorld[2] = g_collisionProbeWorldZ;
+									if (candIdx < g_activeRegionCraftObjectSlotEnd) {
+										Mission_RecordProjectileHitStats(sourceObjIdx, 0);
+									}
+									collide_laserhitcraft(sourceObjIdx, candIdx, hitComponent);
 								}
-							}
 
-							if (!g_useHardware3D || !g_flightSideEffectsEnabled) {
-								goto finalize;
-							}
-							if ((uint16_t)projType == 295) {
-								GlowMark_QueueRequest(candIdx, 295, 278, -1.0f, -1.0f);
-								goto finalize;
-							}
-							candCraft = cand->mobj->pCraft;
-							if (candCraft && (candCraft->shieldFront || candCraft->shieldRear)) {
-#ifdef XWA_MODERN
-								XwaCraftWeapons_TintImpactMark(
-									GlowMark_QueueRequest(candIdx, (int16_t)projType, 552, -1.0f, -1.0f),
-									obj->mobj, (uint16_t)projType);
-#else
-								GlowMark_QueueRequest(candIdx, (int16_t)projType, 552, -1.0f, -1.0f);
-#endif
-								goto finalize;
-							}
-							if ((uint16_t)projType == 284 || (uint16_t)projType == 285 ||
-								(uint16_t)projType == 290 || (uint16_t)projType == 296) {
-#ifdef XWA_MODERN
-								XwaCraftWeapons_TintImpactMark(
-									GlowMark_QueueRequest(candIdx, (int16_t)projType, 279, -1.0f, -1.0f),
-									obj->mobj, (uint16_t)projType);
-#else
-								GlowMark_QueueRequest(candIdx, (int16_t)projType, 279, -1.0f, -1.0f);
-#endif
-								goto finalize;
-							}
-
-							if (!collide_GetProjectileWarheadClass(projType)) {
-								if (!g_glowMarkWorldSegmentMode) {
-									if ((uint16_t)GameRand2() <= 0xF000) {
-										goto finalize;
-									}
-									placeMark = 1;
-									patch = g_objRenderState[candIdx].glowMarkTail;
-									while (patch && placeMark) {
-										if (patch->currentFrame < 8) {
-											placeMark = 0;
-										} else {
-											float ddx = patch->center.x - g_glowMarkPlaneScratch.center.x;
-											float ddy = patch->center.y - g_glowMarkPlaneScratch.center.y;
-											float ddz = patch->center.z - g_glowMarkPlaneScratch.center.z;
-											if (ddz * ddz + (ddx * ddx + ddy * ddy) < 500000.0f) {
-												placeMark = 0;
-											}
-										}
-										patch = patch->prevActive;
-									}
-									if (!placeMark) {
-										goto finalize;
-									}
-									if (cand->objectType != OBJ_SmeltingRoom) {
-										placeMark = !collide_HitMeshIsEngineGlow(cand->objectType,
-																				 (uint16_t)hitComponent);
-										if (placeMark) {
-#ifdef XWA_MODERN
-											XwaCraftWeapons_TintImpactMark(
-												GlowMark_QueueRequest(candIdx, (int16_t)projType, 419, -1.0f,
-																	  -1.0f),
-												obj->mobj, (uint16_t)projType);
-#else
-											GlowMark_QueueRequest(candIdx, (int16_t)projType, 419, -1.0f,
-																  -1.0f);
-#endif
-										}
-#ifdef XWA_MODERN
-										/* the hit's chips come with the mark, as the classic code makes them
-										   here */
-										XwaEffectRecords_SetHullMark(candIdx);
-#endif
-										if (g_glowMarkWorldSegmentMode) {
-											Particle_AttachEffectToObject(0, candIdx, NULL, NULL);
-										} else {
-											Particle_AttachEffectToObject(0, candIdx,
-																		  &g_glowMarkPlaneScratch.center,
-																		  g_glowMarkScratchNormalVec);
-											Particle_AttachEffectToObject(11, candIdx,
-																		  &g_glowMarkPlaneScratch.center,
-																		  g_glowMarkScratchNormalVec);
-										}
-										goto finalize;
+								if (g_glowMarkWorldSegmentMode) {
+									g_glowMarkSegmentEndWorld[0] = g_collisionSegmentStartWorldX;
+									g_glowMarkSegmentEndWorld[1] = g_collisionSegmentStartWorldY;
+									g_glowMarkSegmentEndWorld[2] = g_collisionSegmentStartWorldZ;
+									if (g_collisionHitOffsetX == 0 && g_collisionHitOffsetY == 0 &&
+										g_collisionHitOffsetZ == 0) {
+										g_glowMarkSegmentStartWorld[0] = g_collisionProbeWorldX;
+										g_glowMarkSegmentStartWorld[1] = g_collisionProbeWorldY;
+										g_glowMarkSegmentStartWorld[2] = g_collisionProbeWorldZ;
+									} else {
+										g_glowMarkSegmentStartWorld[0] =
+											g_collisionSegmentStartWorldX + g_collisionHitOffsetX;
+										g_glowMarkSegmentStartWorld[1] =
+											g_collisionSegmentStartWorldY + g_collisionHitOffsetY;
+										g_glowMarkSegmentStartWorld[2] =
+											g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ;
 									}
 								}
-								goto post;
-							}
 
-							if ((uint8_t)GameRand2()) {
-								placeMark =
-									!collide_HitMeshIsEngineGlow(cand->objectType, (uint16_t)hitComponent);
-								if (placeMark) {
+								if (!g_useHardware3D || !g_flightSideEffectsEnabled) {
+									break;
+								}
+								if ((uint16_t)projectileType == 295) {
+									GlowMark_QueueRequest(candIdx, 295, 278, -1.0f, -1.0f);
+									break;
+								}
+								craft = g_objectTable[candIdx].mobj->pCraft;
+								if (craft && (craft->shieldFront || craft->shieldRear)) {
 #ifdef XWA_MODERN
 									XwaCraftWeapons_TintImpactMark(
-										GlowMark_QueueRequest(candIdx, (int16_t)projType, 419, -1.0f, -1.0f),
-										obj->mobj, (uint16_t)projType);
+										GlowMark_QueueRequest(candIdx, (int16_t)projectileType, 552, -1.0f,
+															  -1.0f),
+										g_objectTable[sourceObjIdx].mobj, (uint16_t)projectileType);
 #else
-									GlowMark_QueueRequest(candIdx, (int16_t)projType, 419, -1.0f, -1.0f);
+									GlowMark_QueueRequest(candIdx, (int16_t)projectileType, 552, -1.0f,
+														  -1.0f);
 #endif
-								}
-								if (g_glowMarkWorldSegmentMode) {
-									Particle_AttachEffectToObject(0, candIdx, NULL, NULL);
-								} else {
-									Particle_AttachEffectToObject(11, candIdx, &g_glowMarkPlaneScratch.center,
-																  g_glowMarkScratchNormalVec);
-									Particle_AttachEffectToObject(11, candIdx, &g_glowMarkPlaneScratch.center,
-																  g_glowMarkScratchNormalVec);
-								}
-							}
-							goto finalize;
-						} else {
-							int16_t hit = static_laserstaticcollide(shooter, candIdx);
-							if ((uint16_t)hit != 0) {
-								static_laserhitstatic(shooter, candIdx, (uint16_t)hit - 1u);
-								Mission_RecordProjectileHitStats(shooter, 1);
-							}
-							goto finalize;
-						}
-					}
+								} else if ((uint16_t)projectileType == 284 ||
+										   (uint16_t)projectileType == 285 ||
+										   (uint16_t)projectileType == 290 ||
+										   (uint16_t)projectileType == 296) {
+#ifdef XWA_MODERN
+									XwaCraftWeapons_TintImpactMark(
+										GlowMark_QueueRequest(candIdx, (int16_t)projectileType, 279, -1.0f,
+															  -1.0f),
+										g_objectTable[sourceObjIdx].mobj, (uint16_t)projectileType);
+#else
+									GlowMark_QueueRequest(candIdx, (int16_t)projectileType, 279, -1.0f,
+														  -1.0f);
+#endif
+#ifdef XWA_MODERN
+								} else if (laser_GetProjectileWarheadClass(projectileType) <= 0) {
+#else
+								} else if (!g_projectileWarheadClassByType[(uint16_t)projectileType -
+																		   OBJ_LaserRebel]) {
+#endif
+									if (!g_glowMarkWorldSegmentMode && (uint16_t)GameRand2() > 0xF000) {
+										int placeMark;
+										ObjectMeshTextureLayerBlock* patch;
 
-					default:
-						goto post;
+										/* No new mark next to one that is still fresh. */
+										placeMark = 1;
+										for (patch = g_objRenderState[candIdx].glowMarkTail;
+											 patch && placeMark; patch = patch->prevActive) {
+											if ((unsigned int)patch->currentFrame < 8) {
+												placeMark = 0;
+											} else {
+												float ddx;
+												float ddy;
+												float ddz;
+
+												ddx = patch->center.x - g_glowMarkPlaneScratch.center.x;
+												ddy = patch->center.y - g_glowMarkPlaneScratch.center.y;
+												ddz = patch->center.z - g_glowMarkPlaneScratch.center.z;
+												if (ddz * ddz + (ddx * ddx + ddy * ddy) < 500000.0f) {
+													placeMark = 0;
+												}
+											}
+										}
+										if (placeMark &&
+											g_objectTable[candIdx].objectType != OBJ_SmeltingRoom) {
+											drawMark = 1;
+											modelIdx =
+												GetModelDefIndexFromType(g_objectTable[candIdx].objectType);
+											if (modelIdx != (ModelDefIndex)0xFFFF) {
+												for (glowIdx = 0;
+													 glowIdx < g_modelDefs[modelIdx].engineGlowCount;
+													 ++glowIdx) {
+													if (g_modelDefs[modelIdx].engineGlowMeshIdx[glowIdx] ==
+														(uint16_t)hitComponent) {
+														drawMark = 0;
+														break;
+													}
+												}
+											}
+											if (drawMark) {
+#ifdef XWA_MODERN
+												XwaCraftWeapons_TintImpactMark(
+													GlowMark_QueueRequest(candIdx, (int16_t)projectileType,
+																		  419, -1.0f, -1.0f),
+													g_objectTable[sourceObjIdx].mobj,
+													(uint16_t)projectileType);
+#else
+												GlowMark_QueueRequest(candIdx, (int16_t)projectileType, 419,
+																	  -1.0f, -1.0f);
+#endif
+											}
+#ifdef XWA_MODERN
+											/* The hit's chips come with the mark, as the classic code makes
+											   them here. */
+											XwaEffectRecords_SetHullMark(candIdx);
+#endif
+											if (g_glowMarkWorldSegmentMode) {
+												Particle_AttachEffectToObject(0, candIdx, NULL, NULL);
+											} else {
+												Particle_AttachEffectToObject(0, candIdx,
+																			  &g_glowMarkPlaneScratch.center,
+																			  g_glowMarkScratchNormalVec);
+												Particle_AttachEffectToObject(11, candIdx,
+																			  &g_glowMarkPlaneScratch.center,
+																			  g_glowMarkScratchNormalVec);
+											}
+										}
+									}
+								} else if ((uint8_t)GameRand2()) {
+									drawMark = 1;
+									modelIdx = GetModelDefIndexFromType(g_objectTable[candIdx].objectType);
+									if (modelIdx != (ModelDefIndex)0xFFFF) {
+										for (glowIdx = 0; glowIdx < g_modelDefs[modelIdx].engineGlowCount;
+											 ++glowIdx) {
+											if (g_modelDefs[modelIdx].engineGlowMeshIdx[glowIdx] ==
+												(uint16_t)hitComponent) {
+												drawMark = 0;
+												break;
+											}
+										}
+									}
+									if (drawMark) {
+#ifdef XWA_MODERN
+										XwaCraftWeapons_TintImpactMark(
+											GlowMark_QueueRequest(candIdx, (int16_t)projectileType, 419,
+																  -1.0f, -1.0f),
+											g_objectTable[sourceObjIdx].mobj, (uint16_t)projectileType);
+#else
+										GlowMark_QueueRequest(candIdx, (int16_t)projectileType, 419, -1.0f,
+															  -1.0f);
+#endif
+									}
+									if (g_glowMarkWorldSegmentMode) {
+										Particle_AttachEffectToObject(0, candIdx, NULL, NULL);
+									} else {
+										Particle_AttachEffectToObject(11, candIdx,
+																	  &g_glowMarkPlaneScratch.center,
+																	  g_glowMarkScratchNormalVec);
+										Particle_AttachEffectToObject(11, candIdx,
+																	  &g_glowMarkPlaneScratch.center,
+																	  g_glowMarkScratchNormalVec);
+									}
+								}
+							}
+						} else {
+							int16_t staticHit;
+
+							staticHit = static_laserstaticcollide(sourceObjIdx, candIdx);
+							if (staticHit) {
+								static_laserhitstatic(sourceObjIdx, candIdx, (uint16_t)staticHit - 1u);
+								Mission_RecordProjectileHitStats(sourceObjIdx, 1);
+							}
+						}
+						break;
 				}
 			}
 
-		reinsert:
-			collide_InsertMobileObjectProximityCandidate(list, (uint16_t)sourceObjIdx, candIdx);
-			goto advance;
-
-		finalize:
-		post:
 			if (g_objectTable[sourceObjIdx].objectType == OBJ_None ||
 				g_objectTable[sourceObjIdx].genusId == GENUS_Explosion) {
 				list->overflowScore = 0;
 				list->count = 0;
 				break;
 			}
-			if (cand->objectType == OBJ_None || cand->genusId == GENUS_Explosion) {
-				collide_RemoveProximityEntry(list, candIdx);
+			if (g_objectTable[candIdx].objectType == OBJ_None ||
+				g_objectTable[candIdx].genusId == GENUS_Explosion) {
+				count = list->count;
+				for (i = 0; i < count; ++i) {
+					if (list->objIdx[i] == candIdx) {
+						break;
+					}
+				}
+				if (i != count) {
+					for (++i; i < list->count; ++i) {
+						list->objIdx[i - 1] = list->objIdx[i];
+						list->score[i - 1] = list->score[i];
+					}
+					--list->count;
+				}
 				--entryIdx;
-				goto advance;
-			}
-			goto advance;
-
-		advance:
-			count = list->count;
-			++entryIdx;
-			if ((uint16_t)entryIdx >= count) {
-				break;
 			}
 		}
 	}
-
 	g_collideUpdateCollisionObjLink = 0;
 }
 #ifndef XWA_MODERN

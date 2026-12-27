@@ -7,19 +7,18 @@
 #include "xwa/audio/fsfx.h"
 #include "xwa/flight/ai/pai.h"
 #include "xwa/flight/ai/pai_plan.h"
-#include "xwa/flight/ai/paifight.h"
 #include "xwa/flight/ai/paiman.h"
 #include "xwa/flight/ai/paiorder.h"
-#include "xwa/flight/fediskio.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/hud/hud.h"
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/collision.h"
+#include "xwa/flight/object/collision_opt.h"
 #include "xwa/flight/object/object.h"
+#include "xwa/flight/object/static.h"
 #include "xwa/flight/player/player.h"
 #include "xwa/input/dinput.h"
 #include "xwa/input/forcefeedback.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/trig2.h"
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer.h"
@@ -27,7 +26,6 @@
 #include "xwa/util/random.h"
 #ifdef XWA_MODERN
 #include "xwa/util/time.h"
-#include "xwa_runtime/compat/rank_tables.h"
 #include "xwa_runtime/models/articulation.h"
 #include "xwa_runtime/models/craft_sounds.h"
 #include "xwa_runtime/models/craft_weapons.h"
@@ -38,27 +36,21 @@
 #include "xwa_runtime/models/shield_recharge.h"
 #include "xwa_runtime/models/slam.h"
 #include "xwa_runtime/models/stats_profiles.h"
-#include "xwa_runtime/models/turret_hardpoints.h"
 #include "xwa_runtime/models/warhead_lock.h"
 #include "xwa_runtime/models/weapon_rates.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/runtime/craft_slots.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
+#include "xwa_runtime/timing/object_movement.h"
 #endif
+#include "xwa_runtime/runtime/wide_arithmetic.h"
+
+#include "xwa/flight/object/projectile_tables.inc"
+#include "xwa/flight/user.h"
 
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
-
-#include "projectile_tables.inc"
-
-// GLOBAL: XWA 0x5FE738
-const uint16_t g_warheadLeadErrorModulusByAiLevel[6] = { 15, 10, 6, 5, 2, 0 };
-// GLOBAL: XWA 0x5FE748
-const uint16_t g_warheadFireChanceThresholdByAiLevel[6] = {
-	0xc000, 0xa000, 0x9000, 0x8000, 0x6000, 0x4000,
-};
-// GLOBAL: XWA 0x5FE758
-const uint8_t g_projectileRequiredIffByShooterIff[8] = { 0, 1, 0, 1, 1, 0, 0, 0 };
 
 // FUNCTION: XWA 0x490EB0
 uint16_t laser_GetProjectileLifetimeTicks(ObjectTypeId projectileObjectType) {
@@ -71,421 +63,6 @@ uint16_t laser_GetProjectileLifetimeTicks(ObjectTypeId projectileObjectType) {
 				   MATH2_fraction(g_projectileLifetimeFracQ16ByType[projectileObjectType - OBJ_LaserRebel],
 								  236u));
 	return wholeSecondsTicks;
-}
-
-static __inline int laser_IsLargeLockTargetGenus(ModelGenusId genusId) {
-	return genusId == GENUS_Starship || genusId == GENUS_Platform || genusId == GENUS_Container ||
-		   genusId == GENUS_Freighter;
-}
-
-static __inline void laser_UpdatePlayerWarheadLock(uint16_t objectIdx, int playerIdx) {
-	uint16_t currentTargetObjIdx;
-	uint16_t loadedWarheadCount;
-	ModelDefIndex modelIndex;
-
-	if (g_players[playerIdx].selectedWeaponMode == 0) {
-		return;
-	}
-
-#ifdef XWA_MODERN
-	loadedWarheadCount = 0;
-#endif
-	if ((int16_t)GetModelDefIndexFromType(g_objectTable[objectIdx].objectType) != -1) {
-		uint16_t firstSlot;
-
-		modelIndex = (ModelDefIndex)GetModelDefIndexFromType(g_objectTable[objectIdx].objectType);
-		firstSlot = g_modelDefs[modelIndex].warheadLauncherFirstSlot[g_players[playerIdx].selectedWarhead];
-		loadedWarheadCount =
-			g_curCraft->warheadData[firstSlot + 1u].count + g_curCraft->warheadData[firstSlot].count;
-	}
-
-	currentTargetObjIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
-	if (currentTargetObjIdx == 0xffffu || loadedWarheadCount == 0) {
-		g_players[playerIdx].missileLockState = 0;
-		g_curCraft->warheadLockTicks = 0;
-		return;
-	}
-
-	{
-		uint32_t lockRange;
-		uint16_t lockThreshold;
-		int lockTicks;
-		unsigned int targetingScore;
-
-		if (g_objectTable[currentTargetObjIdx].genusId == GENUS_Starship ||
-			g_objectTable[currentTargetObjIdx].genusId == GENUS_Platform) {
-			Object_DirectionAndDistanceToMeshCenter(objectIdx, currentTargetObjIdx,
-													(uint16_t)g_players[playerIdx].selectedTargetComponent);
-		} else {
-			pai_ObjectRefDirectionToObjectRef(objectIdx, currentTargetObjIdx);
-		}
-
-#ifdef XWA_MODERN
-		lockRange = (uint32_t)XwaWarheadLock_Value(objectIdx, XWA_WARHEAD_LOCK_RANGE_SMALL, 101805);
-#else
-		lockRange = 101805u;
-#endif
-		if (currentTargetObjIdx >= g_activeRegionObjectSlotStart &&
-			currentTargetObjIdx < g_activeRegionCraftObjectSlotEnd) {
-			if (g_objectTable[currentTargetObjIdx].genusId == GENUS_Starship ||
-				g_objectTable[currentTargetObjIdx].genusId == GENUS_Platform ||
-				g_objectTable[currentTargetObjIdx].genusId == GENUS_Container ||
-				g_objectTable[currentTargetObjIdx].genusId == GENUS_Freighter) {
-#ifdef XWA_MODERN
-				lockRange = (uint32_t)XwaWarheadLock_Value(objectIdx, XWA_WARHEAD_LOCK_RANGE_BIG, 244332);
-#else
-				lockRange = 244332u;
-#endif
-			} else if (g_objectTable[currentTargetObjIdx].genusId == GENUS_Transport) {
-#ifdef XWA_MODERN
-				lockRange =
-					(uint32_t)XwaWarheadLock_Value(objectIdx, XWA_WARHEAD_LOCK_RANGE_TRANSPORT, 162888);
-#else
-				lockRange = 162888u;
-#endif
-			}
-		}
-
-		if (g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].genusId == GENUS_Starship ||
-			g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].genusId == GENUS_Platform) {
-			targetingScore = (uint16_t)Targeting_ScoreCandidate(
-				currentTargetObjIdx, 0, playerIdx, (uint16_t)g_players[playerIdx].selectedTargetComponent);
-		} else {
-			targetingScore = (uint16_t)Targeting_ScoreCandidate(currentTargetObjIdx, 0, playerIdx, 0xffffu);
-		}
-
-		if ((uint32_t)trig2_polardistance < lockRange && targetingScore) {
-			g_curCraft->warheadLockTicks =
-				(uint16_t)(g_curCraft->warheadLockTicks + (uint16_t)g_elapsedTicks);
-			if ((int16_t)g_curCraft->warheadLockTicks < 0) {
-				g_curCraft->warheadLockTicks = 708;
-			}
-
-			if (currentTargetObjIdx >= g_activeRegionObjectSlotStart &&
-				currentTargetObjIdx < g_activeRegionCraftObjectSlotEnd) {
-				CraftData* targetCraft;
-
-				targetCraft = g_objectTable[currentTargetObjIdx].mobj->pCraft;
-				if (targetCraft->cmTypeId == 1 && targetCraft->chaffActiveTimer != 0) {
-#ifdef XWA_MODERN
-					/* Chaff halves the lock's growth with any step size. */
-					g_curCraft->warheadLockTicks =
-						(uint16_t)(g_curCraft->warheadLockTicks -
-								   (uint16_t)XwaModernFlightTiming_ScaleStepTicks(
-									   g_gameTime, (uint16_t)g_elapsedTicks, 1, 2));
-#else
-					g_curCraft->warheadLockTicks =
-						(uint16_t)(g_curCraft->warheadLockTicks - ((uint16_t)g_elapsedTicks >> 1));
-#endif
-				}
-			}
-
-			{
-				ModelDefIndex missileBoatModelIndex;
-
-				missileBoatModelIndex = (ModelDefIndex)GetModelDefIndexFromType(OBJ_MissileBoat);
-				modelIndex = (ModelDefIndex)GetModelDefIndexFromType(g_objectTable[objectIdx].objectType);
-				lockThreshold = (uint16_t)(modelIndex != missileBoatModelIndex ? 708u : 354u);
-#ifdef XWA_MODERN
-				/* A mod can change how long a lock takes for each craft. It
-				   only changes the HUD and the sounds, not the warhead's
-				   homing. */
-				lockThreshold =
-					(uint16_t)XwaWarheadLock_Value(objectIdx, XWA_WARHEAD_LOCK_TICKS, lockThreshold);
-#endif
-			}
-			lockTicks = (int16_t)g_curCraft->warheadLockTicks;
-			if (lockTicks >= (int)lockThreshold) {
-				g_players[playerIdx].missileLockState = 3;
-			} else {
-				g_players[playerIdx].missileLockState = 2;
-			}
-
-			if (playerIdx == g_localPlayer && !g_fsfxEnemyFighterAttackCalloutPlayed &&
-				lockTicks >= (int)(lockThreshold >> 1) && lockTicks < (int)lockThreshold &&
-				laser_IsLargeLockTargetGenus(g_objectTable[currentTargetObjIdx].genusId)) {
-				unsigned int scanObjIdx;
-
-				for (scanObjIdx = g_activeRegionObjectSlotStart;
-					 (uint16_t)scanObjIdx < g_activeRegionCraftObjectSlotEnd; ++scanObjIdx) {
-					ObjectRecord* scanObj;
-					MobileObject* scanMobj;
-					CraftData* scanCraft;
-					uint16_t groupIdx;
-
-					scanObj = &g_objectTable[(uint16_t)scanObjIdx];
-					if (scanObj->genusId != GENUS_Fighter) {
-						continue;
-					}
-
-					scanMobj = scanObj->mobj;
-					if (scanMobj == NULL) {
-						continue;
-					}
-
-					scanCraft = scanMobj->pCraft;
-					if (scanCraft == NULL || scanCraft->aiController.targetObjIdx != playerIdx) {
-						continue;
-					}
-
-					for (groupIdx = 0; groupIdx < scanCraft->cannonClassCount; ++groupIdx) {
-						if (scanCraft->laserLinkMode[groupIdx] != 0) {
-							fsfx_speakorderack(g_localPlayer, -1, 34, 3, 0xffffu, 0xffffu);
-							g_fsfxEnemyFighterAttackCalloutPlayed = 1;
-							break;
-						}
-					}
-				}
-			}
-			return;
-		}
-
-		if ((int16_t)g_curCraft->warheadLockTicks > 0) {
-#ifdef XWA_MODERN
-			/* A lost lock falls 1.5 ticks per tick with any step size. */
-			g_curCraft->warheadLockTicks = (uint16_t)(g_curCraft->warheadLockTicks -
-													  (uint16_t)XwaModernFlightTiming_ScaleStepTicks(
-														  g_gameTime, (uint16_t)g_elapsedTicks, 1, 2) -
-													  (uint16_t)g_elapsedTicks);
-#else
-			g_curCraft->warheadLockTicks =
-				(uint16_t)(g_curCraft->warheadLockTicks - ((uint16_t)g_elapsedTicks >> 1) -
-						   (uint16_t)g_elapsedTicks);
-#endif
-			if ((int16_t)g_curCraft->warheadLockTicks < 0) {
-				g_curCraft->warheadLockTicks = 0;
-			}
-		}
-		g_players[playerIdx].missileLockState = 0;
-	}
-}
-
-static __inline void laser_UpdatePlayerBeamWeapon(int playerIdx) {
-	uint16_t beamTargetObjIdx;
-
-	beamTargetObjIdx = 0xffffu;
-	if ((g_curCraft->workingSubsystems & 0x100u) != 0 && g_curCraft->beamActive != 0 &&
-		g_curCraft->beamTypeId != 0 && g_players[playerIdx].regionSessionId == 0) {
-		if (g_players[playerIdx].beamFireCooldownTimer == 0) {
-			int16_t beamPresent;
-
-			g_players[playerIdx].beamFireCooldownTimer = 59;
-			beamPresent = (int16_t)(g_curCraft->beamPresent - 125);
-			if (beamPresent < 0) {
-				beamPresent = 0;
-			}
-			g_curCraft->beamPresent = (uint16_t)beamPresent;
-			if (beamPresent == 0 && g_curCraft->beamActive != 0) {
-				g_curCraft->beamActive = 0;
-				g_curCraft->beamTimer = 0;
-				if (playerIdx == g_localPlayer) {
-					msg_emitInFlightMessage(g_curCraft->beamTypeId + 307, g_localPlayer);
-				}
-			}
-		}
-
-		if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
-			uint16_t currentTargetObjIdx;
-
-			currentTargetObjIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
-			if (currentTargetObjIdx >= g_activeRegionObjectSlotStart &&
-				currentTargetObjIdx < g_activeRegionCraftObjectSlotEnd &&
-				g_objectTable[currentTargetObjIdx].mobj->pCraft->craftState == CRAFT_STATE_NORMAL &&
-				Targeting_ScoreCandidate(currentTargetObjIdx, 0, playerIdx, 0xffffu) &&
-				(uint32_t)g_targetRangeScore < 0x20000u) {
-				beamTargetObjIdx = currentTargetObjIdx;
-			}
-		}
-
-		if (beamTargetObjIdx != 0xffffu) {
-			CraftData* targetCraft;
-
-			targetCraft = g_objectTable[(uint16_t)beamTargetObjIdx].mobj->pCraft;
-			if (g_curCraft->beamTypeId == 1 || g_curCraft->beamTypeId == 2) {
-				if (targetCraft->cmTypeId == 1 && targetCraft->chaffActiveTimer != 0) {
-					if (playerIdx == g_localPlayer && Hud_GetSystemMessagePaneState() != MSG_BEAM_DISRUPTED) {
-						msg_emitInFlightMessage(MSG_BEAM_DISRUPTED, playerIdx);
-					}
-					beamTargetObjIdx = 0xffffu;
-				} else {
-					targetCraft->beamEffectAccum[g_curCraft->beamTypeId] += (uint16_t)g_curCraft->beamTimer;
-				}
-			}
-		}
-
-		if (playerIdx == g_localPlayer) {
-			g_localBeamTargetObjIdx = beamTargetObjIdx;
-			fsfx_UpdateBeamSystemLoop(1, playerIdx);
-		}
-	} else if (playerIdx == g_localPlayer) {
-		g_localBeamTargetObjIdx = beamTargetObjIdx;
-		if ((g_curCraft->systemFlags & 0x100u) != 0) {
-			fsfx_UpdateBeamSystemLoop(0, playerIdx);
-		}
-	}
-}
-
-static __inline void laser_UpdateAiPowerRedirects(uint16_t objectIdx, int* shieldRechargeRate) {
-	if (g_objectTable[objectIdx].genusId == GENUS_Fighter) {
-		AiController* ai;
-		uint16_t groupAI;
-
-		ai = pai_GetEffectiveAIController(g_curCraft);
-		g_curCraft->shieldRedirect = 2;
-		g_curCraft->laserRedirect = 2;
-		if ((g_curCraft->systemFlags & 1u) != 0) {
-			int shieldMax;
-
-			groupAI = g_missionFlightGroups[g_objectTable[objectIdx].flightGroupIdx].fg.groupAI;
-			if (ai->maneuverMode == 32) {
-				if (groupAI == 5) {
-					g_curCraft->shieldRedirect = 0;
-				} else if (groupAI == 4 || groupAI == 3) {
-					g_curCraft->shieldRedirect = 1;
-				} else {
-					g_curCraft->shieldRedirect = 2;
-				}
-				g_curCraft->laserRedirect = 3;
-			}
-
-#ifdef XWA_MODERN
-			shieldMax = (XwaMissionSettings_AiShieldsChargeToFull() ? 2 : 4) *
-						XwaStatsProfiles_Value(
-							objectIdx, XWA_STATS_SHIELDS,
-							g_modelDefs[g_objectTable[objectIdx].mobj->pCraft->modelDefIndex].shieldStrength);
-#else
-			shieldMax = 4 * g_modelDefs[g_objectTable[objectIdx].mobj->pCraft->modelDefIndex].shieldStrength;
-#endif
-			if (g_curCraft->shieldFront < shieldMax) {
-				int chargeBudget;
-				int16_t totalLaserCharge;
-				uint16_t drainSlotIdx;
-				unsigned int budgetTicks;
-				int shieldStep;
-
-				if (g_curCraft->laserRedirect == 2) {
-					g_curCraft->laserRedirect = 4;
-				}
-				if (g_curCraft->shieldFront <= 0) {
-					if (g_curCraft->shieldRedirect == 2) {
-						g_curCraft->shieldRedirect = 4;
-					}
-					if (groupAI < 2u) {
-						chargeBudget = 250;
-					} else {
-						chargeBudget = groupAI < 3u ? 500 : 10000;
-					}
-				} else {
-					if (groupAI < 2u) {
-						chargeBudget = 0;
-					} else {
-						uint16_t mask;
-
-						if (groupAI == 5) {
-							mask = 1;
-						} else if (groupAI == 4) {
-							mask = 3;
-						} else {
-							mask = groupAI == 3 ? 7 : 15;
-						}
-						chargeBudget = 100 * ((g_missionElapsedClock.seconds & mask) == mask);
-					}
-				}
-
-				totalLaserCharge = 0;
-				for (drainSlotIdx = 0; drainSlotIdx < g_curCraft->laserSlotCount; ++drainSlotIdx) {
-					if ((int8_t)g_curCraft->warheadData[drainSlotIdx].laserCharge > 0) {
-						totalLaserCharge =
-							(int16_t)(totalLaserCharge +
-									  (int8_t)g_curCraft->warheadData[drainSlotIdx].laserCharge);
-					}
-				}
-
-				shieldStep = g_objectTable[objectIdx].objectType == OBJ_MissileBoat ? 32 : 4;
-				for (drainSlotIdx = 0, budgetTicks = 0;
-					 totalLaserCharge != 0 && budgetTicks < (uint16_t)chargeBudget; ++budgetTicks) {
-					if ((int8_t)g_curCraft->warheadData[drainSlotIdx].laserCharge > 0) {
-						--totalLaserCharge;
-						g_curCraft->warheadData[drainSlotIdx].laserCharge =
-							(uint8_t)(g_curCraft->warheadData[drainSlotIdx].laserCharge - 1u);
-						g_curCraft->shieldFront += shieldStep;
-						if (g_curCraft->shieldFront >= shieldMax) {
-							totalLaserCharge = 0;
-						}
-					}
-					++drainSlotIdx;
-					if (drainSlotIdx >= g_curCraft->laserSlotCount) {
-						drainSlotIdx = 0;
-					}
-				}
-			}
-		}
-
-		if (g_curCraft->laserRedirect == 2) {
-			int16_t totalCharge;
-			uint16_t chargedSlotCount;
-			uint16_t slotIdx;
-
-			totalCharge = 0;
-			chargedSlotCount = 0;
-			for (slotIdx = 0; slotIdx < g_curCraft->laserSlotCount; ++slotIdx) {
-				if (g_curCraft->warheadData[slotIdx].weaponType != 0) {
-					totalCharge =
-						(int16_t)(totalCharge + (int8_t)g_curCraft->warheadData[slotIdx].laserCharge);
-					++chargedSlotCount;
-				}
-			}
-			if (chargedSlotCount != 0) {
-				int average;
-
-				average = totalCharge / (int)chargedSlotCount;
-				if ((int16_t)average < 32) {
-					g_curCraft->laserRedirect = 4;
-				} else {
-					g_curCraft->laserRedirect = (uint8_t)(((int16_t)average < 96) + 2);
-				}
-			}
-		}
-
-		*shieldRechargeRate = 20;
-		return;
-	}
-
-	g_curCraft->shieldRedirect = 2;
-	g_curCraft->laserRedirect = 2;
-	{
-		int liveShieldGenerators;
-
-		liveShieldGenerators = 0;
-		if (g_flightDifficulty >= 1u && g_objectTable[objectIdx].genusId == GENUS_Starship) {
-			if (g_objectTable[objectIdx].objectType == OBJ_Interdictor2 ||
-				g_objectTable[objectIdx].objectType == OBJ_VictoryStarDestroyer2 ||
-				g_objectTable[objectIdx].objectType == OBJ_VictoryStarDestroyer2_149 ||
-				g_objectTable[objectIdx].objectType == OBJ_ImperialStarDestroyer2 ||
-				g_objectTable[objectIdx].objectType == OBJ_ImperialStarDestroyer2_150 ||
-				g_objectTable[objectIdx].objectType == OBJ_SuperStarDestroyer) {
-				int meshCount;
-				int meshIdx;
-
-				meshCount = ModelMesh_GetObjectTypeMeshCount(g_objectTable[objectIdx].objectType);
-				for (meshIdx = 0; meshIdx < meshCount; ++meshIdx) {
-					if (ModelMesh_GetObjectTypeMeshType(g_objectTable[objectIdx].objectType, meshIdx) ==
-							MESH_ShieldGenerator &&
-						g_curCraft->componentHp[meshIdx] != 0) {
-						++liveShieldGenerators;
-					}
-				}
-			} else {
-				liveShieldGenerators = 1;
-			}
-			g_curCraft->shieldRedirect = 3;
-		}
-		if (g_objectTable[objectIdx].playerOwnerIdx == -1) {
-			*shieldRechargeRate = 5 * liveShieldGenerators;
-		} else {
-			*shieldRechargeRate = 20;
-		}
-	}
 }
 
 // FUNCTION: XWA 0x48FC00
@@ -504,7 +81,12 @@ void laser_weaponsfire(void) {
 	{
 		uint16_t clearObjIdx;
 
-		for (clearObjIdx = g_activeRegionObjectSlotStart; clearObjIdx < g_activeRegionCraftObjectSlotEnd;
+		for (clearObjIdx = g_activeRegionObjectSlotStart;
+#ifdef XWA_MODERN
+			 clearObjIdx < XwaCraftSlots_End();
+#else
+			 clearObjIdx < g_activeRegionCraftObjectSlotEnd;
+#endif
 			 ++clearObjIdx) {
 			if (g_objectTable[clearObjIdx].objectType == OBJ_None) {
 				continue;
@@ -516,7 +98,12 @@ void laser_weaponsfire(void) {
 		}
 	}
 
-	for (objectIdx = g_activeRegionObjectSlotStart; (uint16_t)objectIdx < g_activeRegionCraftObjectSlotEnd;
+	for (objectIdx = g_activeRegionObjectSlotStart;
+#ifdef XWA_MODERN
+		 (uint16_t)objectIdx < XwaCraftSlots_End();
+#else
+		 (uint16_t)objectIdx < g_activeRegionCraftObjectSlotEnd;
+#endif
 		 ++objectIdx) {
 		int shieldRechargeRate;
 
@@ -533,15 +120,274 @@ void laser_weaponsfire(void) {
 
 			g_curCraft = g_objectTable[objectIdx].mobj->pCraft;
 			playerIdx = g_objectTable[objectIdx].playerOwnerIdx;
-			laser_UpdatePlayerWarheadLock(objectIdx, playerIdx);
-			laser_UpdatePlayerBeamWeapon(playerIdx);
+			if (g_players[playerIdx].selectedWeaponMode != 0) {
+				uint16_t currentTargetObjIdx;
+				uint16_t loadedWarheadCount;
+				ModelDefIndex modelIndex;
+
+#ifdef XWA_MODERN
+				loadedWarheadCount = 0;
+#endif
+				if ((int16_t)GetModelDefIndexFromType(g_objectTable[objectIdx].objectType) != -1) {
+					uint16_t firstSlot;
+
+					modelIndex = (ModelDefIndex)GetModelDefIndexFromType(g_objectTable[objectIdx].objectType);
+					firstSlot = g_modelDefs[modelIndex]
+									.warheadLauncherFirstSlot[g_players[playerIdx].selectedWarhead];
+					loadedWarheadCount = g_curCraft->warheadData[firstSlot + 1u].count +
+										 g_curCraft->warheadData[firstSlot].count;
+				}
+
+				currentTargetObjIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
+				if (currentTargetObjIdx == 0xffffu || loadedWarheadCount == 0) {
+					g_players[playerIdx].missileLockState = 0;
+					g_curCraft->warheadLockTicks = 0;
+				} else {
+					uint32_t lockRange;
+					uint16_t lockThreshold;
+					int lockTicks;
+					unsigned int targetingScore;
+
+					if (g_objectTable[currentTargetObjIdx].genusId == GENUS_Starship ||
+						g_objectTable[currentTargetObjIdx].genusId == GENUS_Platform) {
+						Object_DirectionAndDistanceToMeshCenter(
+							objectIdx, currentTargetObjIdx,
+							(uint16_t)g_players[playerIdx].selectedTargetComponent);
+					} else {
+						pai_ObjectRefDirectionToObjectRef(objectIdx, currentTargetObjIdx);
+					}
+
+#ifdef XWA_MODERN
+					lockRange =
+						(uint32_t)XwaWarheadLock_Value(objectIdx, XWA_WARHEAD_LOCK_RANGE_SMALL, 101805);
+#else
+					lockRange = 101805u;
+#endif
+					if (currentTargetObjIdx >= g_activeRegionObjectSlotStart &&
+						currentTargetObjIdx < g_activeRegionCraftObjectSlotEnd) {
+						if (g_objectTable[currentTargetObjIdx].genusId == GENUS_Starship ||
+							g_objectTable[currentTargetObjIdx].genusId == GENUS_Platform ||
+							g_objectTable[currentTargetObjIdx].genusId == GENUS_Container ||
+							g_objectTable[currentTargetObjIdx].genusId == GENUS_Freighter) {
+#ifdef XWA_MODERN
+							lockRange =
+								(uint32_t)XwaWarheadLock_Value(objectIdx, XWA_WARHEAD_LOCK_RANGE_BIG, 244332);
+#else
+							lockRange = 244332u;
+#endif
+						} else if (g_objectTable[currentTargetObjIdx].genusId == GENUS_Transport) {
+#ifdef XWA_MODERN
+							lockRange = (uint32_t)XwaWarheadLock_Value(
+								objectIdx, XWA_WARHEAD_LOCK_RANGE_TRANSPORT, 162888);
+#else
+							lockRange = 162888u;
+#endif
+						}
+					}
+
+					if (g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].genusId ==
+							GENUS_Starship ||
+						g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].genusId ==
+							GENUS_Platform) {
+						targetingScore = (uint16_t)Targeting_ScoreCandidate(
+							currentTargetObjIdx, 0, playerIdx,
+							(uint16_t)g_players[playerIdx].selectedTargetComponent);
+					} else {
+						targetingScore =
+							(uint16_t)Targeting_ScoreCandidate(currentTargetObjIdx, 0, playerIdx, 0xffffu);
+					}
+
+					if ((uint32_t)trig2_polardistance < lockRange && targetingScore) {
+						g_curCraft->warheadLockTicks =
+							(uint16_t)(g_curCraft->warheadLockTicks + (uint16_t)g_elapsedTicks);
+						if ((int16_t)g_curCraft->warheadLockTicks < 0) {
+							g_curCraft->warheadLockTicks = 708;
+						}
+
+						if (currentTargetObjIdx >= g_activeRegionObjectSlotStart &&
+							currentTargetObjIdx < g_activeRegionCraftObjectSlotEnd) {
+							CraftData* targetCraft;
+
+							targetCraft = g_objectTable[currentTargetObjIdx].mobj->pCraft;
+							if (targetCraft->cmTypeId == 1 && targetCraft->chaffActiveTimer != 0) {
+#ifdef XWA_MODERN
+								/* Chaff halves the lock's growth with any step size. */
+								g_curCraft->warheadLockTicks =
+									(uint16_t)(g_curCraft->warheadLockTicks -
+											   (uint16_t)XwaModernFlightTiming_ScaleStepTicks(
+												   g_gameTime, (uint16_t)g_elapsedTicks, 1, 2));
+#else
+								g_curCraft->warheadLockTicks = (uint16_t)(g_curCraft->warheadLockTicks -
+																		  ((uint16_t)g_elapsedTicks >> 1));
+#endif
+							}
+						}
+
+						{
+							ModelDefIndex missileBoatModelIndex;
+
+							missileBoatModelIndex = (ModelDefIndex)GetModelDefIndexFromType(OBJ_MissileBoat);
+							modelIndex =
+								(ModelDefIndex)GetModelDefIndexFromType(g_objectTable[objectIdx].objectType);
+							lockThreshold = (uint16_t)(modelIndex != missileBoatModelIndex ? 708u : 354u);
+#ifdef XWA_MODERN
+							/* A mod can change how long a lock takes for each craft. It
+							   only changes the HUD and the sounds, not the warhead's
+							   homing. */
+							lockThreshold = (uint16_t)XwaWarheadLock_Value(objectIdx, XWA_WARHEAD_LOCK_TICKS,
+																		   lockThreshold);
+#endif
+						}
+						lockTicks = (int16_t)g_curCraft->warheadLockTicks;
+						if (lockTicks >= (int)lockThreshold) {
+							g_players[playerIdx].missileLockState = 3;
+						} else {
+							g_players[playerIdx].missileLockState = 2;
+						}
+
+						if (playerIdx == g_localPlayer && !g_fsfxEnemyFighterAttackCalloutPlayed &&
+#ifdef XWA_MODERN
+							!g_flightSimSideEffectsSuppressed &&
+#endif
+							lockTicks >= (int)(lockThreshold >> 1) && lockTicks < (int)lockThreshold &&
+							(g_objectTable[currentTargetObjIdx].genusId == GENUS_Starship ||
+							 g_objectTable[currentTargetObjIdx].genusId == GENUS_Platform ||
+							 g_objectTable[currentTargetObjIdx].genusId == GENUS_Container ||
+							 g_objectTable[currentTargetObjIdx].genusId == GENUS_Freighter)) {
+							unsigned int scanObjIdx;
+
+							for (scanObjIdx = g_activeRegionObjectSlotStart;
+								 (uint16_t)scanObjIdx < g_activeRegionCraftObjectSlotEnd; ++scanObjIdx) {
+								ObjectRecord* scanObj;
+								MobileObject* scanMobj;
+								CraftData* scanCraft;
+								uint16_t groupIdx;
+
+								scanObj = &g_objectTable[(uint16_t)scanObjIdx];
+								if (scanObj->genusId != GENUS_Fighter) {
+									continue;
+								}
+
+								scanMobj = scanObj->mobj;
+								if (scanMobj == NULL) {
+									continue;
+								}
+
+								scanCraft = scanMobj->pCraft;
+								if (scanCraft == NULL || scanCraft->aiController.targetObjIdx != playerIdx) {
+									continue;
+								}
+
+								for (groupIdx = 0; groupIdx < scanCraft->cannonClassCount; ++groupIdx) {
+									if (scanCraft->laserLinkMode[groupIdx] != 0) {
+										fsfx_speakorderack(g_localPlayer, -1, 34, 3, 0xffffu, 0xffffu);
+										g_fsfxEnemyFighterAttackCalloutPlayed = 1;
+										break;
+									}
+								}
+							}
+						}
+					} else {
+						if ((int16_t)g_curCraft->warheadLockTicks > 0) {
+#ifdef XWA_MODERN
+							/* A lost lock falls 1.5 ticks per tick with any step size. */
+							g_curCraft->warheadLockTicks =
+								(uint16_t)(g_curCraft->warheadLockTicks -
+										   (uint16_t)XwaModernFlightTiming_ScaleStepTicks(
+											   g_gameTime, (uint16_t)g_elapsedTicks, 1, 2) -
+										   (uint16_t)g_elapsedTicks);
+#else
+							g_curCraft->warheadLockTicks =
+								(uint16_t)(g_curCraft->warheadLockTicks - ((uint16_t)g_elapsedTicks >> 1) -
+										   (uint16_t)g_elapsedTicks);
+#endif
+							if ((int16_t)g_curCraft->warheadLockTicks < 0) {
+								g_curCraft->warheadLockTicks = 0;
+							}
+						}
+						g_players[playerIdx].missileLockState = 0;
+					}
+				}
+			}
+			{
+				uint16_t beamTargetObjIdx;
+
+				beamTargetObjIdx = 0xffffu;
+				if ((g_curCraft->workingSubsystems & 0x100u) != 0 && g_curCraft->beamActive != 0 &&
+					g_curCraft->beamTypeId != 0 && g_players[playerIdx].regionSessionId == 0) {
+					if (g_players[playerIdx].beamFireCooldownTimer == 0) {
+						int16_t beamPresent;
+
+						g_players[playerIdx].beamFireCooldownTimer = 59;
+						beamPresent = (int16_t)(g_curCraft->beamPresent - 125);
+						if (beamPresent < 0) {
+							beamPresent = 0;
+						}
+						g_curCraft->beamPresent = (uint16_t)beamPresent;
+						if (beamPresent == 0 && g_curCraft->beamActive != 0) {
+							g_curCraft->beamActive = 0;
+							g_curCraft->beamTimer = 0;
+							if (playerIdx == g_localPlayer) {
+								msg_emitInFlightMessage(g_curCraft->beamTypeId + 307, g_localPlayer);
+							}
+						}
+					}
+
+					if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+						uint16_t currentTargetObjIdx;
+
+						currentTargetObjIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
+						if (currentTargetObjIdx >= g_activeRegionObjectSlotStart &&
+							currentTargetObjIdx < g_activeRegionCraftObjectSlotEnd &&
+							g_objectTable[currentTargetObjIdx].mobj->pCraft->craftState ==
+								CRAFT_STATE_NORMAL &&
+							Targeting_ScoreCandidate(currentTargetObjIdx, 0, playerIdx, 0xffffu) &&
+							(uint32_t)g_targetRangeScore < 0x20000u) {
+							beamTargetObjIdx = currentTargetObjIdx;
+						}
+					}
+
+					if (beamTargetObjIdx != 0xffffu) {
+						CraftData* targetCraft;
+
+						targetCraft = g_objectTable[(uint16_t)beamTargetObjIdx].mobj->pCraft;
+						if (g_curCraft->beamTypeId == 1 || g_curCraft->beamTypeId == 2) {
+							if (targetCraft->cmTypeId == 1 && targetCraft->chaffActiveTimer != 0) {
+								if (playerIdx == g_localPlayer &&
+									Hud_GetSystemMessagePaneState() != MSG_BEAM_DISRUPTED) {
+									msg_emitInFlightMessage(MSG_BEAM_DISRUPTED, playerIdx);
+								}
+								beamTargetObjIdx = 0xffffu;
+							} else {
+								targetCraft->beamEffectAccum[g_curCraft->beamTypeId] +=
+									(uint16_t)g_curCraft->beamTimer;
+							}
+						}
+					}
+
+					if (playerIdx == g_localPlayer) {
+						g_localBeamTargetObjIdx = beamTargetObjIdx;
+						fsfx_UpdateBeamSystemLoop(1, playerIdx);
+					}
+				} else if (playerIdx == g_localPlayer) {
+					g_localBeamTargetObjIdx = beamTargetObjIdx;
+					if ((g_curCraft->systemFlags & 0x100u) != 0) {
+						fsfx_UpdateBeamSystemLoop(0, playerIdx);
+					}
+				}
+			}
 
 			shieldRechargeRate = 20;
 #ifdef XWA_MODERN
 			XwaShieldRecharge_Rate(objectIdx, 0, &shieldRechargeRate);
 #endif
 			for (scanObjIdx = g_activeRegionObjectSlotStart;
-				 (uint16_t)scanObjIdx < g_activeRegionCraftObjectSlotEnd; ++scanObjIdx) {
+#ifdef XWA_MODERN
+				 (uint16_t)scanObjIdx < XwaCraftSlots_End();
+#else
+				 (uint16_t)scanObjIdx < g_activeRegionCraftObjectSlotEnd;
+#endif
+				 ++scanObjIdx) {
 				if (g_missionHeader.body.missionType != XWA_MISSION_TYPE_DEATH_STAR) {
 					if (g_objectTable[(uint16_t)scanObjIdx].objectType != OBJ_None &&
 						(g_objectTable[(uint16_t)scanObjIdx].genusId == GENUS_Starship ||
@@ -556,7 +402,166 @@ void laser_weaponsfire(void) {
 				continue;
 			}
 			g_curCraft = g_objectTable[objectIdx].mobj->pCraft;
-			laser_UpdateAiPowerRedirects(objectIdx, &shieldRechargeRate);
+			if (g_objectTable[objectIdx].genusId == GENUS_Fighter) {
+				AiController* ai;
+				uint16_t groupAI;
+
+				ai = pai_GetEffectiveAIController(g_curCraft);
+				g_curCraft->shieldRedirect = 2;
+				g_curCraft->laserRedirect = 2;
+				if ((g_curCraft->systemFlags & 1u) != 0) {
+					int shieldMax;
+
+					groupAI = g_missionFlightGroups[g_objectTable[objectIdx].flightGroupIdx].fg.groupAI;
+					if (ai->maneuverMode == 32) {
+						if (groupAI == 5) {
+							g_curCraft->shieldRedirect = 0;
+						} else if (groupAI == 4 || groupAI == 3) {
+							g_curCraft->shieldRedirect = 1;
+						} else {
+							g_curCraft->shieldRedirect = 2;
+						}
+						g_curCraft->laserRedirect = 3;
+					}
+
+#ifdef XWA_MODERN
+					shieldMax =
+						(XwaMissionSettings_AiShieldsChargeToFull() ? 2 : 4) *
+						XwaStatsProfiles_Value(
+							objectIdx, XWA_STATS_SHIELDS,
+							g_modelDefs[g_objectTable[objectIdx].mobj->pCraft->modelDefIndex].shieldStrength);
+#else
+					shieldMax =
+						4 * g_modelDefs[g_objectTable[objectIdx].mobj->pCraft->modelDefIndex].shieldStrength;
+#endif
+					if (g_curCraft->shieldFront < shieldMax) {
+						int chargeBudget;
+						int16_t totalLaserCharge;
+						uint16_t drainSlotIdx;
+						unsigned int budgetTicks;
+						int shieldStep;
+
+						if (g_curCraft->laserRedirect == 2) {
+							g_curCraft->laserRedirect = 4;
+						}
+						if (g_curCraft->shieldFront <= 0) {
+							if (g_curCraft->shieldRedirect == 2) {
+								g_curCraft->shieldRedirect = 4;
+							}
+							if (groupAI < 2u) {
+								chargeBudget = 250;
+							} else {
+								chargeBudget = groupAI < 3u ? 500 : 10000;
+							}
+						} else {
+							if (groupAI < 2u) {
+								chargeBudget = 0;
+							} else {
+								uint16_t mask;
+
+								if (groupAI == 5) {
+									mask = 1;
+								} else if (groupAI == 4) {
+									mask = 3;
+								} else {
+									mask = groupAI == 3 ? 7 : 15;
+								}
+								chargeBudget = 100 * ((g_missionElapsedClock.time[2] & mask) == mask);
+							}
+						}
+
+						totalLaserCharge = 0;
+						for (drainSlotIdx = 0; drainSlotIdx < g_curCraft->laserSlotCount; ++drainSlotIdx) {
+							if ((int8_t)g_curCraft->warheadData[drainSlotIdx].laserCharge > 0) {
+								totalLaserCharge =
+									(int16_t)(totalLaserCharge +
+											  (int8_t)g_curCraft->warheadData[drainSlotIdx].laserCharge);
+							}
+						}
+
+						shieldStep = g_objectTable[objectIdx].objectType == OBJ_MissileBoat ? 32 : 4;
+						for (drainSlotIdx = 0, budgetTicks = 0;
+							 totalLaserCharge != 0 && budgetTicks < (uint16_t)chargeBudget; ++budgetTicks) {
+							if ((int8_t)g_curCraft->warheadData[drainSlotIdx].laserCharge > 0) {
+								--totalLaserCharge;
+								g_curCraft->warheadData[drainSlotIdx].laserCharge =
+									(uint8_t)(g_curCraft->warheadData[drainSlotIdx].laserCharge - 1u);
+								g_curCraft->shieldFront += shieldStep;
+								if (g_curCraft->shieldFront >= shieldMax) {
+									totalLaserCharge = 0;
+								}
+							}
+							++drainSlotIdx;
+							if (drainSlotIdx >= g_curCraft->laserSlotCount) {
+								drainSlotIdx = 0;
+							}
+						}
+					}
+				}
+
+				if (g_curCraft->laserRedirect == 2) {
+					int16_t totalCharge;
+					uint16_t chargedSlotCount;
+					uint16_t slotIdx;
+
+					totalCharge = 0;
+					chargedSlotCount = 0;
+					for (slotIdx = 0; slotIdx < g_curCraft->laserSlotCount; ++slotIdx) {
+						if (g_curCraft->warheadData[slotIdx].weaponType != 0) {
+							totalCharge =
+								(int16_t)(totalCharge + (int8_t)g_curCraft->warheadData[slotIdx].laserCharge);
+							++chargedSlotCount;
+						}
+					}
+					if (chargedSlotCount != 0) {
+						int average;
+
+						average = totalCharge / (int)chargedSlotCount;
+						if ((int16_t)average < 32) {
+							g_curCraft->laserRedirect = 4;
+						} else {
+							g_curCraft->laserRedirect = (uint8_t)(((int16_t)average < 96) + 2);
+						}
+					}
+				}
+
+				shieldRechargeRate = 20;
+			} else {
+				int liveShieldGenerators;
+
+				g_curCraft->shieldRedirect = 2;
+				g_curCraft->laserRedirect = 2;
+
+				liveShieldGenerators = 0;
+				if (g_flightDifficulty >= 1u && g_objectTable[objectIdx].genusId == GENUS_Starship) {
+					if (g_objectTable[objectIdx].objectType == OBJ_Interdictor2 ||
+						g_objectTable[objectIdx].objectType == OBJ_VictoryStarDestroyer2 ||
+						g_objectTable[objectIdx].objectType == OBJ_VictoryStarDestroyer2_149 ||
+						g_objectTable[objectIdx].objectType == OBJ_ImperialStarDestroyer2 ||
+						g_objectTable[objectIdx].objectType == OBJ_ImperialStarDestroyer2_150 ||
+						g_objectTable[objectIdx].objectType == OBJ_SuperStarDestroyer) {
+						int meshCount;
+						int meshIdx;
+
+						meshCount = ModelMesh_GetObjectTypeMeshCount(g_objectTable[objectIdx].objectType);
+						for (meshIdx = 0; meshIdx < meshCount; ++meshIdx) {
+							if (ModelMesh_GetObjectTypeMeshType(g_objectTable[objectIdx].objectType,
+																meshIdx) == MESH_ShieldGenerator &&
+								g_curCraft->componentHp[meshIdx] != 0) {
+								++liveShieldGenerators;
+							}
+						}
+					} else {
+						liveShieldGenerators = 1;
+					}
+					g_curCraft->shieldRedirect = 3;
+				}
+				if (g_objectTable[objectIdx].playerOwnerIdx == -1) {
+					shieldRechargeRate = 5 * liveShieldGenerators;
+				} else {
+					shieldRechargeRate = 20;
+				}
+			}
 #ifdef XWA_MODERN
 			XwaShieldRecharge_Rate(objectIdx, 1, &shieldRechargeRate);
 #endif
@@ -737,7 +742,12 @@ void laser_weaponsfire(void) {
 		}
 	}
 
-	for (objectIdx = g_activeRegionObjectSlotStart; (uint16_t)objectIdx < g_activeRegionCraftObjectSlotEnd;
+	for (objectIdx = g_activeRegionObjectSlotStart;
+#ifdef XWA_MODERN
+		 (uint16_t)objectIdx < XwaCraftSlots_End();
+#else
+		 (uint16_t)objectIdx < g_activeRegionCraftObjectSlotEnd;
+#endif
 		 ++objectIdx) {
 		if (g_objectTable[objectIdx].objectType == OBJ_None) {
 			continue;
@@ -813,920 +823,6 @@ void laser_weaponsfire(void) {
 			g_objectTable[objectIdx].genusId == GENUS_Mine) {
 			laser_UpdateMineWeaponFire(objectIdx);
 		}
-	}
-}
-
-static __inline int laser_ObjectTypeFiresFromFloatHardpoints(ObjectTypeId objectType) {
-	return (g_objectTypes[objectType].flags & OBJECT_TYPE_FLAG_FLOAT_HARDPOINT_WEAPONS) != 0;
-}
-
-static __inline void laser_RotateWorldDeltaToObjectLocal(ObjectRecord* obj, int dx, int dy, int dz) {
-	int sideX;
-	int sideY;
-	int sideZ;
-	int fwdX;
-	int fwdY;
-	int fwdZ;
-	int upX;
-	int upY;
-	int upZ;
-
-	sideZ = obj->mobj->cachedSideZ;
-	sideY = obj->mobj->cachedSideY;
-	sideX = obj->mobj->cachedSideX;
-	g_rotatedX = Xwa_Dot3Q15Inline(sideX, sideY, sideZ, dx, dy, dz);
-	fwdZ = obj->mobj->cachedFwdZ;
-	fwdY = obj->mobj->cachedFwdY;
-	fwdX = obj->mobj->cachedFwdX;
-	g_rotatedY = -Xwa_Dot3Q15Inline(fwdX, fwdY, fwdZ, dx, dy, dz);
-	upZ = obj->mobj->cachedUpZ;
-	upY = obj->mobj->cachedUpY;
-	upX = obj->mobj->cachedUpX;
-	g_rotatedZ = Xwa_Dot3Q15Inline(upX, upY, upZ, dx, dy, dz);
-}
-
-static __inline void laser_RotateObjectLocalToWorldOffset(ObjectRecord* obj, int localSide, int localUp,
-														  int localFwd) {
-	int sideX;
-	int sideY;
-	int sideZ;
-	int upX;
-	int upY;
-	int upZ;
-	int fwdX;
-	int fwdY;
-	int fwdZ;
-
-	fwdX = obj->mobj->cachedFwdX;
-	upX = obj->mobj->cachedUpX;
-	sideX = obj->mobj->cachedSideX;
-	g_rotatedX = Xwa_Dot3Q15Inline(sideX, upX, fwdX, localSide, localUp, localFwd);
-	upY = obj->mobj->cachedUpY;
-	fwdY = obj->mobj->cachedFwdY;
-	sideY = obj->mobj->cachedSideY;
-	g_rotatedY = Xwa_Dot3Q15Inline(sideY, upY, fwdY, localSide, localUp, localFwd);
-	fwdZ = obj->mobj->cachedFwdZ;
-	upZ = obj->mobj->cachedUpZ;
-	sideZ = obj->mobj->cachedSideZ;
-	g_rotatedZ = Xwa_Dot3Q15Inline(sideZ, upZ, fwdZ, localSide, localUp, localFwd);
-}
-
-static __inline uint16_t laser_ComputeLauncherCooldownTicks(
-#ifdef XWA_MODERN
-	unsigned int ownerObjIdx,
-#endif
-	ModelDefIndex modelIndex, uint16_t launcherIdx, int ownerPlayerIdx) {
-	uint16_t cooldown;
-
-	cooldown = g_modelDefs[modelIndex]
-				   .laserGroupFireCooldownTicks[g_curCraft->warheadData[launcherIdx].weaponGroupIdx];
-#ifdef XWA_MODERN
-	/* A mod's weapon profile can change the fire ratio. When the craft swaps
-	   its weapons for its side's weapons, the profile of the new weapon is
-	   used. */
-	{
-		unsigned int weapon = g_curCraft->warheadData[launcherIdx].projectileTypeId;
-
-		if (XwaCraftWeapons_SwitchByIff(g_objectTable[ownerObjIdx].objectType) == 1) {
-			weapon = XwaCraftWeapons_IffWeaponType((int)ownerObjIdx, weapon);
-		}
-		cooldown =
-			(uint16_t)XwaWeaponStats_Value((int)ownerObjIdx, weapon, XWA_WEAPON_STAT_FIRE_RATIO, cooldown);
-	}
-#endif
-	if (cooldown == 0) {
-		cooldown = (uint16_t)(g_curCraft->warheadData[launcherIdx].weaponType != 4 ? 236u : 118u);
-	}
-	if (ownerPlayerIdx == -1) {
-		uint16_t skill;
-
-#ifdef XWA_MODERN
-		/* A mod can scale the fire ratio by the flight group's rank instead of
-		   the AI's skill. */
-		if (XwaWeaponStats_HasFireRatioByRank()) {
-			return (uint16_t)XwaWeaponStats_FireRatioByRank(ownerObjIdx, cooldown);
-		}
-#endif
-
-		skill = pai_GetEffectiveSkillValue(g_curCraft);
-		if (skill < 0x4000u) {
-			cooldown = (uint16_t)(4u * cooldown);
-		} else if (skill < 0x5555u) {
-			cooldown = (uint16_t)(3u * cooldown);
-		} else if (skill >= 0xaaaau) {
-			cooldown = (uint16_t)(2u * cooldown);
-		}
-	}
-	return cooldown;
-}
-
-static __inline uint16_t laser_SelectWarheadLauncherProjectileType(ObjectRecord* ownerObj,
-																   ModelDefIndex modelIndex,
-																   uint16_t launcherIdx) {
-	uint16_t projectileType;
-
-	if (g_curCraft->warheadData[launcherIdx].count != 0) {
-		int isIonLauncherGroup;
-		int groupIdx;
-		int groupsLeft;
-
-		isIonLauncherGroup = 0;
-		for (groupsLeft = 3, groupIdx = 0; groupsLeft != 0; --groupsLeft, ++groupIdx) {
-			if (launcherIdx >= g_modelDefs[modelIndex].laserGroupFirstSlot[groupIdx] &&
-				launcherIdx <= g_modelDefs[modelIndex].laserGroupLastSlot[groupIdx] &&
-				(g_modelDefs[modelIndex].laserGroupWeaponType[groupIdx] == OBJ_WarheadLaser1 ||
-				 g_modelDefs[modelIndex].laserGroupWeaponType[groupIdx] == OBJ_WarheadLaser2)) {
-				isIonLauncherGroup = 1;
-			}
-		}
-		projectileType = (uint16_t)(OBJ_LaserIon + (isIonLauncherGroup != 0));
-	} else {
-		uint8_t requiredIff;
-
-		projectileType = g_curCraft->warheadData[launcherIdx].projectileTypeId;
-#ifdef XWA_MODERN
-		/* A mod can turn off the swap to the weapon of the craft's side. */
-		if (XwaCraftWeapons_SwitchByIff(ownerObj->objectType) == 0) {
-			return projectileType;
-		}
-#endif
-#ifdef XWA_MODERN
-		/* The craft's weapon profile can change which side the weapon
-		   belongs to, and which weapon replaces it. */
-		requiredIff = XwaCraftWeapons_WeaponSide((int)(ownerObj - g_objectTable), projectileType);
-#else
-		requiredIff = g_projectileRequiredIffByObjectType_BiasedBase[projectileType];
-#endif
-		if (requiredIff != 0xffu &&
-			g_projectileRequiredIffByShooterIff[(uint8_t)ownerObj->mobj->iff] != requiredIff) {
-#ifdef XWA_MODERN
-			projectileType = (uint16_t)XwaCraftWeapons_OtherSideWeaponType((int)(ownerObj - g_objectTable),
-																		   projectileType);
-#else
-			projectileType = g_projectileAlternateIffTypeByObjectType_BiasedBase[projectileType];
-#endif
-		}
-	}
-	return projectileType;
-}
-
-static __inline int laser_GetLargeObjectLauncherPoint(ObjectRecord* ownerObj, ModelDefIndex modelIndex,
-													  uint16_t launcherIdx, int* outMeshIdx,
-													  uint8_t* outHardpointIdx) {
-	int excludedHardpointIndices[256];
-	int localSide;
-	int localUp;
-	int localFwd;
-
-	localSide = 0;
-	localUp = 0;
-	localFwd = 0;
-	*outMeshIdx = 0xffu;
-	*outHardpointIdx = 0xffu;
-
-	if (g_modelDefs[modelIndex].floatHardpointCount != 0) {
-		ModelFloatHardpoint* floatHardpoints;
-		int excludedCount;
-		uint8_t hardpointIdx;
-		int slotIdx;
-
-		excludedCount = 0;
-		for (slotIdx = 0; slotIdx < g_curCraft->laserSlotCount; ++slotIdx) {
-			if (slotIdx != launcherIdx) {
-				excludedHardpointIndices[excludedCount++] =
-					g_curCraft->warheadData[slotIdx].lastFireHardpointIdx;
-			}
-		}
-
-		floatHardpoints = FeDiskIo_GetMeshFloatHardpoint(ownerObj->objectType, 0);
-#ifdef XWA_MODERN
-		/* A mod can stop a gun turret mesh from firing at a target behind
-		   it. */
-		if (XwaMissionSettings_GunTurretHardpoints()) {
-			hardpointIdx = XwaTurretHardpoints_FindNearestLive(
-				ownerObj->objectType, g_rotatedX, g_rotatedY, g_rotatedZ, excludedCount,
-				excludedHardpointIndices, floatHardpoints, g_curCraft);
-		} else
-#endif
-			hardpointIdx = ModelMesh_FindNearestLiveFloatHardpoint(
-				ownerObj->objectType, g_rotatedX, g_rotatedY, g_rotatedZ, excludedCount,
-				excludedHardpointIndices, floatHardpoints, g_curCraft);
-		if (hardpointIdx == 0xffu) {
-			return 0;
-		}
-
-		localSide = floatHardpoints[hardpointIdx].x;
-		localUp = floatHardpoints[hardpointIdx].z;
-		localFwd = -floatHardpoints[hardpointIdx].negY;
-		*outMeshIdx = floatHardpoints[hardpointIdx].componentIndex;
-		*outHardpointIdx = hardpointIdx;
-	} else {
-		uint8_t* vertexComponentMap;
-		int excludedCount;
-		int meshIdx;
-		uint16_t meshIndex;
-		uint8_t vertexIdx;
-		int slotIdx;
-
-		meshIdx = ModelMesh_FindNearestLiveMainHullByBounds(ownerObj->objectType, g_rotatedX, g_rotatedY,
-															g_rotatedZ, g_curCraft);
-		excludedCount = 0;
-		for (slotIdx = 0; slotIdx < g_curCraft->laserSlotCount; ++slotIdx) {
-			if ((uint16_t)g_curCraft->warheadData[slotIdx].lastFireMeshIdx == (uint16_t)meshIdx &&
-				slotIdx != launcherIdx) {
-				excludedHardpointIndices[excludedCount++] =
-					g_curCraft->warheadData[slotIdx].lastFireHardpointIdx;
-			}
-		}
-
-		meshIndex = (uint16_t)meshIdx;
-		vertexComponentMap = FeDiskIo_GetMeshVertexComponentMap(ownerObj->objectType, meshIndex);
-		vertexIdx = ModelMesh_FindNearestVertexForPoint(
-			ownerObj->objectType, g_rotatedX, g_rotatedY, g_rotatedZ, meshIndex, excludedCount,
-			excludedHardpointIndices, vertexComponentMap, g_curCraft);
-		if (vertexIdx == 0xffu) {
-			return 0;
-		}
-
-		localSide = ModelMesh_GetVertexX(ownerObj->objectType, meshIndex, vertexIdx);
-		localFwd = -ModelMesh_GetVertexY(ownerObj->objectType, meshIndex, vertexIdx);
-		localUp = ModelMesh_GetVertexZ(ownerObj->objectType, meshIndex, vertexIdx);
-		*outMeshIdx = (uint8_t)meshIndex;
-		*outHardpointIdx = vertexIdx;
-	}
-
-	laser_RotateObjectLocalToWorldOffset(ownerObj, localSide, localUp, localFwd);
-	return 1;
-}
-
-static __inline void laser_GetModelHardpointLauncherPoint(ObjectRecord* ownerObj, ModelDefIndex modelIndex,
-														  uint16_t launcherIdx, int initialMeshIdx,
-														  uint8_t initialHardpointIdx, int* outMeshIdx,
-														  uint8_t* outHardpointIdx) {
-	ModelHardpointCoord localSide;
-	ModelHardpointCoord localUp;
-	ModelHardpointCoord localFwd;
-	int meshIdx;
-	uint16_t meshIndex;
-	uint8_t hardpointIdx;
-
-	meshIdx = initialMeshIdx;
-	hardpointIdx = initialHardpointIdx;
-
-	if (hardpointIdx != 0xffu && (((uint16_t)g_missionElapsedClock.subsecondTicks & 1u) != 0)) {
-		meshIdx = initialMeshIdx;
-		meshIndex = (uint16_t)meshIdx;
-		hardpointIdx = initialHardpointIdx;
-		if (ownerObj->objectType == OBJ_ImperialStarDestroyer2) {
-			localSide = ModelMesh_GetHardpointX(OBJ_ImperialStarDestroyer2, meshIndex, hardpointIdx) >> 1;
-			localFwd = ModelMesh_GetHardpointY(ownerObj->objectType, meshIndex, hardpointIdx) >> 1;
-			localUp = ModelMesh_GetHardpointZ(ownerObj->objectType, meshIndex, hardpointIdx) >> 1;
-		} else {
-			localSide = ModelMesh_GetHardpointX(ownerObj->objectType, meshIndex, hardpointIdx);
-			localFwd = ModelMesh_GetHardpointY(ownerObj->objectType, meshIndex, hardpointIdx);
-			localUp = ModelMesh_GetHardpointZ(ownerObj->objectType, meshIndex, hardpointIdx);
-		}
-	} else {
-		localSide = g_modelDefs[modelIndex].weaponHardpoints[launcherIdx].x;
-		localUp = g_modelDefs[modelIndex].weaponHardpoints[launcherIdx].z;
-		localFwd = g_modelDefs[modelIndex].weaponHardpoints[launcherIdx].y;
-		meshIndex = (uint16_t)meshIdx;
-	}
-
-	if (ModelMesh_GetObjectTypeMeshType(ownerObj->objectType, meshIndex) == MESH_RotaryGunTurret) {
-		int rotateSide;
-		int rotateFwd;
-		int rotateUp;
-
-		rotateSide = localSide;
-		rotateFwd = localFwd;
-		rotateUp = localUp;
-		g_rotatedX = rotateSide;
-		g_rotatedY = rotateFwd;
-		g_rotatedZ = rotateUp;
-		if (ownerObj->objectType == OBJ_ImperialStarDestroyer2) {
-#ifdef XWA_MODERN
-			rotateSide *= 2;
-			rotateFwd *= 2;
-			rotateUp *= 2;
-#else
-			rotateSide <<= 1;
-			rotateFwd <<= 1;
-			rotateUp <<= 1;
-#endif
-			g_rotatedX = rotateSide;
-			g_rotatedY = rotateFwd;
-			g_rotatedZ = rotateUp;
-		}
-		ModelMesh_ApplyAnimatedMeshRotationToPoint((uint16_t)g_curCraft->meshRotation[meshIndex] << 8,
-												   ownerObj->objectType, meshIndex, rotateSide, rotateFwd,
-												   rotateUp);
-		if (ownerObj->objectType == OBJ_ImperialStarDestroyer2) {
-			g_rotatedX >>= 1;
-			g_rotatedY >>= 1;
-			g_rotatedZ >>= 1;
-		}
-		localSide = g_rotatedX;
-		localFwd = g_rotatedY;
-		localUp = g_rotatedZ;
-	}
-
-	pai_calcrotatedpoint(ownerObj, localSide, localUp, localFwd);
-	if (ownerObj->objectType == OBJ_ImperialStarDestroyer2) {
-#ifdef XWA_MODERN
-		g_rotatedX *= 2;
-		g_rotatedY *= 2;
-		g_rotatedZ *= 2;
-#else
-		g_rotatedX <<= 1;
-		g_rotatedY <<= 1;
-		g_rotatedZ <<= 1;
-#endif
-	}
-
-	*outMeshIdx = meshIndex;
-	*outHardpointIdx = hardpointIdx;
-}
-
-static __inline void laser_ApplyWarheadLauncherAimError(ObjectRecord* ownerObj, ObjectRecord* targetObj,
-#ifdef XWA_MODERN
-														uint16_t projectileType,
-#endif
-														int16_t* pitch, uint16_t* yaw) {
-	int yawError;
-	int pitchError;
-#ifdef XWA_MODERN
-	/* A mod's weapon profile can change the spread. An AI turret that isn't
-	   precise spreads its shots like a player. */
-	const int ownerObjIdx = (int)(ownerObj - g_objectTable);
-	const unsigned int spreadMask =
-		(unsigned int)XwaWeaponStats_Value(ownerObjIdx, projectileType, XWA_WEAPON_STAT_SPREAD_MASK, 0xff);
-	const unsigned int halfSpreadMask = spreadMask >= 0xffu ? 0x7fu : (spreadMask + 1u) / 2u - 1u;
-
-	if (ownerObj->playerOwnerIdx != -1 ||
-		!XwaWeaponStats_Value(ownerObjIdx, projectileType, XWA_WEAPON_STAT_PRECISE, 1)) {
-		MobileObject* targetMobj;
-
-		targetMobj = targetObj->mobj;
-		if (targetMobj != NULL && targetMobj->speed != 0) {
-			yawError = (int)(GameRand() & halfSpreadMask);
-			yawError += (int)(GameRand() & spreadMask);
-		} else {
-			yawError = (int)(GameRand() & spreadMask);
-		}
-		if ((uint16_t)GameRand() >= 0x8000u) {
-			yawError = -yawError;
-		}
-		*yaw = (uint16_t)(*yaw + yawError);
-		pitchError = (int)(GameRand() & spreadMask);
-#else
-	if (ownerObj->playerOwnerIdx != -1) {
-		MobileObject* targetMobj;
-
-		targetMobj = targetObj->mobj;
-		if (targetMobj != NULL && targetMobj->speed != 0) {
-			yawError = GameRand() & 0x7f;
-			yawError += (uint8_t)GameRand();
-		} else {
-			yawError = (uint8_t)GameRand();
-		}
-		if ((uint16_t)GameRand() >= 0x8000u) {
-			yawError = -yawError;
-		}
-		*yaw = (uint16_t)(*yaw + yawError);
-		pitchError = (uint8_t)GameRand();
-#endif
-		if ((uint16_t)GameRand() >= 0x8000u) {
-			*pitch = (int16_t)(*pitch - pitchError);
-			if (((uint16_t)*pitch & 0x8000u) != 0) {
-				*pitch = 0;
-			}
-		} else {
-			*pitch = (int16_t)(*pitch + pitchError);
-			if (((uint16_t)*pitch & 0x8000u) != 0) {
-				*pitch = 0x7fff;
-			}
-		}
-	} else {
-		if (targetObj->genusId != GENUS_PlayerProjectile && targetObj->genusId != GENUS_NpcProjectile) {
-			return;
-		}
-		{
-			uint16_t fireRoll;
-			uint8_t groupAi;
-
-			fireRoll = GameRand();
-			groupAi = g_missionFlightGroups[ownerObj->flightGroupIdx].fg.groupAI;
-#ifdef XWA_MODERN
-			if (fireRoll >= XwaRankTables_WarheadFireChance(groupAi)) {
-#else
-			if (fireRoll >= g_warheadFireChanceThresholdByAiLevel[groupAi]) {
-#endif
-				return;
-			}
-		}
-		yawError = (GameRand() & 0x3f) + 32;
-		if ((uint16_t)GameRand() >= 0x8000u) {
-			yawError = -yawError;
-		}
-		*yaw = (uint16_t)(*yaw + yawError);
-		pitchError = GameRand() & 0x5f;
-		if ((uint16_t)GameRand() >= 0x8000u) {
-			*pitch = (int16_t)(*pitch - pitchError);
-			if (((uint16_t)*pitch & 0x8000u) != 0) {
-				*pitch = 0;
-			}
-		} else {
-			*pitch = (int16_t)(*pitch + pitchError);
-			if (((uint16_t)*pitch & 0x8000u) != 0) {
-				*pitch = 0x7fff;
-			}
-		}
-	}
-}
-
-// FUNCTION: XWA 0x4E1760
-void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, uint16_t targetRef) {
-	ModelDefIndex modelIndex;
-	ObjectRecord* ownerObj;
-	int meshIdx;
-	uint8_t hardpointIdx;
-	int launchX;
-	int launchY;
-	int launchZ;
-	int targetX;
-	int targetY;
-	int targetZ;
-	int dx;
-	int dy;
-	int dz;
-	uint16_t projectileType;
-	uint16_t yaw;
-	int16_t pitch;
-	uint16_t projectileObjIdx;
-	MobileObject* projectileMobj;
-
-	if (g_curCraft->workingSubsystems == 0) {
-		return;
-	}
-
-	if (g_objectTable[targetRef].objectType == OBJ_None) {
-		g_curCraft->warheadData[launcherIdx].turretTargetObjIdx = -1;
-		return;
-	}
-
-	modelIndex = g_curCraft->modelDefIndex;
-	ownerObj = &g_objectTable[(uint16_t)ownerObjIdx];
-
-	if (!laser_ObjectTypeFiresFromFloatHardpoints(ownerObj->objectType)) {
-		meshIdx = g_modelDefs[modelIndex].weaponHardpoints[launcherIdx].meshIdx;
-		hardpointIdx = g_modelDefs[modelIndex].weaponHardpoints[launcherIdx].alternateMeshHardpointIdx;
-		if (g_curCraft->componentHp[meshIdx] == 0) {
-			return;
-		}
-	}
-
-#ifdef XWA_MODERN
-	if (g_curCraft->beamEffectAccum[2] >=
-		(XwaMissionSettings_OneJammingBeamStopsTurrets() ? 0xffffu : 0x28000u)) {
-#else
-	if (g_curCraft->beamEffectAccum[2] >= 0x28000u) {
-#endif
-		return;
-	}
-	if (g_curCraft->beamEffectAccum[2] >= 0x18000u) {
-		if (g_missionElapsedClock.subsecondTicks < 118) {
-			g_curCraft->warheadData[launcherIdx].turretRotBucket =
-				(int16_t)(g_curCraft->warheadData[launcherIdx].turretRotBucket + (uint16_t)g_elapsedTicks);
-			return;
-		}
-#ifdef XWA_MODERN
-		if (XwaModernFlightTiming_IsHighRate() && !XwaModernFlightTiming_IsLegacyCadenceDue()) {
-			return;
-		}
-#endif
-		++g_curCraft->warheadData[launcherIdx].turretRotBucket;
-	} else if (g_curCraft->beamEffectAccum[2] >= 0x8000u) {
-		if (g_missionElapsedClock.subsecondTicks < 118) {
-			g_curCraft->warheadData[launcherIdx].turretRotBucket =
-				(int16_t)(g_curCraft->warheadData[launcherIdx].turretRotBucket + (uint16_t)g_elapsedTicks);
-			return;
-		}
-#ifdef XWA_MODERN
-		if (XwaModernFlightTiming_IsHighRate() && !XwaModernFlightTiming_IsLegacyCadenceDue()) {
-			return;
-		}
-#endif
-		g_curCraft->warheadData[launcherIdx].turretRotBucket =
-			(int16_t)(g_curCraft->warheadData[launcherIdx].turretRotBucket + 2);
-	}
-	if (g_curCraft->warheadData[launcherIdx].turretRotBucket > 0) {
-		return;
-	}
-
-	{
-		int ownerPlayerIdx;
-
-		ownerPlayerIdx = ownerObj->playerOwnerIdx;
-		if (ownerPlayerIdx != -1) {
-			if ((g_curCraft->workingSubsystems & 0x10u) == 0) {
-				return;
-			}
-			if (g_modelDefs[g_curCraft->modelDefIndex].weaponHardpoints[launcherIdx].z < -64) {
-				uint8_t inputDisabledFlag;
-
-				if (g_curCraft->carriedObjectIndex != 0xffffu) {
-					return;
-				}
-				inputDisabledFlag = g_players[ownerPlayerIdx].inputDisabledFlag;
-				if (inputDisabledFlag != 0 && inputDisabledFlag != 5) {
-					return;
-				}
-			}
-		}
-
-#ifdef XWA_MODERN
-		g_curCraft->warheadData[launcherIdx].turretRotBucket =
-			(int16_t)laser_ComputeLauncherCooldownTicks(ownerObjIdx, modelIndex, launcherIdx, ownerPlayerIdx);
-#else
-		g_curCraft->warheadData[launcherIdx].turretRotBucket =
-			(int16_t)laser_ComputeLauncherCooldownTicks(modelIndex, launcherIdx, ownerPlayerIdx);
-#endif
-	}
-
-	launchX = ownerObj->world_x;
-	launchY = ownerObj->world_y;
-	launchZ = ownerObj->world_z;
-	if (laser_ObjectTypeFiresFromFloatHardpoints(ownerObj->objectType)) {
-		Mission_ResolveObjectOrMissionPointWorldLoc(targetRef, 0, 0, 0);
-		dx = worldlocx - launchX;
-		dy = worldlocy - launchY;
-		dz = worldlocz - launchZ;
-		if (ownerObj->mobj == NULL) {
-			return;
-		}
-		if (ownerObj->mobj->orientMatrixDirty != 0) {
-			FVIEW_calcrotatemove(ownerObj->pitch, ownerObj->yaw, ownerObj);
-			FVIEW_calcrotateorient(ownerObj->roll, ownerObj->angleD, ownerObj);
-		}
-		laser_RotateWorldDeltaToObjectLocal(ownerObj, dx, dy, dz);
-		if (!laser_GetLargeObjectLauncherPoint(ownerObj, modelIndex, launcherIdx, &meshIdx, &hardpointIdx)) {
-			return;
-		}
-	} else {
-		laser_GetModelHardpointLauncherPoint(ownerObj, modelIndex, launcherIdx, meshIdx, hardpointIdx,
-											 &meshIdx, &hardpointIdx);
-	}
-
-	launchX += g_rotatedX;
-	launchY += g_rotatedY;
-	launchZ += g_rotatedZ;
-
-	Mission_ResolveObjectOrMissionPointWorldLoc(targetRef, 0, 0, 0);
-	targetX = worldlocx;
-	targetY = worldlocy;
-	targetZ = worldlocz;
-	dx = targetX - launchX;
-	dy = targetY - launchY;
-	dz = targetZ - launchZ;
-
-	{
-		uint32_t rangeLimit;
-		uint32_t rangeScore;
-
-		rangeLimit = (uint32_t)g_modelDefs[modelIndex]
-						 .laserGroupFireRange[g_curCraft->warheadData[launcherIdx].weaponGroupIdx];
-#ifdef XWA_MODERN
-		rangeLimit = (uint32_t)XwaWeaponStats_Value((int)ownerObjIdx,
-													g_curCraft->warheadData[launcherIdx].projectileTypeId,
-													XWA_WEAPON_STAT_RANGE, (int)rangeLimit);
-#endif
-		if (rangeLimit == 0) {
-			rangeLimit = (g_curCraft->warheadData[launcherIdx].weaponType != 5) ? 81920u : 163840u;
-		}
-		rangeScore = (uint32_t)collide_roughdistance3d(dx, dy, dz);
-		g_targetRangeScore = (int)rangeScore;
-		if (rangeScore > rangeLimit) {
-			return;
-		}
-		if (g_curCraft->warheadData[launcherIdx].weaponType == 5 && rangeScore < 0x4000u) {
-			return;
-		}
-	}
-
-	g_collisionProbeWorldY = targetY;
-	g_collisionProbeWorldX = targetX;
-	g_collisionSegmentStartWorldY = launchY;
-	g_collisionSegmentStartWorldZ = launchZ;
-	g_collisionSegmentStartWorldX = launchX;
-	g_collisionProbeWorldZ = targetZ;
-	g_collisionStagedModelProbe = 1;
-	{
-		int collisionBlocked;
-
-		if (laser_ObjectTypeFiresFromFloatHardpoints(ownerObj->objectType)) {
-			g_collideSweepRejectNearStartHits = 1;
-			g_collideSweepSkipSsdMeshOrdinal = meshIdx;
-			collisionBlocked = collide_CheckSweptModelCollision(ownerObjIdx, ownerObjIdx);
-			g_collideSweepRejectNearStartHits = 0;
-		} else {
-			collisionBlocked = collide_CheckSweptModelCollision(ownerObjIdx, ownerObjIdx);
-		}
-		g_collisionStagedModelProbe = 0;
-		if (collisionBlocked != 0) {
-			return;
-		}
-	}
-
-	projectileType = laser_SelectWarheadLauncherProjectileType(ownerObj, modelIndex, launcherIdx);
-	if (g_objectTable[targetRef].mobj != NULL) {
-		MobileObject* targetMobj;
-		uint16_t leadFrames;
-
-		targetMobj = g_objectTable[targetRef].mobj;
-		if (targetMobj->speed != 0) {
-			uint16_t projectileSpeed;
-			uint16_t speedDenom;
-
-			trig2_ctop(dx, dy, dz);
-#ifdef XWA_MODERN
-			projectileSpeed =
-				(uint16_t)XwaWeaponStats_Value((int)ownerObjIdx, projectileType, XWA_WEAPON_STAT_SPEED,
-											   g_projectileSpeedByType[projectileType - OBJ_LaserRebel]);
-#else
-			projectileSpeed = g_projectileSpeedByObjectType_BiasedBase[projectileType];
-#endif
-			speedDenom = (uint16_t)(projectileSpeed / 5 + 18 * projectileSpeed);
-			speedDenom = (uint16_t)(speedDenom / (uint16_t)g_simStepScale);
-			if (speedDenom == 0) {
-				speedDenom = 19;
-			}
-			leadFrames = (uint16_t)((int)trig2_polardistance / speedDenom);
-		} else {
-			leadFrames = 0;
-		}
-
-		{
-			uint16_t leadError;
-			uint8_t groupAi;
-
-			groupAi = g_missionFlightGroups[ownerObj->flightGroupIdx].fg.groupAI;
-#ifdef XWA_MODERN
-			leadError = GameRandRange(XwaRankTables_WarheadLeadError(groupAi));
-#else
-			leadError = GameRandRange(g_warheadLeadErrorModulusByAiLevel[groupAi]);
-#endif
-			if ((GameRand() & 1) != 0) {
-				leadFrames = (uint16_t)(leadFrames + leadError);
-			} else {
-				leadFrames = (uint16_t)(leadFrames - leadError);
-				if (leadFrames >= 0x8000u) {
-					leadFrames = 0;
-				}
-			}
-		}
-
-		targetMobj = g_objectTable[targetRef].mobj;
-		targetX += leadFrames * (targetX - targetMobj->prevWorldX);
-		targetY += leadFrames * (targetY - targetMobj->prevWorldY);
-		targetZ += leadFrames * (targetZ - targetMobj->prevWorldZ);
-	}
-
-	trig2_ctop(targetX - launchX, targetY - launchY, targetZ - launchZ);
-	pitch = (int16_t)targetPitch;
-	yaw = trig2_xyangle;
-#ifdef XWA_MODERN
-	laser_ApplyWarheadLauncherAimError(ownerObj, &g_objectTable[targetRef], projectileType, &pitch, &yaw);
-#else
-	laser_ApplyWarheadLauncherAimError(ownerObj, &g_objectTable[targetRef], &pitch, &yaw);
-#endif
-
-	projectileObjIdx = Object_AllocSlotForGenus(GENUS_NpcProjectile);
-	if (projectileObjIdx == 0xffffu) {
-		return;
-	}
-
-	g_objectTable[projectileObjIdx].objectType = projectileType;
-	g_objectTable[projectileObjIdx].genusId = GENUS_NpcProjectile;
-	g_objectTable[projectileObjIdx].yaw = yaw;
-	g_objectTable[projectileObjIdx].pitch = (uint16_t)pitch;
-	g_objectTable[projectileObjIdx].roll = 0;
-	g_objectTable[projectileObjIdx].angleD = 0;
-	if (g_flightPlayerCount > 1 || g_filmRecording || g_filmPlaybackMode) {
-		g_objectTable[projectileObjIdx].objectSignature = 1;
-	}
-
-	memset(g_objectTable[projectileObjIdx].mobj, 0, offsetof(MobileObject, pWarheadGuidance));
-	g_objectTable[projectileObjIdx].mobj->state = 1;
-	g_objectTable[projectileObjIdx].mobj->iff = ownerObj->mobj->iff;
-	g_objectTable[projectileObjIdx].mobj->framesAlive = 1;
-	g_objectTable[projectileObjIdx].mobj->sourceObjIdx = (int16_t)ownerObjIdx;
-	g_objectTable[projectileObjIdx].mobj->sourceObjectType = ownerObj->objectType;
-#ifdef XWA_MODERN
-	/* A mod can set the bolt's markings from the firing craft's markings, so
-	   the bolt can take the craft's colour. Without settings they are 0, as in
-	   the stock game. */
-	g_objectTable[projectileObjIdx].mobj->nodeSwitchIndex =
-		XwaCraftWeapons_BoltMarkings(ownerObj->objectType, ownerObj->mobj->nodeSwitchIndex, projectileType);
-#endif
-	g_objectTable[projectileObjIdx].mobj->orientMatrixDirty = 1;
-	g_objectTable[projectileObjIdx].mobj->moveVectorDirty = 1;
-#ifdef XWA_MODERN
-	g_objectTable[projectileObjIdx].mobj->speed =
-		(uint16_t)XwaWeaponStats_Value((int)ownerObjIdx, projectileType, XWA_WEAPON_STAT_SPEED,
-									   g_projectileSpeedByType[projectileType - OBJ_LaserRebel]);
-	g_objectTable[projectileObjIdx].mobj->damageAmount =
-		XwaWeaponStats_Value((int)ownerObjIdx, projectileType, XWA_WEAPON_STAT_POWER,
-							 g_projectileDamageByType[projectileType - OBJ_LaserRebel]);
-#else
-	g_objectTable[projectileObjIdx].mobj->speed = g_projectileSpeedByType[projectileType - OBJ_LaserRebel];
-	g_objectTable[projectileObjIdx].mobj->damageAmount =
-		g_projectileDamageByType[projectileType - OBJ_LaserRebel];
-#endif
-
-	{
-		uint16_t speedTicks;
-		uint16_t wholeSeconds;
-		uint16_t frac;
-
-#ifdef XWA_MODERN
-		speedTicks = (uint16_t)XwaWeaponStats_Value((int)ownerObjIdx, projectileType, XWA_WEAPON_STAT_SPEED,
-													g_projectileSpeedByType[projectileType - OBJ_LaserRebel]);
-		speedTicks = (uint16_t)(speedTicks / 5 + 18u * speedTicks);
-#else
-		speedTicks = (uint16_t)(g_projectileSpeedByType[projectileType - OBJ_LaserRebel] / 5 +
-								18u * g_projectileSpeedByType[projectileType - OBJ_LaserRebel]);
-#endif
-		wholeSeconds = (uint16_t)((int)trig2_polardistance / speedTicks);
-		frac = (uint16_t)((int)trig2_polardistance % speedTicks);
-		frac = MATH2_divide(frac, speedTicks);
-		g_objectTable[projectileObjIdx].mobj->lifetimeTimer = 236 * wholeSeconds;
-		projectileMobj = g_objectTable[projectileObjIdx].mobj;
-		projectileMobj->lifetimeTimer += (uint16_t)MATH2_fraction(frac, 236u);
-#ifdef XWA_MODERN
-		g_objectTable[projectileObjIdx].mobj->lifetimeTimer +=
-			XwaWeaponStats_Value((int)ownerObjIdx, projectileType, XWA_WEAPON_STAT_DURATION_OFFSET, 59);
-#else
-		g_objectTable[projectileObjIdx].mobj->lifetimeTimer += 59;
-#endif
-		projectileMobj = g_objectTable[projectileObjIdx].mobj;
-		projectileMobj->lifetimeTimer += GameRand() & 0x1f;
-	}
-
-	FVIEW_calcrotatemove(pitch, yaw, &g_objectTable[projectileObjIdx]);
-	projectileMobj->prevWorldX = launchX;
-	projectileMobj->prevWorldY = launchY;
-	projectileMobj->prevWorldZ = launchZ;
-	{
-		int offsetX;
-		int offsetY;
-		int offsetZ;
-
-		offsetX = Xwa_Q15MulReuseFirstSlot(g_fviewMoveX_Q15,
-										   g_projectileLaunchOffsetByType[projectileType - OBJ_LaserRebel]);
-		offsetY = Xwa_Q15MulReuseFirstSlot(g_fviewMoveY_Q15,
-										   g_projectileLaunchOffsetByType[projectileType - OBJ_LaserRebel]);
-		offsetZ = Xwa_Q15MulReuseFirstSlot(g_fviewMoveZ_Q15,
-										   g_projectileLaunchOffsetByType[projectileType - OBJ_LaserRebel]);
-		g_objectTable[projectileObjIdx].world_x = launchX + offsetX;
-		g_objectTable[projectileObjIdx].world_y = launchY + offsetY;
-		g_objectTable[projectileObjIdx].world_z = launchZ + offsetZ;
-	}
-
-	{
-		WarheadGuidanceState* guidance;
-		uint16_t targetSignature;
-
-		guidance = g_objectTable[projectileObjIdx].mobj->pWarheadGuidance;
-		guidance->sourcePlayerIdx = (int8_t)ownerObj->playerOwnerIdx;
-		guidance->homingTier = 0;
-		guidance->targetComponentIdx = 0xffffu;
-		guidance->targetObjIdx = targetRef;
-		if (targetRef == 0xffffu || targetRef >= 0x8000u) {
-			targetSignature = 0;
-		} else {
-			targetSignature = g_objectTable[targetRef].objectSignature;
-		}
-		guidance->targetSignature = targetSignature;
-		guidance->minSpeed = g_objectTable[projectileObjIdx].mobj->speed;
-	}
-
-	g_curCraft->warheadData[launcherIdx].lastFireMeshIdx = (uint8_t)meshIdx;
-	g_curCraft->warheadData[launcherIdx].lastFireHardpointIdx = hardpointIdx;
-	fsfx_triggerweaponsfx(projectileObjIdx, g_localPlayer);
-}
-
-static __inline void laser_GetTurretProjectileHardpoint(ModelDefIndex firerModelIndex, int turretSeatIdx,
-														int playerIdx, ModelHardpointCoord* outSide,
-														ModelHardpointCoord* outUp,
-														ModelHardpointCoord* outFwd) {
-	uint16_t turretObjectType;
-	uint16_t meshCount;
-	OptRotationScale* gunTurretRotScale;
-	OptRotationScale* launcherRotScale;
-	OptRotationScale* beamRotScale;
-	ModelDefIndex turretModelIndex;
-	ModelDef* turretModelDef;
-	uint16_t hardpointSlot;
-	uint16_t meshIdx;
-
-	gunTurretRotScale = NULL;
-	launcherRotScale = NULL;
-	beamRotScale = NULL;
-#ifdef XWA_MODERN
-	/* A mod can give the seat its own cockpit, and the shots leave from its
-	   hardpoints. */
-	turretObjectType = (uint16_t)XwaGunnerSeats_Value(
-		g_objectTable[g_players[playerIdx].objectIndex].objectType, turretSeatIdx, XWA_GUNNER_SEAT_COCKPIT,
-		g_modelDefs[firerModelIndex].turretObjectType[turretSeatIdx]);
-#else
-	turretObjectType = g_modelDefs[firerModelIndex].turretObjectType[turretSeatIdx];
-#endif
-	meshCount = (uint16_t)ModelMesh_GetObjectTypeMeshCount(turretObjectType);
-	for (meshIdx = 0; meshIdx < meshCount; ++meshIdx) {
-		MeshType meshType;
-
-		meshType = ModelMesh_GetObjectTypeMeshType(turretObjectType, meshIdx);
-		switch (meshType) {
-			case MESH_RotaryGunTurret:
-				gunTurretRotScale = ModelMesh_GetRotScaleData(turretObjectType, meshIdx);
-				break;
-			case MESH_RotaryLauncher:
-				launcherRotScale = ModelMesh_GetRotScaleData(turretObjectType, meshIdx);
-				break;
-			case MESH_RotaryBeamSystem:
-				beamRotScale = ModelMesh_GetRotScaleData(turretObjectType, meshIdx);
-				break;
-		}
-	}
-
-	++g_players[playerIdx].gunnerHardpointToggle;
-	if (g_players[playerIdx].gunnerHardpointToggle > 1u) {
-		g_players[playerIdx].gunnerHardpointToggle = 0;
-	}
-	hardpointSlot = g_players[playerIdx].gunnerHardpointToggle;
-	turretModelIndex = (ModelDefIndex)GetModelDefIndexFromType((ObjectTypeId)turretObjectType);
-	turretModelDef = &g_modelDefs[turretModelIndex];
-	*outSide = turretModelDef->weaponHardpoints[hardpointSlot].x;
-	*outUp = turretModelDef->weaponHardpoints[hardpointSlot].z;
-	*outFwd = turretModelDef->weaponHardpoints[hardpointSlot].y;
-
-	if (beamRotScale != NULL && launcherRotScale != NULL) {
-		CraftData* turretCraft;
-		Matrix3x3 out;
-		float axisAngle[4];
-		Vec3f vec;
-
-		turretCraft = g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft;
-		vec.y = (float)-*outFwd;
-		vec.z = (float)*outUp;
-		vec.x = (float)*outSide;
-		vec.x -= gunTurretRotScale->pivot.x;
-		vec.y -= gunTurretRotScale->pivot.y;
-		vec.z -= gunTurretRotScale->pivot.z;
-		axisAngle[0] = gunTurretRotScale->rotationAxis.x * 0.000030517578f;
-		axisAngle[1] = gunTurretRotScale->rotationAxis.y * 0.000030517578f;
-		axisAngle[2] = gunTurretRotScale->rotationAxis.z * 0.000030517578f;
-		axisAngle[3] = (float)(-(int16_t)turretCraft->turretAim.aimAngleA[turretSeatIdx] * 0.000095873722f);
-		Math3D_BuildAxisAngleMatrix(&out, axisAngle);
-		Math3D_RotateVec3(&vec, &out);
-
-		vec.x += gunTurretRotScale->pivot.x;
-		vec.y += gunTurretRotScale->pivot.y;
-		vec.z += gunTurretRotScale->pivot.z;
-		vec.x -= beamRotScale->pivot.x;
-		vec.y -= beamRotScale->pivot.y;
-		vec.z -= beamRotScale->pivot.z;
-		axisAngle[0] = beamRotScale->rotationAxis.x * 0.000030517578f;
-		axisAngle[1] = beamRotScale->rotationAxis.y * 0.000030517578f;
-		axisAngle[2] = beamRotScale->rotationAxis.z * 0.000030517578f;
-		axisAngle[3] = (float)((int16_t)turretCraft->turretAim.aimAngleB[turretSeatIdx] * 0.000095873722f);
-		Math3D_BuildAxisAngleMatrix(&out, axisAngle);
-		Math3D_RotateVec3(&vec, &out);
-
-		vec.x = vec.x + beamRotScale->pivot.x;
-		vec.y = vec.y + beamRotScale->pivot.y;
-		vec.z = vec.z + beamRotScale->pivot.z;
-#ifdef XWA_MODERN
-		if (XwaGunnerSeats_Value(g_objectTable[g_players[playerIdx].objectIndex].objectType, turretSeatIdx,
-								 XWA_GUNNER_SEAT_INVERTED, turretSeatIdx == 1)) {
-#else
-		if (turretSeatIdx == 1) {
-#endif
-			Matrix3x3 mirror = { { 1.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, -1.0f } };
-
-			vec.x -= g_players[playerIdx].seatEyeLocalX;
-			vec.y -= g_players[playerIdx].seatEyeLocalY;
-			vec.z -= g_players[playerIdx].seatEyeLocalZ;
-			Math3D_RotateVec3(&vec, &mirror);
-			vec.x += g_players[playerIdx].seatEyeLocalX;
-			vec.y += g_players[playerIdx].seatEyeLocalY;
-			vec.z += g_players[playerIdx].seatEyeLocalZ;
-		}
-
-		*outSide = (ModelHardpointCoord)(int)vec.x;
-		*outFwd = (ModelHardpointCoord)(int)-vec.y;
-		*outUp = (ModelHardpointCoord)(int)vec.z;
 	}
 }
 
@@ -1820,7 +916,7 @@ int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTy
 #ifdef XWA_MODERN
 		/* Player projectile slots bypass Object_AllocSlotForGenus. */
 		if (playerIdx != -1) {
-			Object_ResetMoveFraction(g_objectTable[projectileObjIdx].mobj);
+			XwaObjectMovement_ResetFraction(g_objectTable[projectileObjIdx].mobj);
 		}
 #endif
 		g_objectTable[projectileObjIdx].mobj->sourceObjIdx = -1;
@@ -1954,10 +1050,10 @@ int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTy
 			uint16_t lifetimeTimer;
 
 			lifetimeTimer =
-				(uint16_t)(236u * g_projectileLifetimeSecondsByObjectType_BiasedBase[projectileType]);
+				(uint16_t)(236u * g_projectileLifetimeSecondsByType[projectileType - OBJ_LaserRebel]);
 			lifetimeTimer =
 				(uint16_t)(lifetimeTimer +
-						   MATH2_fraction(g_projectileLifetimeFracQ16ByObjectType_BiasedBase[projectileType],
+						   MATH2_fraction(g_projectileLifetimeFracQ16ByType[projectileType - OBJ_LaserRebel],
 										  236u));
 			g_objectTable[projectileObjIdx].mobj->lifetimeTimer = lifetimeTimer;
 		}
@@ -1971,8 +1067,116 @@ int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTy
 			localUp = g_modelDefs[firerModelIndex].weaponHardpoints[(uint16_t)weaponSlotIdx].z;
 			localFwd = g_modelDefs[firerModelIndex].weaponHardpoints[(uint16_t)weaponSlotIdx].y;
 		} else {
-			laser_GetTurretProjectileHardpoint(firerModelIndex, turretSeatIdx, playerIdx, &localSide,
-											   &localUp, &localFwd);
+			uint16_t turretObjectType;
+			uint16_t meshCount;
+			OptRotationScale* gunTurretRotScale;
+			OptRotationScale* launcherRotScale;
+			OptRotationScale* beamRotScale;
+			ModelDefIndex turretModelIndex;
+			ModelDef* turretModelDef;
+			uint16_t hardpointSlot;
+			uint16_t meshIdx;
+
+			gunTurretRotScale = NULL;
+			launcherRotScale = NULL;
+			beamRotScale = NULL;
+#ifdef XWA_MODERN
+			/* A mod can give the seat its own cockpit, and the shots leave from its
+			   hardpoints. */
+			turretObjectType = (uint16_t)XwaGunnerSeats_Value(
+				g_objectTable[g_players[playerIdx].objectIndex].objectType, turretSeatIdx,
+				XWA_GUNNER_SEAT_COCKPIT, g_modelDefs[firerModelIndex].turretObjectType[turretSeatIdx]);
+#else
+			turretObjectType = g_modelDefs[firerModelIndex].turretObjectType[turretSeatIdx];
+#endif
+			meshCount = (uint16_t)ModelMesh_GetObjectTypeMeshCount(turretObjectType);
+			for (meshIdx = 0; meshIdx < meshCount; ++meshIdx) {
+				MeshType meshType;
+
+				meshType = ModelMesh_GetObjectTypeMeshType(turretObjectType, meshIdx);
+				switch (meshType) {
+					case MESH_RotaryGunTurret:
+						gunTurretRotScale = ModelMesh_GetRotScaleData(turretObjectType, meshIdx);
+						break;
+					case MESH_RotaryLauncher:
+						launcherRotScale = ModelMesh_GetRotScaleData(turretObjectType, meshIdx);
+						break;
+					case MESH_RotaryBeamSystem:
+						beamRotScale = ModelMesh_GetRotScaleData(turretObjectType, meshIdx);
+						break;
+				}
+			}
+
+			++g_players[playerIdx].gunnerHardpointToggle;
+			if (g_players[playerIdx].gunnerHardpointToggle > 1u) {
+				g_players[playerIdx].gunnerHardpointToggle = 0;
+			}
+			hardpointSlot = g_players[playerIdx].gunnerHardpointToggle;
+			turretModelIndex = (ModelDefIndex)GetModelDefIndexFromType((ObjectTypeId)turretObjectType);
+			turretModelDef = &g_modelDefs[turretModelIndex];
+			localSide = turretModelDef->weaponHardpoints[hardpointSlot].x;
+			localUp = turretModelDef->weaponHardpoints[hardpointSlot].z;
+			localFwd = turretModelDef->weaponHardpoints[hardpointSlot].y;
+
+			if (beamRotScale != NULL && launcherRotScale != NULL) {
+				CraftData* turretCraft;
+				Matrix3x3 out;
+				float axisAngle[4];
+				Vec3f vec;
+
+				turretCraft = g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft;
+				vec.y = (float)-localFwd;
+				vec.z = (float)localUp;
+				vec.x = (float)localSide;
+				vec.x -= gunTurretRotScale->pivot.x;
+				vec.y -= gunTurretRotScale->pivot.y;
+				vec.z -= gunTurretRotScale->pivot.z;
+				axisAngle[0] = gunTurretRotScale->rotationAxis.x * 0.000030517578f;
+				axisAngle[1] = gunTurretRotScale->rotationAxis.y * 0.000030517578f;
+				axisAngle[2] = gunTurretRotScale->rotationAxis.z * 0.000030517578f;
+				axisAngle[3] =
+					(float)(-(int16_t)turretCraft->turretAim.aimAngleA[turretSeatIdx] * 0.000095873722f);
+				Math3D_BuildAxisAngleMatrix(&out, axisAngle);
+				Math3D_RotateVec3(&vec, &out);
+
+				vec.x += gunTurretRotScale->pivot.x;
+				vec.y += gunTurretRotScale->pivot.y;
+				vec.z += gunTurretRotScale->pivot.z;
+				vec.x -= beamRotScale->pivot.x;
+				vec.y -= beamRotScale->pivot.y;
+				vec.z -= beamRotScale->pivot.z;
+				axisAngle[0] = beamRotScale->rotationAxis.x * 0.000030517578f;
+				axisAngle[1] = beamRotScale->rotationAxis.y * 0.000030517578f;
+				axisAngle[2] = beamRotScale->rotationAxis.z * 0.000030517578f;
+				axisAngle[3] =
+					(float)((int16_t)turretCraft->turretAim.aimAngleB[turretSeatIdx] * 0.000095873722f);
+				Math3D_BuildAxisAngleMatrix(&out, axisAngle);
+				Math3D_RotateVec3(&vec, &out);
+
+				vec.x = vec.x + beamRotScale->pivot.x;
+				vec.y = vec.y + beamRotScale->pivot.y;
+				vec.z = vec.z + beamRotScale->pivot.z;
+#ifdef XWA_MODERN
+				if (XwaGunnerSeats_Value(g_objectTable[g_players[playerIdx].objectIndex].objectType,
+										 turretSeatIdx, XWA_GUNNER_SEAT_INVERTED, turretSeatIdx == 1)) {
+#else
+				if (turretSeatIdx == 1) {
+#endif
+					Matrix3x3 mirror = { { 1.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, -1.0f } };
+
+					vec.x -= g_players[playerIdx].seatEyeLocalX;
+					vec.y -= g_players[playerIdx].seatEyeLocalY;
+					vec.z -= g_players[playerIdx].seatEyeLocalZ;
+					Math3D_RotateVec3(&vec, &mirror);
+					vec.x += g_players[playerIdx].seatEyeLocalX;
+					vec.y += g_players[playerIdx].seatEyeLocalY;
+					vec.z += g_players[playerIdx].seatEyeLocalZ;
+				}
+
+				localSide = (ModelHardpointCoord)(int)vec.x;
+				localFwd = (ModelHardpointCoord)(int)-vec.y;
+				localUp = (ModelHardpointCoord)(int)vec.z;
+			}
 		}
 		pai_calcrotatedpoint(firerObj, localSide, localUp, localFwd);
 		if (firerObjectType == OBJ_ImperialStarDestroyer2) {
@@ -2071,8 +1275,7 @@ int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTy
 						}
 					}
 				} else {
-					convergeDistance =
-						g_laserConvergenceDistanceByLevel_BiasedBase[firerCraft->laserConvergeLevel];
+					convergeDistance = g_laserConvergenceDistanceByLevel[firerCraft->laserConvergeLevel - 1];
 					useConvergedAim = 1;
 				}
 			} else {
@@ -2092,9 +1295,9 @@ int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTy
 				int16_t moveY;
 				int16_t moveZ;
 
-				aimTargetX = firerObj->world_x + Xwa_Q15Mul(convergeDistance, firerObj->mobj->cachedFwdX);
-				aimTargetY = firerObj->world_y + Xwa_Q15Mul(convergeDistance, firerObj->mobj->cachedFwdY);
-				aimTargetZ = firerObj->world_z + Xwa_Q15Mul(convergeDistance, firerObj->mobj->cachedFwdZ);
+				aimTargetX = firerObj->world_x + Math_MulQ15(convergeDistance, firerObj->mobj->cachedFwdX);
+				aimTargetY = firerObj->world_y + Math_MulQ15(convergeDistance, firerObj->mobj->cachedFwdY);
+				aimTargetZ = firerObj->world_z + Math_MulQ15(convergeDistance, firerObj->mobj->cachedFwdZ);
 				deltaX = (double)(aimTargetX - spawnX);
 				deltaY = (double)(aimTargetY - spawnY);
 				deltaZ = (double)(aimTargetZ - spawnZ);
@@ -2150,9 +1353,9 @@ int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTy
 				int offsetZ;
 
 				muzzleOffset = g_projectileLaunchOffsetByType[projectileTypeIdx];
-				offsetX = Xwa_Q15MulReuseFirstSlot(muzzleOffset, g_objectTable[projectileObjIdx].mobj->moveX);
-				offsetY = Xwa_Q15MulReuseFirstSlot(muzzleOffset, g_objectTable[projectileObjIdx].mobj->moveY);
-				offsetZ = Xwa_Q15MulReuseFirstSlot(muzzleOffset, g_objectTable[projectileObjIdx].mobj->moveZ);
+				offsetX = Math_MulQ15(muzzleOffset, g_objectTable[projectileObjIdx].mobj->moveX);
+				offsetY = Math_MulQ15(muzzleOffset, g_objectTable[projectileObjIdx].mobj->moveY);
+				offsetZ = Math_MulQ15(muzzleOffset, g_objectTable[projectileObjIdx].mobj->moveZ);
 				g_objectTable[projectileObjIdx].world_x = spawnX + offsetX;
 				g_objectTable[projectileObjIdx].world_y = spawnY + offsetY;
 				g_objectTable[projectileObjIdx].world_z = spawnZ + offsetZ;
@@ -2325,12 +1528,11 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 	ModelDefIndex modelIndex;
 	uint16_t firstSlot;
 	uint16_t lastSlot;
-	int remainingShots;
+	uint16_t remainingShots;
 	uint16_t firedCount;
 	uint16_t projectileTypeId;
 	uint16_t slotIdx;
-	int16_t slotStep;
-	int firingPlayerIdx;
+	uint16_t slotStep;
 
 	firstSlot = 0;
 	lastSlot = 0;
@@ -2357,7 +1559,6 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 		return;
 	}
 
-	firingPlayerIdx = playerIdx;
 	firedCount = 0;
 #ifdef XWA_MODERN
 	switch (XwaWeaponStats_LaserLink(shooterObjIdx, g_curCraft->laserLinkMode[laserGroupIdx])) {
@@ -2371,67 +1572,62 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 			remainingShots = (uint16_t)(lastSlot - firstSlot + 1);
 			break;
 		case 0:
-		case 1: {
-			uint8_t groupFirst;
-			uint8_t groupLast;
-			uint8_t curSlot;
-
-			groupFirst = g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx];
-			groupLast = g_modelDefs[modelIndex].laserGroupLastSlot[laserGroupIdx];
-			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] < groupFirst ||
-				g_curCraft->laserLinkNextSlot[laserGroupIdx] > groupLast) {
-				g_curCraft->laserLinkNextSlot[laserGroupIdx] = groupFirst;
+		case 1:
+			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] <
+					g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx] ||
+				g_curCraft->laserLinkNextSlot[laserGroupIdx] >
+					g_modelDefs[modelIndex].laserGroupLastSlot[laserGroupIdx]) {
+				g_curCraft->laserLinkNextSlot[laserGroupIdx] =
+					g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx];
 			}
-			curSlot = g_curCraft->laserLinkNextSlot[laserGroupIdx];
-			firstSlot = curSlot;
-			lastSlot = curSlot;
-			g_curCraft->laserLinkNextSlot[laserGroupIdx] = (uint8_t)(curSlot + 1u);
-			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] > groupLast) {
-				g_curCraft->laserLinkNextSlot[laserGroupIdx] = groupFirst;
+			firstSlot = g_curCraft->laserLinkNextSlot[laserGroupIdx];
+			lastSlot = firstSlot;
+			++g_curCraft->laserLinkNextSlot[laserGroupIdx];
+			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] >
+				g_modelDefs[modelIndex].laserGroupLastSlot[laserGroupIdx]) {
+				g_curCraft->laserLinkNextSlot[laserGroupIdx] =
+					g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx];
 			}
 			remainingShots = 1;
 			slotStep = 1;
-			if (firingPlayerIdx != -1 &&
+			if (playerIdx != -1 &&
 				g_modelDefs[g_curCraft->modelDefIndex].laserGroupWeaponKind[laserGroupIdx] == 4 &&
 				g_modelDefs[g_curCraft->modelDefIndex].weaponHardpoints[firstSlot].z < -64) {
 				if (g_curCraft->carriedObjectIndex != 0xffffu) {
 					return;
 				}
-				if (g_players[firingPlayerIdx].inputDisabledFlag != 0 &&
-					g_players[firingPlayerIdx].inputDisabledFlag != 5) {
+				if (g_players[playerIdx].inputDisabledFlag != 0 &&
+					g_players[playerIdx].inputDisabledFlag != 5) {
 					return;
 				}
 			}
 			break;
-		}
-		case 2: {
-			uint8_t groupFirst;
-			uint8_t groupLast;
-			uint8_t curSlot;
-
-			groupFirst = g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx];
-			groupLast = g_modelDefs[modelIndex].laserGroupLastSlot[laserGroupIdx];
-			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] < groupFirst ||
-				g_curCraft->laserLinkNextSlot[laserGroupIdx] > groupLast) {
-				g_curCraft->laserLinkNextSlot[laserGroupIdx] = groupFirst;
+		case 2:
+			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] <
+					g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx] ||
+				g_curCraft->laserLinkNextSlot[laserGroupIdx] >
+					g_modelDefs[modelIndex].laserGroupLastSlot[laserGroupIdx]) {
+				g_curCraft->laserLinkNextSlot[laserGroupIdx] =
+					g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx];
 			}
-			curSlot = g_curCraft->laserLinkNextSlot[laserGroupIdx];
-			firstSlot = curSlot;
-			g_curCraft->laserLinkNextSlot[laserGroupIdx] = (uint8_t)(curSlot ^ 1u);
-			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] > groupLast) {
-				g_curCraft->laserLinkNextSlot[laserGroupIdx] = groupFirst;
+			firstSlot = g_curCraft->laserLinkNextSlot[laserGroupIdx];
+			g_curCraft->laserLinkNextSlot[laserGroupIdx] ^= 1;
+			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] >
+				g_modelDefs[modelIndex].laserGroupLastSlot[laserGroupIdx]) {
+				g_curCraft->laserLinkNextSlot[laserGroupIdx] =
+					g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx];
 			}
-			lastSlot = groupLast;
+			lastSlot = g_modelDefs[modelIndex].laserGroupLastSlot[laserGroupIdx];
+			remainingShots =
+				(uint16_t)((lastSlot - g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx] + 1) / 2);
 			slotStep = 2;
-			remainingShots = (groupLast - groupFirst + 1) / 2;
 			break;
-		}
 		default:
 			break;
 	}
 
 	if (g_objectTable[shooterObjIdx].objectType == OBJ_CorellianTransportGunner) {
-		if (g_players[firingPlayerIdx].gunnerHardpointToggle > 0) {
+		if (g_players[playerIdx].gunnerHardpointToggle > 0) {
 			++firstSlot;
 		} else {
 			--lastSlot;
@@ -2439,8 +1635,7 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 	}
 
 	projectileTypeId = updateFireDelay;
-	slotIdx = firstSlot;
-	while (slotIdx <= lastSlot) {
+	for (slotIdx = firstSlot; slotIdx <= lastSlot; slotIdx = (uint16_t)(slotIdx + slotStep)) {
 		if (g_curCraft->warheadData[slotIdx].weaponType != 0) {
 			int8_t laserCharge;
 
@@ -2466,24 +1661,23 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 				}
 #endif
 #ifdef XWA_MODERN
-				projectileObjIdx =
-					XwaWeaponRates_CanFire(shooterObjIdx, slotIdx, 1)
-						? laser_createprojectile(shooterObjIdx, slotIdx, (ObjectTypeId)projectileTypeId,
-												 firingPlayerIdx)
-						: 0xffff;
+				projectileObjIdx = XwaWeaponRates_CanFire(shooterObjIdx, slotIdx, 1)
+									   ? laser_createprojectile(shooterObjIdx, slotIdx,
+																(ObjectTypeId)projectileTypeId, playerIdx)
+									   : 0xffff;
 #else
-				projectileObjIdx = laser_createprojectile(shooterObjIdx, slotIdx,
-														  (ObjectTypeId)projectileTypeId, firingPlayerIdx);
+				projectileObjIdx =
+					laser_createprojectile(shooterObjIdx, slotIdx, (ObjectTypeId)projectileTypeId, playerIdx);
 #endif
 				if (projectileObjIdx != 0xffff) {
 					WarheadGuidanceState* guidance;
 
-					if (firingPlayerIdx == g_localPlayer) {
+					if (playerIdx == g_localPlayer) {
 						ForceFeedback_PlayLaserFireEffect();
 					}
 					if (g_missionFlightGroups[g_objectTable[shooterObjIdx].flightGroupIdx].fg.status1 != 21 &&
 						g_missionFlightGroups[g_objectTable[shooterObjIdx].flightGroupIdx].fg.status2 != 21) {
-						if (firingPlayerIdx != -1) {
+						if (playerIdx != -1) {
 #ifdef XWA_MODERN
 							int dechargeRate;
 
@@ -2520,7 +1714,7 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 						}
 					}
 
-					if ((uint16_t)remainingShots >= 2u) {
+					if (remainingShots >= 2) {
 						if ((firedCount & 1u) == 0) {
 							fsfx_triggerweaponsfx((unsigned int)projectileObjIdx,
 												  (unsigned int)g_localPlayer);
@@ -2533,11 +1727,11 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 					}
 
 					guidance = g_objectTable[projectileObjIdx].mobj->pWarheadGuidance;
-					if (firingPlayerIdx != -1) {
-						guidance->targetObjIdx = (uint16_t)g_players[firingPlayerIdx].currentTargetObjectIdx;
-						if (g_players[firingPlayerIdx].currentTargetObjectIdx != 0xffffu) {
+					if (playerIdx != -1) {
+						guidance->targetObjIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
+						if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
 							guidance->targetSignature =
-								g_objectTable[(uint16_t)g_players[firingPlayerIdx].currentTargetObjectIdx]
+								g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
 									.objectSignature;
 						} else {
 							guidance->targetSignature = 0;
@@ -2551,34 +1745,29 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 							guidance->targetSignature = 0;
 						}
 					}
-					guidance->sourcePlayerIdx = (int8_t)firingPlayerIdx;
+					guidance->sourcePlayerIdx = (int8_t)playerIdx;
 					++firedCount;
 				}
 			}
 		}
 
 		--remainingShots;
-		if ((uint16_t)remainingShots == 0) {
+		if (remainingShots == 0) {
 			break;
 		}
-		slotIdx = (uint16_t)(slotIdx + (uint16_t)slotStep);
 	}
 
 	if (projectileTypeId == OBJ_LaserIon || projectileTypeId == OBJ_LaserIonTurbo) {
 		g_curCraft->ionShotsFiredCount = (uint16_t)(g_curCraft->ionShotsFiredCount + firedCount);
-		if (firingPlayerIdx != -1) {
-			uint16_t* statsShotsFired;
-
-			statsShotsFired = &g_players[firingPlayerIdx].missionStats.ionShotsFired;
-			*statsShotsFired = (uint16_t)(*statsShotsFired + firedCount);
+		if (playerIdx != -1) {
+			g_players[playerIdx].missionStats.ionShotsFired =
+				(uint16_t)(g_players[playerIdx].missionStats.ionShotsFired + firedCount);
 		}
 	} else {
 		g_curCraft->laserShotsFiredCount = (uint16_t)(g_curCraft->laserShotsFiredCount + firedCount);
-		if (firingPlayerIdx != -1) {
-			uint16_t* statsShotsFired;
-
-			statsShotsFired = &g_players[firingPlayerIdx].missionStats.laserShotsFired;
-			*statsShotsFired = (uint16_t)(*statsShotsFired + firedCount);
+		if (playerIdx != -1) {
+			g_players[playerIdx].missionStats.laserShotsFired =
+				(uint16_t)(g_players[playerIdx].missionStats.laserShotsFired + firedCount);
 		}
 	}
 
@@ -2590,7 +1779,7 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 		{
 			const int cooldown = XwaWeaponRates_Cooldown(shooterObjIdx, projectileTypeId);
 
-			if (firingPlayerIdx != -1) {
+			if (playerIdx != -1) {
 				g_curCraft->laserFireCooldownTicks[0] =
 					(uint16_t)(g_curCraft->laserFireCooldownTicks[0] + cooldown * firedCount + 2);
 				g_curCraft->laserLastFireTimestamp[0] += cooldown * firedCount + 2;
@@ -2601,7 +1790,7 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 			}
 		}
 #else
-		if (firingPlayerIdx != -1) {
+		if (playerIdx != -1) {
 			g_curCraft->laserFireCooldownTicks[0] =
 				(uint16_t)(g_curCraft->laserFireCooldownTicks[0] + 47 * firedCount + 2);
 			g_curCraft->laserLastFireTimestamp[0] += 47 * firedCount + 2;
@@ -2949,294 +2138,6 @@ void laser_fireplayerweapon(int playerIdx) {
 	}
 }
 
-// FUNCTION: XWA 0x4E4820
-void laser_UpdateMineWeaponFire(int mineObjIdx) {
-	int mineX;
-	int mineY;
-	int mineZ;
-	int mineIdx;
-	uint16_t flightGroupIdx;
-	int regionIdx;
-	uint16_t targetRef;
-	int targetObjIdx;
-	int leadTargetX;
-	int leadTargetY;
-	int leadTargetZ;
-	uint16_t mineType;
-	Q16Angle projectileYaw;
-	Q16Angle projectilePitch;
-	uint16_t offset;
-	int distanceValue;
-	uint16_t accuracyThreshold;
-	uint16_t targetSpeedFrac;
-
-	mineIdx = (uint16_t)mineObjIdx;
-	if (g_objectTable[mineIdx].typeSpecificWord == 0) {
-		return;
-	}
-
-	{
-		uint16_t cooldownStep;
-		uint8_t cooldown;
-
-		cooldown = g_objectTable[mineIdx].typeSpecificByte[1];
-#ifdef XWA_MODERN
-		/* A mine's cooldown runs out with any step size. With 1-tick steps, the
-		   stock step of 0 would stop it for good. */
-		cooldownStep =
-			(uint16_t)XwaModernFlightTiming_ScaleStepTicks(g_gameTime, (uint16_t)g_elapsedTicks, 1, 2);
-#else
-		cooldownStep = (uint16_t)g_elapsedTicks >> 1;
-#endif
-		if ((uint16_t)cooldown > cooldownStep) {
-			g_objectTable[mineIdx].typeSpecificByte[1] = (uint8_t)(cooldown - cooldownStep);
-			return;
-		}
-	}
-	g_objectTable[mineIdx].typeSpecificByte[1] = (uint8_t)-20;
-
-	mineX = g_paifightSearchOriginX = g_objectTable[mineIdx].world_x;
-	mineY = g_paifightSearchOriginY = g_objectTable[mineIdx].world_y;
-	mineZ = g_paifightSearchOriginZ = g_objectTable[mineIdx].world_z;
-
-	flightGroupIdx = g_objectTable[mineIdx].flightGroupIdx;
-	g_paiContext.aiRequireLiveOrderTarget = (uint8_t)(g_objectTable[mineIdx].objectType == OBJ_Mine2);
-	regionIdx = g_objectTable[mineIdx].regionIdx;
-
-	targetRef = paifight_FindNearestMatchingTargetFromOrigin(
-		(MissionTriggerVariableType)g_missionFlightGroups[flightGroupIdx]
-			.fg.orders[4 * regionIdx]
-			.target1Type,
-		g_missionFlightGroups[flightGroupIdx].fg.orders[4 * regionIdx].target1,
-		(int16_t)g_missionFlightGroups[flightGroupIdx].fg.orders[4 * regionIdx].target1OrTarget2,
-		(MissionTriggerVariableType)g_missionFlightGroups[flightGroupIdx]
-			.fg.orders[4 * regionIdx]
-			.target2Type,
-		g_missionFlightGroups[flightGroupIdx].fg.orders[4 * regionIdx].target2, 0);
-	if (targetRef == 0xffffu) {
-		targetRef = paifight_FindNearestMatchingTargetFromOrigin(
-			(MissionTriggerVariableType)g_missionFlightGroups[flightGroupIdx]
-				.fg.orders[4 * regionIdx]
-				.secondaryTargetTypes[XWA_ORDER_TARGET_3],
-			g_missionFlightGroups[flightGroupIdx]
-				.fg.orders[4 * regionIdx]
-				.secondaryTargets[XWA_ORDER_TARGET_3],
-			(int16_t)g_missionFlightGroups[flightGroupIdx].fg.orders[4 * regionIdx].target3OrTarget4,
-			(MissionTriggerVariableType)g_missionFlightGroups[flightGroupIdx]
-				.fg.orders[4 * regionIdx]
-				.secondaryTargetTypes[XWA_ORDER_TARGET_4],
-			g_missionFlightGroups[flightGroupIdx]
-				.fg.orders[4 * regionIdx]
-				.secondaryTargets[XWA_ORDER_TARGET_4],
-			0);
-		if (targetRef == 0xffffu) {
-			return;
-		}
-	}
-
-	targetObjIdx = targetRef;
-	{
-		int targetX;
-		int targetY;
-		int targetZ;
-
-		Mission_ResolveObjectOrMissionPointWorldLoc(targetRef, 0, 0, 0);
-		targetX = worldlocx;
-		targetY = worldlocy;
-		targetZ = worldlocz;
-		if ((unsigned int)collide_roughdistance3d(targetX - mineX, targetY - mineY, targetZ - mineZ) >=
-			0x10000u) {
-			return;
-		}
-
-		if (g_objectTable[targetObjIdx].mobj != NULL) {
-			int leadFrames;
-			uint8_t randomValue;
-			MobileObject* targetMobj;
-
-			trig2_ctop(g_objectTable[targetObjIdx].world_x - mineX,
-					   g_objectTable[targetObjIdx].world_y - mineY,
-					   g_objectTable[targetObjIdx].world_z - mineZ);
-			leadFrames = (uint16_t)g_simStepScale * trig2_polardistance;
-			trig2_polardistance = leadFrames;
-			if (g_objectTable[mineIdx].objectType == OBJ_Mine2) {
-				leadFrames >>= 15;
-			} else {
-				leadFrames >>= 14;
-			}
-			trig2_polardistance = leadFrames;
-
-			randomValue = GameRand();
-			targetMobj = g_objectTable[targetObjIdx].mobj;
-			leadFrames = (uint16_t)((randomValue & 3) + leadFrames - 1);
-			leadTargetX = g_objectTable[targetObjIdx].world_x +
-						  leadFrames * (g_objectTable[targetObjIdx].world_x - targetMobj->prevWorldX);
-			leadTargetY = g_objectTable[targetObjIdx].world_y +
-						  leadFrames * (g_objectTable[targetObjIdx].world_y - targetMobj->prevWorldY);
-			leadTargetZ = g_objectTable[targetObjIdx].world_z +
-						  leadFrames * (g_objectTable[targetObjIdx].world_z - targetMobj->prevWorldZ);
-		} else {
-			leadTargetX = targetX;
-			leadTargetY = targetY;
-			leadTargetZ = targetZ;
-		}
-	}
-
-	trig2_ctop(leadTargetX - mineX, leadTargetY - mineY, leadTargetZ - mineZ);
-	mineType = g_objectTable[mineIdx].objectType;
-	projectilePitch = targetPitch;
-	projectileYaw = trig2_xyangle;
-	offset = (uint16_t)(mineType > OBJ_Mine2 ? 170 : 150);
-	if (targetPitch < 0x2000u) {
-		mineZ += offset;
-	} else if (targetPitch > 0x6000u) {
-		if ((uint16_t)mineType >= OBJ_Mine3) {
-			return;
-		}
-		mineZ -= offset;
-	} else if (trig2_xyangle < 0x2000u || trig2_xyangle > 0xe000u) {
-		mineY += offset;
-	} else if (trig2_xyangle < 0x6000u) {
-		mineX += offset;
-	} else if (trig2_xyangle < 0xa000u) {
-		mineY -= offset;
-	} else {
-		mineX -= offset;
-	}
-
-	distanceValue = trig2_polardistance;
-	if (distanceValue >= 0x10000) {
-		distanceValue = 0xffff;
-	}
-	distanceValue = ~distanceValue;
-	if (g_objectTable[targetObjIdx].mobj == NULL) {
-		targetSpeedFrac = 0xffffu;
-	} else if (g_objectTable[targetObjIdx].mobj->speed < 0xbcu) {
-		targetSpeedFrac = 0xffffu;
-	} else {
-		targetSpeedFrac = (uint16_t)(0x5dffu - ((uint16_t)g_objectTable[targetObjIdx].mobj->speed << 7));
-	}
-
-	accuracyThreshold = MATH2_fraction((uint16_t)distanceValue, targetSpeedFrac);
-	if ((uint16_t)GameRand() > accuracyThreshold) {
-		int aimError;
-
-		aimError = ((uint16_t)GameRand() - 0x100) & 0x3ff;
-		if ((uint16_t)GameRand() >= 0x8000u) {
-			aimError = -aimError;
-		}
-		projectileYaw += aimError;
-
-		aimError = ((uint16_t)GameRand() - 0x100) & 0x3ff;
-		if ((uint16_t)GameRand() >= 0x8000u) {
-			projectilePitch -= aimError;
-			if ((projectilePitch & 0x8000u) != 0) {
-				projectilePitch = 0;
-			}
-		} else {
-			projectilePitch += aimError;
-			if ((projectilePitch & 0x8000u) != 0) {
-				projectilePitch = 0x7fff;
-			}
-		}
-	}
-
-	{
-		ObjectTypeId projectileType;
-		uint16_t projectileObjIdx;
-		unsigned int projectileTypeIdx;
-		WarheadGuidanceState* guidance;
-
-		projectileObjIdx = Object_AllocSlotForGenus(GENUS_NpcProjectile);
-		if (projectileObjIdx == 0xffffu) {
-			return;
-		}
-
-		g_objectTable[projectileObjIdx].mobj->state = 1;
-		g_objectTable[projectileObjIdx].genusId = GENUS_NpcProjectile;
-		if (g_objectTable[mineIdx].objectType == OBJ_Mine2) {
-			projectileType = OBJ_LaserIonTurbo;
-		} else if (g_missionFlightGroups[flightGroupIdx].fg.iff == 1 ||
-				   g_missionFlightGroups[flightGroupIdx].fg.iff == 4) {
-			projectileType = OBJ_LaserImperialTurbo;
-		} else {
-			projectileType = OBJ_LaserRebelTurbo;
-		}
-
-		g_objectTable[projectileObjIdx].objectType = projectileType;
-		projectileTypeIdx = (unsigned int)(projectileType - OBJ_LaserRebel);
-		g_objectTable[projectileObjIdx].mobj->framesAlive = 1;
-		g_objectTable[projectileObjIdx].mobj->sourceObjIdx = (int16_t)mineObjIdx;
-		g_objectTable[projectileObjIdx].mobj->sourceObjectType = 0;
-		g_objectTable[projectileObjIdx].mobj->iff =
-			(int8_t)g_missionFlightGroups[g_objectTable[mineIdx].flightGroupIdx].fg.iff;
-		g_objectTable[projectileObjIdx].pitch = (Q16Angle)projectilePitch;
-		g_objectTable[projectileObjIdx].roll = 0;
-		g_objectTable[projectileObjIdx].angleD = 0;
-		g_objectTable[projectileObjIdx].yaw = (Q16Angle)projectileYaw;
-		g_objectTable[projectileObjIdx].mobj->orientMatrixDirty = 1;
-		g_objectTable[projectileObjIdx].mobj->moveVectorDirty = 1;
-#ifdef XWA_MODERN
-		g_objectTable[projectileObjIdx].mobj->speed =
-			(uint16_t)((uint16_t)XwaWeaponStats_Value(mineObjIdx, projectileType, XWA_WEAPON_STAT_SPEED,
-													  g_projectileSpeedByType[projectileTypeIdx]) >>
-					   1);
-		g_objectTable[projectileObjIdx].mobj->lifetimeTimer =
-			2 * (uint16_t)(236u * (uint16_t)XwaWeaponStats_Value(
-									  mineObjIdx, projectileType, XWA_WEAPON_STAT_DURATION_SECONDS,
-									  g_projectileLifetimeSecondsByType[projectileTypeIdx]) +
-						   MATH2_fraction((uint16_t)XwaWeaponStats_Value(
-											  mineObjIdx, projectileType, XWA_WEAPON_STAT_DURATION_FRACTION,
-											  g_projectileLifetimeFracQ16ByType[projectileTypeIdx]),
-										  236u));
-		g_objectTable[projectileObjIdx].mobj->damageAmount = XwaWeaponStats_Value(
-			mineObjIdx, projectileType, XWA_WEAPON_STAT_POWER, g_projectileDamageByType[projectileTypeIdx]);
-#else
-		g_objectTable[projectileObjIdx].mobj->speed =
-			(uint16_t)(g_projectileSpeedByType[projectileTypeIdx] >> 1);
-		g_objectTable[projectileObjIdx].mobj->lifetimeTimer =
-			2 * laser_GetProjectileLifetimeTicks(projectileType);
-		g_objectTable[projectileObjIdx].mobj->damageAmount = g_projectileDamageByType[projectileTypeIdx];
-#endif
-
-		FVIEW_calcrotatemove((int16_t)projectilePitch, (int16_t)projectileYaw,
-							 &g_objectTable[projectileObjIdx]);
-		g_objectTable[projectileObjIdx].mobj->prevWorldX = mineX;
-		g_objectTable[projectileObjIdx].mobj->prevWorldY = mineY;
-		g_objectTable[projectileObjIdx].mobj->prevWorldZ = mineZ;
-		{
-			int offsetX;
-			int offsetY;
-			int offsetZ;
-
-			offsetX = Xwa_Q15Mul(g_fviewMoveX_Q15, g_projectileLaunchOffsetByType[projectileTypeIdx]);
-			offsetY =
-				Xwa_Q15MulReuseFirstSlot(g_fviewMoveY_Q15, g_projectileLaunchOffsetByType[projectileTypeIdx]);
-			offsetZ =
-				Xwa_Q15MulReuseFirstSlot(g_fviewMoveZ_Q15, g_projectileLaunchOffsetByType[projectileTypeIdx]);
-			g_objectTable[projectileObjIdx].world_x = mineX + offsetX;
-			g_objectTable[projectileObjIdx].world_y = mineY + offsetY;
-			g_objectTable[projectileObjIdx].world_z = mineZ + offsetZ;
-		}
-
-		fsfx_triggerweaponsfx(projectileObjIdx, (unsigned int)g_localPlayer);
-		guidance = g_objectTable[projectileObjIdx].mobj->pWarheadGuidance;
-		guidance->homingTier = 0;
-		guidance->targetObjIdx = targetRef;
-		{
-			int targetSignature;
-
-			if (targetRef < 0x8000u) {
-				targetSignature = g_objectTable[targetObjIdx].objectSignature;
-			} else {
-				targetSignature = 0;
-			}
-			guidance->sourcePlayerIdx = -1;
-			guidance->targetSignature = (uint16_t)targetSignature;
-		}
-	}
-}
-
 // FUNCTION: XWA 0x492F20
 uint16_t laser_createprojectilefromstatic(uint16_t staticObjIdx, uint16_t shooterObjIdx) {
 	uint16_t flightGroupIdx;
@@ -3295,7 +2196,7 @@ uint16_t laser_createprojectilefromstatic(uint16_t staticObjIdx, uint16_t shoote
 	projectileMobj = g_objectTable[projectileObjIdx].mobj;
 #ifdef XWA_MODERN
 	/* A static launcher can replace an occupied projectile if no free slot is available. */
-	Object_ResetMoveFraction(projectileMobj);
+	XwaObjectMovement_ResetFraction(projectileMobj);
 #endif
 	guidance = projectileMobj->pWarheadGuidance;
 #ifdef XWA_MODERN
@@ -3321,9 +2222,9 @@ uint16_t laser_createprojectilefromstatic(uint16_t staticObjIdx, uint16_t shoote
 	g_objectTable[projectileObjIdx].mobj->damageAmount =
 		g_projectileDamageByType[projectileObjectType - OBJ_LaserRebel];
 	g_objectTable[projectileObjIdx].mobj->lifetimeTimer =
-		(int)(uint16_t)(236u * g_projectileLifetimeSecondsByObjectType_BiasedBase[projectileObjectType] +
+		(int)(uint16_t)(236u * g_projectileLifetimeSecondsByType[projectileObjectType - OBJ_LaserRebel] +
 						MATH2_fraction(
-							g_projectileLifetimeFracQ16ByObjectType_BiasedBase[projectileObjectType], 236u));
+							g_projectileLifetimeFracQ16ByType[projectileObjectType - OBJ_LaserRebel], 236u));
 #endif
 
 	Mission_ResolveObjectOrMissionPointWorldLoc(staticObjIdx, 0, 0, 0);
@@ -3439,7 +2340,7 @@ int laser_createcountermeasureprojectile(unsigned int ownerObjIdx, ObjectTypeId 
 #ifdef XWA_MODERN
 		/* Player projectile slots bypass Object_AllocSlotForGenus. */
 		if (projectileGenus == GENUS_PlayerProjectile) {
-			Object_ResetMoveFraction(g_objectTable[resultObjIdx].mobj);
+			XwaObjectMovement_ResetFraction(g_objectTable[resultObjIdx].mobj);
 		}
 #endif
 
@@ -3513,11 +2414,11 @@ int laser_createcountermeasureprojectile(unsigned int ownerObjIdx, ObjectTypeId 
 			uint16_t wholeSecondsTicks;
 
 			wholeSecondsTicks =
-				(uint16_t)(236u * g_projectileLifetimeSecondsByObjectType_BiasedBase[projectileObjectType]);
+				(uint16_t)(236u * g_projectileLifetimeSecondsByType[projectileObjectType - OBJ_LaserRebel]);
 			wholeSecondsTicks =
 				(uint16_t)(wholeSecondsTicks +
 						   MATH2_fraction(
-							   g_projectileLifetimeFracQ16ByObjectType_BiasedBase[projectileObjectType],
+							   g_projectileLifetimeFracQ16ByType[projectileObjectType - OBJ_LaserRebel],
 							   236u));
 			g_objectTable[(uint16_t)projectileObjIdx].mobj->lifetimeTimer = wholeSecondsTicks;
 		}
@@ -3536,9 +2437,9 @@ int laser_createcountermeasureprojectile(unsigned int ownerObjIdx, ObjectTypeId 
 			launchOffset = ModelBounds_GetSizeY(projectileObj->objectType);
 			launchOffset += ModelBounds_GetMaxY(ownerObjectType);
 			FVIEW_calcrotatemove(projectileObj->pitch, projectileObj->yaw, projectileObj);
-			trig2_xmovedist = Xwa_Q15Mul(projectileObj->mobj->moveX, (uint16_t)launchOffset);
-			trig2_ymovedist = Xwa_Q15Mul(projectileObj->mobj->moveY, (uint16_t)launchOffset);
-			trig2_zmovedist = Xwa_Q15Mul(projectileObj->mobj->moveZ, (uint16_t)launchOffset);
+			trig2_xmovedist = Math_MulQ15(projectileObj->mobj->moveX, (uint16_t)launchOffset);
+			trig2_ymovedist = Math_MulQ15(projectileObj->mobj->moveY, (uint16_t)launchOffset);
+			trig2_zmovedist = Math_MulQ15(projectileObj->mobj->moveZ, (uint16_t)launchOffset);
 			Object_AddTrigMoveDeltaAndClampWorldPosition(projectileObj);
 		}
 

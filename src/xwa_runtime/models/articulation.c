@@ -16,6 +16,8 @@
 #include "xwa_runtime/models/hangars.h"
 #include "xwa_runtime/models/mission_file.h"
 #include "xwa_runtime/models/opt_synth.h"
+#include "xwa_runtime/net/coop_missions.h"
+#include "xwa_runtime/runtime/craft_slots.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 
@@ -80,7 +82,7 @@ static CraftData* Articulation_Craft(unsigned int objIdx) {
 typedef struct ArticulationModel {
 	const XwaOptSynthData* synth;
 	uint32_t articulationCount;
-	const AeronFlightArticulation* articulations;
+	const XwaOptArticulation* articulations;
 	uint32_t articulationSettingCount;
 	const AeronFlightArticulationSetting* articulationSettings;
 } ArticulationModel;
@@ -103,11 +105,11 @@ static ArticulationFlightGroup s_flightGroups[ARTICULATION_FLIGHT_GROUPS];
 /* A model's articulations without its variant entries, or with variant
    `variant`'s merged over them. */
 typedef struct ArticulationMerged {
-	const AeronFlightArticulation* source;
+	const XwaOptArticulation* source;
 	uint32_t sourceCount;
 	char variant[ARTICULATION_VARIANT_MAX + 1];
 	uint32_t count;
-	AeronFlightArticulation* entries; /* NULL: the source as is */
+	XwaOptArticulation* entries; /* NULL: the source as is */
 } ArticulationMerged;
 
 static ArticulationMerged* s_merged;
@@ -116,17 +118,16 @@ static uint32_t s_mergedCapacity;
 
 /* The group of variant entry `articulation` of variant `variant`, or NULL
    for an entry of another variant or of no variant. */
-static const char* Articulation_VariantGroup(const AeronFlightArticulation* articulation,
-											 const char* variant) {
+static const char* Articulation_VariantGroup(const XwaOptArticulation* articulation, const char* variant) {
 	const size_t prefix = strlen(ARTICULATION_VARIANT_PREFIX);
 	const size_t length = strlen(variant);
 
-	if (variant[0] == '\0' || strncmp(articulation->group, ARTICULATION_VARIANT_PREFIX, prefix) != 0 ||
-		strncmp(articulation->group + prefix, variant, length) != 0 ||
-		articulation->group[prefix + length] != '.') {
+	if (variant[0] == '\0' || strncmp(articulation->groupName, ARTICULATION_VARIANT_PREFIX, prefix) != 0 ||
+		strncmp(articulation->groupName + prefix, variant, length) != 0 ||
+		articulation->groupName[prefix + length] != '.') {
 		return NULL;
 	}
-	return articulation->group + prefix + length + 1;
+	return articulation->groupName + prefix + length + 1;
 }
 
 /* The variant's entries first, then the model's whose group and component
@@ -141,7 +142,7 @@ static void Articulation_BuildMerged(ArticulationMerged* merged, const XwaOptSyn
 	merged->entries = NULL;
 	merged->count = synth->articulationCount;
 	for (index = 0; index < synth->articulationCount; ++index) {
-		hasVariants |= strncmp(synth->articulations[index].group, ARTICULATION_VARIANT_PREFIX,
+		hasVariants |= strncmp(synth->articulations[index].groupName, ARTICULATION_VARIANT_PREFIX,
 							   strlen(ARTICULATION_VARIANT_PREFIX)) == 0;
 	}
 	if (!hasVariants) {
@@ -151,7 +152,7 @@ static void Articulation_BuildMerged(ArticulationMerged* merged, const XwaOptSyn
 		}
 		return;
 	}
-	merged->entries = (AeronFlightArticulation*)malloc(synth->articulationCount * sizeof *merged->entries);
+	merged->entries = (XwaOptArticulation*)malloc(synth->articulationCount * sizeof *merged->entries);
 	if (merged->entries == NULL) {
 		return;
 	}
@@ -161,8 +162,9 @@ static void Articulation_BuildMerged(ArticulationMerged* merged, const XwaOptSyn
 
 		if (group != NULL) {
 			merged->entries[merged->count] = synth->articulations[index];
-			snprintf(merged->entries[merged->count].group, sizeof merged->entries[merged->count].group, "%s",
-					 group);
+			merged->entries[merged->count].group = (uint8_t)OptSynth_ArticulationGroup(group);
+			snprintf(merged->entries[merged->count].groupName,
+					 sizeof merged->entries[merged->count].groupName, "%s", group);
 			++merged->count;
 		}
 	}
@@ -171,15 +173,15 @@ static void Articulation_BuildMerged(ArticulationMerged* merged, const XwaOptSyn
 		Aeron_LogWarn("xwa.models", "replacement '%s' has no articulation variant '%s'", synth->key, variant);
 	}
 	for (index = 0; index < synth->articulationCount; ++index) {
-		const AeronFlightArticulation* articulation = &synth->articulations[index];
+		const XwaOptArticulation* articulation = &synth->articulations[index];
 
-		if (strncmp(articulation->group, ARTICULATION_VARIANT_PREFIX, strlen(ARTICULATION_VARIANT_PREFIX)) ==
-			0) {
+		if (strncmp(articulation->groupName, ARTICULATION_VARIANT_PREFIX,
+					strlen(ARTICULATION_VARIANT_PREFIX)) == 0) {
 			continue;
 		}
 		for (other = 0; other < variantCount; ++other) {
 			if (merged->entries[other].component == articulation->component &&
-				strcmp(merged->entries[other].group, articulation->group) == 0) {
+				strcmp(merged->entries[other].groupName, articulation->groupName) == 0) {
 				break;
 			}
 		}
@@ -191,8 +193,8 @@ static void Articulation_BuildMerged(ArticulationMerged* merged, const XwaOptSyn
 
 /* The model's articulations for variant `variant` ("" for none). Built once
    per model and variant, until the mission changes. */
-static const AeronFlightArticulation* Articulation_Merged(const XwaOptSynthData* synth, const char* variant,
-														  uint32_t* count) {
+static const XwaOptArticulation* Articulation_Merged(const XwaOptSynthData* synth, const char* variant,
+													 uint32_t* count) {
 	ArticulationMerged* merged;
 	uint32_t index;
 
@@ -237,7 +239,7 @@ static const ArticulationModel* Articulation_Model(unsigned int objIdx, Articula
 		Articulation_Craft(objIdx) != NULL ? (uint16_t)g_objectTable[objIdx].objectType : 0;
 	const char* variant;
 
-	handle = objectType != 0 && objectType < OBJ_Count ? g_loadedModels.byObjectType[objectType] : 0;
+	handle = objectType != 0 && objectType < OBJ_Count ? g_loadedModels[objectType] : 0;
 	optModel = handle != 0 ? (const OptimizedPolyObject*)Memory_LockHandle(handle) : NULL;
 	if (optModel == NULL) {
 		return NULL;
@@ -255,9 +257,9 @@ static const ArticulationModel* Articulation_Model(unsigned int objIdx, Articula
 	if (synth->articulationCount != 0) {
 		/* Hangar scene objects take a flight group past the mission's, which
 		   selects nothing. */
-		variant = g_objectTable[objIdx].flightGroupIdx < ARTICULATION_FLIGHT_GROUPS
-					  ? s_flightGroups[g_objectTable[objIdx].flightGroupIdx].variant
-					  : "";
+		const int fgIdx = XwaCoop_SourceFlightGroup(g_objectTable[objIdx].flightGroupIdx);
+
+		variant = fgIdx < ARTICULATION_FLIGHT_GROUPS ? s_flightGroups[fgIdx].variant : "";
 		view->articulations = Articulation_Merged(synth, variant, &view->articulationCount);
 	}
 	return view;
@@ -272,7 +274,7 @@ static int Articulation_IsOriginalOpt(unsigned int objIdx) {
 	const uint16_t objectType =
 		Articulation_Craft(objIdx) != NULL ? (uint16_t)g_objectTable[objIdx].objectType : 0;
 
-	handle = objectType != 0 && objectType < OBJ_Count ? g_loadedModels.byObjectType[objectType] : 0;
+	handle = objectType != 0 && objectType < OBJ_Count ? g_loadedModels[objectType] : 0;
 	optModel = handle != 0 ? (const OptimizedPolyObject*)Memory_LockHandle(handle) : NULL;
 	if (optModel == NULL) {
 		return 0;
@@ -282,9 +284,10 @@ static int Articulation_IsOriginalOpt(unsigned int objIdx) {
 	return original;
 }
 
-static int Articulation_InLists(const AeronFlightArticulation* articulation, int lists) {
-	return ((lists & ARTICULATION_SFOILS) != 0 && strcmp(articulation->group, "sfoils") == 0) ||
-		   ((lists & ARTICULATION_LANDING_GEAR) != 0 && strcmp(articulation->group, "landing_gear") == 0);
+static int Articulation_InLists(const XwaOptArticulation* articulation, int lists) {
+	return ((lists & ARTICULATION_SFOILS) != 0 && articulation->group == XWA_ARTICULATION_GROUP_SFOILS) ||
+		   ((lists & ARTICULATION_LANDING_GEAR) != 0 &&
+			articulation->group == XWA_ARTICULATION_GROUP_LANDING_GEAR);
 }
 
 static int Articulation_Has(const ArticulationModel* model, int lists) {
@@ -318,7 +321,7 @@ static int Articulation_AtRest(const ArticulationModel* model, const CraftData* 
 		return list == ARTICULATION_LANDING_GEAR;
 	}
 	for (index = 0; index < model->articulationCount; ++index) {
-		const AeronFlightArticulation* articulation = &model->articulations[index];
+		const XwaOptArticulation* articulation = &model->articulations[index];
 
 		if (Articulation_InLists(articulation, list) && craft->meshRotation[articulation->component] != 0) {
 			return 0;
@@ -370,7 +373,7 @@ static void Articulation_SetToAngle(const ArticulationModel* model, CraftData* c
 	uint32_t index;
 
 	for (index = 0; index < model->articulationCount; ++index) {
-		const AeronFlightArticulation* articulation = &model->articulations[index];
+		const XwaOptArticulation* articulation = &model->articulations[index];
 
 		if (Articulation_InLists(articulation, lists)) {
 			Articulation_SetAngle(craft, articulation->component, articulation->angle);
@@ -378,15 +381,23 @@ static void Articulation_SetToAngle(const ArticulationModel* model, CraftData* c
 	}
 }
 
-static int Articulation_InGroup(const AeronFlightArticulation* articulation, const char* group) {
-	return strcmp(articulation->group, group) == 0;
-}
-
-static int Articulation_HasGroup(const ArticulationModel* model, const char* group) {
+static int Articulation_HasGroup(const ArticulationModel* model, XwaArticulationGroup group) {
 	uint32_t index;
 
 	for (index = 0; model != NULL && index < model->articulationCount; ++index) {
-		if (Articulation_InGroup(&model->articulations[index], group)) {
+		if (model->articulations[index].group == group) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* The same for a group without a number. */
+static int Articulation_HasGroupName(const ArticulationModel* model, const char* name) {
+	uint32_t index;
+
+	for (index = 0; model != NULL && index < model->articulationCount; ++index) {
+		if (strcmp(model->articulations[index].groupName, name) == 0) {
 			return 1;
 		}
 	}
@@ -395,7 +406,7 @@ static int Articulation_HasGroup(const ArticulationModel* model, const char* gro
 
 /* One entry toward its angle by its speed, or back to 0 by its speed back,
    `unit` 1/256 units per unit of speed. Returns whether it was away. */
-static int Articulation_StepEntry(CraftData* craft, const AeronFlightArticulation* articulation, int toAngle,
+static int Articulation_StepEntry(CraftData* craft, const XwaOptArticulation* articulation, int toAngle,
 								  int32_t unit) {
 	const int32_t step = (toAngle ? articulation->speed : articulation->speed_back) * unit;
 
@@ -404,29 +415,29 @@ static int Articulation_StepEntry(CraftData* craft, const AeronFlightArticulatio
 }
 
 /* Steps every mesh of a group toward its angle, or back to 0. */
-static void Articulation_StepGroup(const ArticulationModel* model, CraftData* craft, const char* group,
-								   int toAngle, int32_t unit) {
+static void Articulation_StepGroup(const ArticulationModel* model, CraftData* craft,
+								   XwaArticulationGroup group, int toAngle, int32_t unit) {
 	uint32_t index;
 
 	for (index = 0; index < model->articulationCount; ++index) {
-		const AeronFlightArticulation* articulation = &model->articulations[index];
+		const XwaOptArticulation* articulation = &model->articulations[index];
 
-		if (Articulation_InGroup(articulation, group)) {
+		if (articulation->group == group) {
 			Articulation_StepEntry(craft, articulation, toAngle, unit);
 		}
 	}
 }
 
-/* Steps a group toward `angle` (each entry's own when `angle` is -1), from
-   either side. */
-static void Articulation_StepGroupToward(const ArticulationModel* model, CraftData* craft, const char* group,
+/* Steps the group `name` toward `angle` (each entry's own when `angle` is
+   -1), from either side. */
+static void Articulation_StepGroupToward(const ArticulationModel* model, CraftData* craft, const char* name,
 										 int angle, int32_t unit) {
 	uint32_t index;
 
 	for (index = 0; index < model->articulationCount; ++index) {
-		const AeronFlightArticulation* articulation = &model->articulations[index];
+		const XwaOptArticulation* articulation = &model->articulations[index];
 
-		if (Articulation_InGroup(articulation, group)) {
+		if (strcmp(articulation->groupName, name) == 0) {
 			Articulation_MoveToward(craft, articulation->component, angle == -1 ? articulation->angle : angle,
 									articulation->speed * unit, articulation->speed_back * unit,
 									articulation->angle < 0);
@@ -434,12 +445,12 @@ static void Articulation_StepGroupToward(const ArticulationModel* model, CraftDa
 	}
 }
 
-static void Articulation_SetGroup(const ArticulationModel* model, CraftData* craft, const char* group,
-								  int toAngle) {
+static void Articulation_SetGroup(const ArticulationModel* model, CraftData* craft,
+								  XwaArticulationGroup group, int toAngle) {
 	uint32_t index;
 
 	for (index = 0; index < model->articulationCount; ++index) {
-		if (Articulation_InGroup(&model->articulations[index], group)) {
+		if (model->articulations[index].group == group) {
 			Articulation_SetAngle(craft, model->articulations[index].component,
 								  toAngle ? model->articulations[index].angle : 0);
 		}
@@ -464,7 +475,7 @@ int XwaArticulation_InitLeavingHangar(unsigned int objIdx) {
 	/* The hatches open at the start of the hangar scene, whatever else the
 	   model has. */
 	if (craft != NULL && model != NULL && g_launchSeqPhase == 0 && Articulation_HatchesActive()) {
-		Articulation_SetGroup(model, craft, "hatches", 1);
+		Articulation_SetGroup(model, craft, XWA_ARTICULATION_GROUP_HATCHES, 1);
 	}
 	if (craft == NULL || !Articulation_Has(model, ARTICULATION_SFOILS | ARTICULATION_LANDING_GEAR)) {
 		return 0;
@@ -641,7 +652,7 @@ void XwaArticulation_StepSFoils(unsigned int objIdx) {
 	unit = Articulation_StepUnit(model, craft, ARTICULATION_CLOCK_SFOILS);
 	moved = 0;
 	for (index = 0; index < model->articulationCount; ++index) {
-		const AeronFlightArticulation* articulation = &model->articulations[index];
+		const XwaOptArticulation* articulation = &model->articulations[index];
 
 		if (Articulation_InLists(articulation, lists) && (craft->sFoilState & 1) != 0 &&
 			Articulation_StepEntry(craft, articulation, (craft->sFoilState & 2) != 0, unit)) {
@@ -921,11 +932,11 @@ void XwaArticulation_AiEnterHangarOrder(unsigned int objIdx) {
 
 /* Steps a crew entry with its behavior, swing, random or random_pause, on
    the angle as a signed byte. */
-static void Articulation_StepCrewEntry(uint8_t* byte, const AeronFlightArticulation* articulation) {
+static void Articulation_StepCrewEntry(uint8_t* byte, const XwaOptArticulation* articulation) {
 	const int angle = articulation->angle;
 	const int speed = articulation->speed;
-	const int random = strcmp(articulation->behavior, "random") == 0;
-	const int pause = strcmp(articulation->behavior, "random_pause") == 0;
+	const int random = articulation->behavior == XWA_ARTICULATION_BEHAVIOR_RANDOM;
+	const int pause = articulation->behavior == XWA_ARTICULATION_BEHAVIOR_RANDOM_PAUSE;
 	int value = (int8_t)*byte;
 
 	if (pause) {
@@ -972,11 +983,12 @@ static void Articulation_StepCrewEntry(uint8_t* byte, const AeronFlightArticulat
 	*byte = (uint8_t)value;
 }
 
-static int Articulation_IsCrew(const AeronFlightArticulation* articulation) {
-	return strcmp(articulation->group, "crew") == 0 &&
-		   (articulation->behavior[0] == '\0' || strcmp(articulation->behavior, "swing") == 0 ||
-			strcmp(articulation->behavior, "random") == 0 ||
-			strcmp(articulation->behavior, "random_pause") == 0);
+static int Articulation_IsCrew(const XwaOptArticulation* articulation) {
+	return articulation->group == XWA_ARTICULATION_GROUP_CREW &&
+		   (articulation->behavior == XWA_ARTICULATION_BEHAVIOR_NONE ||
+			articulation->behavior == XWA_ARTICULATION_BEHAVIOR_SWING ||
+			articulation->behavior == XWA_ARTICULATION_BEHAVIOR_RANDOM ||
+			articulation->behavior == XWA_ARTICULATION_BEHAVIOR_RANDOM_PAUSE);
 }
 
 int XwaArticulation_AnimateCrew(unsigned int objIdx, int resetToNeutral) {
@@ -1015,10 +1027,10 @@ int XwaArticulation_AnimateCrew(unsigned int objIdx, int resetToNeutral) {
 			}
 			component = next;
 			for (index = 0; index < model->articulationCount; ++index) {
-				const AeronFlightArticulation* articulation = &model->articulations[index];
+				const XwaOptArticulation* articulation = &model->articulations[index];
 
 				if (articulation->component != component || !Articulation_IsCrew(articulation) ||
-					(strcmp(articulation->behavior, "random") == 0) != (pass == 0)) {
+					(articulation->behavior == XWA_ARTICULATION_BEHAVIOR_RANDOM) != (pass == 0)) {
 					continue;
 				}
 				if (resetToNeutral) {
@@ -1049,7 +1061,6 @@ int XwaArticulation_CrewAlwaysAnimates(unsigned int objIdx) {
 }
 
 int XwaArticulation_HangarDroidParts(unsigned int objIdx, XwaHangarDroidPart* parts, int capacity) {
-	static const char* const motions[] = { "nod", "swing", "spin" };
 	ArticulationModel view;
 	const ArticulationModel* model;
 	int count = 0;
@@ -1074,20 +1085,24 @@ int XwaArticulation_HangarDroidParts(unsigned int objIdx, XwaHangarDroidPart* pa
 	}
 	model = Articulation_Model(objIdx, &view);
 	for (index = 0; model != NULL && index < model->articulationCount && count < capacity; ++index) {
-		const AeronFlightArticulation* articulation = &model->articulations[index];
-		int motion;
+		const XwaOptArticulation* articulation = &model->articulations[index];
+		uint8_t motion;
 
-		if (strcmp(articulation->group, "hangar_droid") != 0) {
+		if (articulation->group != XWA_ARTICULATION_GROUP_HANGAR_DROID) {
 			continue;
 		}
-		for (motion = 0; motion < 3; ++motion) {
-			if (strcmp(articulation->behavior, motions[motion]) == 0) {
-				parts[count].component = articulation->component;
-				parts[count].motion = (uint8_t)motion;
-				++count;
-				break;
-			}
+		if (articulation->behavior == XWA_ARTICULATION_BEHAVIOR_NOD) {
+			motion = XWA_HANGAR_DROID_NOD;
+		} else if (articulation->behavior == XWA_ARTICULATION_BEHAVIOR_SWING) {
+			motion = XWA_HANGAR_DROID_SWING;
+		} else if (articulation->behavior == XWA_ARTICULATION_BEHAVIOR_SPIN) {
+			motion = XWA_HANGAR_DROID_SPIN;
+		} else {
+			continue;
 		}
+		parts[count].component = articulation->component;
+		parts[count].motion = motion;
+		++count;
 	}
 	return count;
 }
@@ -1224,7 +1239,7 @@ void XwaArticulation_CloseHatches(unsigned int objIdx) {
 
 	/* At the hangar exit, the hatches close at once. */
 	if (craft != NULL && model != NULL && Articulation_HatchesActive()) {
-		Articulation_SetGroup(model, craft, "hatches", 0);
+		Articulation_SetGroup(model, craft, XWA_ARTICULATION_GROUP_HATCHES, 0);
 	}
 }
 
@@ -1236,17 +1251,18 @@ void XwaArticulation_StepLaunchHatches(unsigned int objIdx) {
 
 	/* Launch phases 1-4 close the hatches (and
 	   raise the landing gear from phase 2), 7-8 open them. */
-	if (craft == NULL || !Articulation_HasGroup(model, "hatches") || !Articulation_HatchesActive()) {
+	if (craft == NULL || !Articulation_HasGroup(model, XWA_ARTICULATION_GROUP_HATCHES) ||
+		!Articulation_HatchesActive()) {
 		return;
 	}
 	unit = Articulation_StepUnit(model, craft, ARTICULATION_CLOCK_HATCHES);
 	if (g_launchSeqPhase >= 1 && g_launchSeqPhase <= 4) {
-		Articulation_StepGroup(model, craft, "hatches", 0, unit);
+		Articulation_StepGroup(model, craft, XWA_ARTICULATION_GROUP_HATCHES, 0, unit);
 		if (g_launchSeqPhase >= 2) {
-			Articulation_StepGroup(model, craft, "landing_gear", 0, unit);
+			Articulation_StepGroup(model, craft, XWA_ARTICULATION_GROUP_LANDING_GEAR, 0, unit);
 		}
 	} else if (g_launchSeqPhase == 7 || g_launchSeqPhase == 8) {
-		Articulation_StepGroup(model, craft, "hatches", 1, unit);
+		Articulation_StepGroup(model, craft, XWA_ARTICULATION_GROUP_HATCHES, 1, unit);
 	}
 }
 
@@ -1258,16 +1274,17 @@ void XwaArticulation_StepShuttleHatches(unsigned int objIdx) {
 
 	/* The shuttle's hatches: open while parked (0), closing while
 	   leaving (1-7), opening while landing (9). */
-	if (craft == NULL || !Articulation_HasGroup(model, "hatches") || !Articulation_HatchesActive()) {
+	if (craft == NULL || !Articulation_HasGroup(model, XWA_ARTICULATION_GROUP_HATCHES) ||
+		!Articulation_HatchesActive()) {
 		return;
 	}
 	unit = Articulation_StepUnit(model, craft, ARTICULATION_CLOCK_HATCHES);
 	if (g_hangarShuttleState.moveState == 0) {
-		Articulation_SetGroup(model, craft, "hatches", 1);
+		Articulation_SetGroup(model, craft, XWA_ARTICULATION_GROUP_HATCHES, 1);
 	} else if (g_hangarShuttleState.moveState >= 1 && g_hangarShuttleState.moveState <= 7) {
-		Articulation_StepGroup(model, craft, "hatches", 0, unit);
+		Articulation_StepGroup(model, craft, XWA_ARTICULATION_GROUP_HATCHES, 0, unit);
 	} else if (g_hangarShuttleState.moveState == 9) {
-		Articulation_StepGroup(model, craft, "hatches", 1, unit);
+		Articulation_StepGroup(model, craft, XWA_ARTICULATION_GROUP_HATCHES, 1, unit);
 	}
 }
 
@@ -1284,7 +1301,7 @@ int XwaArticulation_StepShuttleBlock(unsigned int objIdx, XwaArticulationShuttle
 	/* The hatch group replaces the original hatch and custom-mesh motion
 	   (XwaArticulation_StepShuttleHatches). */
 	if (step == XWA_ARTICULATION_SHUTTLE_HATCHES) {
-		return Articulation_HasGroup(model, "hatches");
+		return Articulation_HasGroup(model, XWA_ARTICULATION_GROUP_HATCHES);
 	}
 	if (!Articulation_Has(model, ARTICULATION_SFOILS | ARTICULATION_LANDING_GEAR)) {
 		return 0;
@@ -1293,7 +1310,7 @@ int XwaArticulation_StepShuttleBlock(unsigned int objIdx, XwaArticulationShuttle
 	   original's frames (dt 2), a speed is units per frame. */
 	unit = Articulation_Advance(craft, ARTICULATION_CLOCK_SHUTTLE, dtTicks, ARTICULATION_SHUTTLE_CADENCE);
 	for (index = 0; index < model->articulationCount; ++index) {
-		const AeronFlightArticulation* articulation = &model->articulations[index];
+		const XwaOptArticulation* articulation = &model->articulations[index];
 
 		if (Articulation_InLists(articulation, ARTICULATION_SFOILS | ARTICULATION_LANDING_GEAR)) {
 			Articulation_StepEntry(craft, articulation, step == XWA_ARTICULATION_SHUTTLE_CLOSE, unit);
@@ -1302,21 +1319,25 @@ int XwaArticulation_StepShuttleBlock(unsigned int objIdx, XwaArticulationShuttle
 	return 1;
 }
 
-/* The local player's warheads bay opens while warheads are armed. */
-static void Articulation_StepWarheadsBay(void) {
-	const int objIdx = g_players[g_localPlayer].objectIndex;
+/* A player's warheads bay opens while warheads are armed. The angle is part of
+   the craft, so all computers move it for every player. */
+static void Articulation_StepWarheadsBay(int playerIdx) {
+	const int objIdx = g_players[playerIdx].objectIndex;
 	ArticulationModel view;
 	const ArticulationModel* model;
 	CraftData* craft;
 
-	if (objIdx == 0xffff || (craft = Articulation_Craft((unsigned int)objIdx)) == NULL) {
+	/* This runs once per region. */
+	if (objIdx == 0xffff || g_objectTable[objIdx].regionIdx != regionIdx ||
+		(craft = Articulation_Craft((unsigned int)objIdx)) == NULL) {
 		return;
 	}
 	model = Articulation_Model((unsigned int)objIdx, &view);
-	if (!Articulation_HasGroup(model, "warheads_bay")) {
+	if (!Articulation_HasGroup(model, XWA_ARTICULATION_GROUP_WARHEADS_BAY)) {
 		return;
 	}
-	Articulation_StepGroup(model, craft, "warheads_bay", g_players[g_localPlayer].selectedWeaponMode == 1,
+	Articulation_StepGroup(model, craft, XWA_ARTICULATION_GROUP_WARHEADS_BAY,
+						   g_players[playerIdx].selectedWeaponMode == 1,
 						   Articulation_StepUnit(model, craft, ARTICULATION_CLOCK_WARHEADS_BAY));
 }
 
@@ -1351,7 +1372,7 @@ static void Articulation_CarriedGroup(const ArticulationModel* model, unsigned i
 		}
 	}
 	group[length] = '\0';
-	if (name == NULL || !Articulation_HasGroup(model, group)) {
+	if (name == NULL || !Articulation_HasGroupName(model, group)) {
 		snprintf(group, size, "cargo_clamps.close");
 	}
 }
@@ -1392,7 +1413,7 @@ static void Articulation_StepCargoClamps(unsigned int objIdx) {
 	} else {
 		return;
 	}
-	if (Articulation_HasGroup(model, group)) {
+	if (Articulation_HasGroupName(model, group)) {
 		Articulation_StepGroupToward(model, craft, group, angle,
 									 Articulation_StepUnit(model, craft, ARTICULATION_CLOCK_CARGO_CLAMPS));
 	}
@@ -1430,7 +1451,7 @@ static void Articulation_ListHangarDoorCraft(HangarDoorCraft* list) {
 	uint32_t other;
 
 	list->count = 0;
-	for (other = g_activeRegionObjectSlotStart; other < g_projectileObjectSlotStart; ++other) {
+	for (other = g_activeRegionObjectSlotStart; other < XwaCraftSlots_End(); ++other) {
 		const ObjectRecord* craftObject = &g_objectTable[other];
 
 		if ((craftObject->genusId == GENUS_Fighter || craftObject->genusId == GENUS_Utility ||
@@ -1463,7 +1484,7 @@ static void Articulation_StepHangarDoors(unsigned int objIdx, HangarDoorCraft* l
 		return;
 	}
 	model = Articulation_Model(objIdx, &view);
-	if (!Articulation_HasGroup(model, "hangar_doors")) {
+	if (!Articulation_HasGroup(model, XWA_ARTICULATION_GROUP_HANGAR_DOORS)) {
 		return;
 	}
 	if (!list->built) {
@@ -1485,7 +1506,7 @@ static void Articulation_StepHangarDoors(unsigned int objIdx, HangarDoorCraft* l
 		}
 	}
 	doorsDistance = Articulation_Setting(model, "hangar_doors.distance", ARTICULATION_HANGAR_DOORS_DISTANCE);
-	Articulation_StepGroup(model, craft, "hangar_doors",
+	Articulation_StepGroup(model, craft, XWA_ARTICULATION_GROUP_HANGAR_DOORS,
 						   sameTeam < doorsDistance && otherTeams >= doorsDistance,
 						   Articulation_StepUnit(model, craft, ARTICULATION_CLOCK_HANGAR_DOORS));
 }
@@ -1496,12 +1517,14 @@ void XwaArticulation_StepWorld(void) {
 	if (g_objectTable == NULL) {
 		return;
 	}
-	Articulation_StepWarheadsBay();
-	for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_projectileObjectSlotStart; ++objIdx) {
+	for (int playerIdx = 0; playerIdx < g_flightPlayerCount; ++playerIdx) {
+		Articulation_StepWarheadsBay(playerIdx);
+	}
+	for (objIdx = g_activeRegionObjectSlotStart; objIdx < XwaCraftSlots_End(); ++objIdx) {
 		Articulation_StepCargoClamps(objIdx);
 	}
 	s_hangarDoorCraft.built = 0;
-	for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_projectileObjectSlotStart; ++objIdx) {
+	for (objIdx = g_activeRegionObjectSlotStart; objIdx < XwaCraftSlots_End(); ++objIdx) {
 		Articulation_StepHangarDoors(objIdx, &s_hangarDoorCraft);
 	}
 }
@@ -1677,7 +1700,8 @@ void XwaArticulation_InitMissionStart(unsigned int objIdx) {
 	const ArticulationModel* model = Articulation_Model(objIdx, &view);
 	CraftData* craft = Articulation_Craft(objIdx);
 	const unsigned int fgIdx =
-		craft != NULL ? g_objectTable[objIdx].flightGroupIdx : ARTICULATION_FLIGHT_GROUPS;
+		craft != NULL ? (unsigned int)XwaCoop_SourceFlightGroup(g_objectTable[objIdx].flightGroupIdx)
+					  : ARTICULATION_FLIGHT_GROUPS;
 
 	/* The start lines set the meshes at their angle;
 	   sFoilState stays as it is. */

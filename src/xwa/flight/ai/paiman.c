@@ -1,10 +1,15 @@
+#include "xwa/flight/ai/paiman.h"
+
+#include "xwa/audio/imuse/imhost.h"
 #include "xwa/flight/ai/ai_internal.h"
 #include "xwa/flight/death_star.h"
 #include "xwa/flight/hangar.h"
 #include "xwa/flight/starfield.h"
+#include "xwa/flight/user.h"
 #include "xwa/input/forcefeedback.h"
-#include "xwa/math/fixed.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/compat/win32_api.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/compat/rank_tables.h"
 #include "xwa_runtime/models/ai_attack.h"
@@ -15,6 +20,7 @@
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/warhead_launchers.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/net/coop_missions.h"
 #include "xwa_runtime/timing/ai_lead.h"
 #endif
 
@@ -55,7 +61,7 @@ static const uint16_t g_aiCourseOrderSpeedByManeuverPhase[11] = {
 	3600, 3600, 3600, 3600, 3600, 3600, 2400, 1800, 1200, 450, 300,
 };
 
-#include "paiman_formation_tables.inc"
+#include "xwa/flight/ai/paiman_formation_tables.inc"
 
 // GLOBAL: XWA 0x5B7070
 const uint16_t g_aiAvoidAttackerDelaySecondsByGroupAI[8] = { 8, 6, 5, 3, 2, 1, 0, 0 };
@@ -78,8 +84,6 @@ static char paiman_zoommaneuver(void);
 static char paiman_speedawaymaneuver(void);
 static char paiman_avoidstarshipmaneuver(void);
 static char paiman_setupattackmaneuver(void);
-static __inline int paiman_LocalDotQ15UnsignedShift(int dx, int dy, int dz, int16_t axisX, int16_t axisY,
-													int16_t axisZ);
 static char paiman_attackmaneuver(void);
 static char paiman_turninsidemaneuver(void);
 static char paiman_outofhangarmaneuver(void);
@@ -133,10 +137,6 @@ static char paiman_workonmaneuver(void);
 static char paiman_deathstarfollowmaneuver(void);
 static char paiman_followtargetmaneuver(void);
 
-static void paiman_initnullmaneuver(void) {}
-
-#define PAI_INIT(fn) ((PaiManeuverInitFunc)(fn))
-
 // GLOBAL: XWA 0x5B6F08
 PaiManeuverFunc g_aiCourseOrderManeuverTable[41] = {
 	paiorder_nullhandler,           /*  0: 0x4B8A30 */
@@ -184,47 +184,47 @@ PaiManeuverFunc g_aiCourseOrderManeuverTable[41] = {
 
 // GLOBAL: XWA 0x5B6FB0
 PaiManeuverInitFunc g_maneuverInitTable[41] = {
-	PAI_INIT(paiorder_nullhandler),               /*  0: 0x4B8A30 */
-	PAI_INIT(paiman_initturninsidemaneuver),      /*  1: 0x4AB860 */
-	PAI_INIT(paiman_initsplitsmaneuver),          /*  2: 0x4AB9A0 */
-	PAI_INIT(paiman_initimmelmannmaneuver),       /*  3: 0x4ABA20 */
-	PAI_INIT(paiman_initscissorsmaneuver),        /*  4: 0x4ABBE0 */
-	PAI_INIT(paiman_initrendezvousmaneuver),      /*  5: 0x4ABDB0 */
-	PAI_INIT(paiman_initcruisemaneuver),          /*  6: 0x4ABE90 */
-	PAI_INIT(paiman_initheadtowardfullmaneuver),  /*  7: 0x4AC780 */
-	PAI_INIT(paiman_initrunawaymaneuver),         /*  8: 0x4AC7F0 */
-	PAI_INIT(paiman_initheadonattackmaneuver),    /*  9: 0x4AC900 */
-	paiman_initnullmaneuver,                      /* 10: 0x49AA30 */
-	PAI_INIT(paiman_initsetupattackmaneuver),     /* 11: 0x4ACDE0 */
-	PAI_INIT(paiman_initattackmaneuver),          /* 12: 0x4ACE60 */
-	PAI_INIT(paiman_initzoommaneuver),            /* 13: 0x4ADE90 */
-	PAI_INIT(paiman_initdivemaneuver),            /* 14: 0x4ADFA0 */
-	PAI_INIT(paiman_initsplitsdivemaneuver),      /* 15: 0x4AE040 */
-	PAI_INIT(paiman_initspeedawaymaneuver),       /* 16: 0x4AE0E0 */
-	paiman_initnullmaneuver,                      /* 17: 0x49AA30 */
-	PAI_INIT(paiman_initboardmaneuver),           /* 18: 0x4B0760 */
-	PAI_INIT(paiman_initawaitboardmaneuver),      /* 19: 0x4B2590 */
-	PAI_INIT(paiman_initheadtowardmaneuver),      /* 20: 0x4B2610 */
-	PAI_INIT(paiman_initintohyperspacemaneuver),  /* 21: 0x4AE3F0 */
-	PAI_INIT(paiman_initoutofhyperspacemaneuver), /* 22: 0x4AFD50 */
-	PAI_INIT(paiman_initattackmaneuver),          /* 23: 0x4ACE60 */
-	PAI_INIT(paiman_initturnawaymaneuver),        /* 24: 0x4B2670 */
-	PAI_INIT(paiman_initawaitboardmaneuver),      /* 25: 0x4B2590 */
-	PAI_INIT(paiman_initoutofhangarmaneuver),     /* 26: 0x4B2800 */
-	PAI_INIT(paiman_initsplitsdivemaneuver),      /* 27: 0x4AE040 */
-	PAI_INIT(paiman_initavoidstarshipmaneuver),   /* 28: 0x4B28E0 */
-	PAI_INIT(paiman_initwaitmaneuver),            /* 29: 0x4B29A0 */
-	PAI_INIT(paiman_initawaitboardmaneuver),      /* 30: 0x4B2590 */
-	PAI_INIT(paiman_initkamikazemaneuver),        /* 31: 0x4B30F0 */
-	PAI_INIT(paiman_initavoidattackermaneuver),   /* 32: 0x4B2D30 */
-	PAI_INIT(paiman_initkamikazemaneuver),        /* 33: 0x4B30F0 */
-	PAI_INIT(paiman_initorbitmaneuver),           /* 34: 0x4B3130 */
-	PAI_INIT(paiman_initreleasemaneuver),         /* 35: 0x4B37B0 */
-	PAI_INIT(paiman_initbackupmaneuver),          /* 36: 0x4B3F10 */
-	PAI_INIT(paiman_initparkmaneuver),            /* 37: 0x4B4180 */
-	PAI_INIT(paiman_initworkonmaneuver),          /* 38: 0x4B4EB0 */
-	PAI_INIT(paiman_initawaitboardmaneuver),      /* 39: 0x4B2590 */
-	PAI_INIT(paiman_initfollowtargetmaneuver),    /* 40: 0x4B8650 */
+	(PaiManeuverInitFunc)paiorder_nullhandler, /*  0: 0x4B8A30 */
+	paiman_initturninsidemaneuver,             /*  1: 0x4AB860 */
+	paiman_initsplitsmaneuver,                 /*  2: 0x4AB9A0 */
+	paiman_initimmelmannmaneuver,              /*  3: 0x4ABA20 */
+	paiman_initscissorsmaneuver,               /*  4: 0x4ABBE0 */
+	paiman_initrendezvousmaneuver,             /*  5: 0x4ABDB0 */
+	paiman_initcruisemaneuver,                 /*  6: 0x4ABE90 */
+	paiman_initheadtowardfullmaneuver,         /*  7: 0x4AC780 */
+	paiman_initrunawaymaneuver,                /*  8: 0x4AC7F0 */
+	paiman_initheadonattackmaneuver,           /*  9: 0x4AC900 */
+	Xwa_NoOp,                                  /* 10: 0x49AA30 */
+	paiman_initsetupattackmaneuver,            /* 11: 0x4ACDE0 */
+	paiman_initattackmaneuver,                 /* 12: 0x4ACE60 */
+	paiman_initzoommaneuver,                   /* 13: 0x4ADE90 */
+	paiman_initdivemaneuver,                   /* 14: 0x4ADFA0 */
+	paiman_initsplitsdivemaneuver,             /* 15: 0x4AE040 */
+	paiman_initspeedawaymaneuver,              /* 16: 0x4AE0E0 */
+	Xwa_NoOp,                                  /* 17: 0x49AA30 */
+	paiman_initboardmaneuver,                  /* 18: 0x4B0760 */
+	paiman_initawaitboardmaneuver,             /* 19: 0x4B2590 */
+	paiman_initheadtowardmaneuver,             /* 20: 0x4B2610 */
+	paiman_initintohyperspacemaneuver,         /* 21: 0x4AE3F0 */
+	paiman_initoutofhyperspacemaneuver,        /* 22: 0x4AFD50 */
+	paiman_initattackmaneuver,                 /* 23: 0x4ACE60 */
+	paiman_initturnawaymaneuver,               /* 24: 0x4B2670 */
+	paiman_initawaitboardmaneuver,             /* 25: 0x4B2590 */
+	paiman_initoutofhangarmaneuver,            /* 26: 0x4B2800 */
+	paiman_initsplitsdivemaneuver,             /* 27: 0x4AE040 */
+	paiman_initavoidstarshipmaneuver,          /* 28: 0x4B28E0 */
+	paiman_initwaitmaneuver,                   /* 29: 0x4B29A0 */
+	paiman_initawaitboardmaneuver,             /* 30: 0x4B2590 */
+	paiman_initkamikazemaneuver,               /* 31: 0x4B30F0 */
+	paiman_initavoidattackermaneuver,          /* 32: 0x4B2D30 */
+	paiman_initkamikazemaneuver,               /* 33: 0x4B30F0 */
+	paiman_initorbitmaneuver,                  /* 34: 0x4B3130 */
+	paiman_initreleasemaneuver,                /* 35: 0x4B37B0 */
+	paiman_initbackupmaneuver,                 /* 36: 0x4B3F10 */
+	paiman_initparkmaneuver,                   /* 37: 0x4B4180 */
+	paiman_initworkonmaneuver,                 /* 38: 0x4B4EB0 */
+	paiman_initawaitboardmaneuver,             /* 39: 0x4B2590 */
+	paiman_initfollowtargetmaneuver,           /* 40: 0x4B8650 */
 };
 
 // FUNCTION: XWA 0x4AB770
@@ -239,9 +239,8 @@ void paiman_initmaneuver(void) {
 	g_curCraft->aiFlight.maneuverCounter = 0;
 	g_curCraft->warheadLockTicks = 0;
 
-	order = &g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-				 .fg.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-							g_paiContext.curOrderCoord.fields.orderSlot];
+	order = &g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				 .fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot];
 	g_curCraft->commandedSpeed = order->speed;
 	g_curCraft->commandedSpeed *= 5;
 	g_curCraft->aiFlight.enterFlag = 4;
@@ -276,7 +275,7 @@ static char paiman_headtowardmaneuver(void) {
 }
 
 // FUNCTION: XWA 0x4AB9A0
-int paiman_initsplitsmaneuver(void) {
+void paiman_initsplitsmaneuver(void) {
 	g_curCraft->aiFlight.rollStep = -1;
 	g_paiContext.aiController->targetRoll = 0x8000;
 	g_curCraft->aiFlight.turnState = 0;
@@ -284,12 +283,10 @@ int paiman_initsplitsmaneuver(void) {
 	g_paiContext.aiController->targetZAngle = 0x4000;
 	g_curCraft->aiFlight.headingState = 2;
 	g_curCraft->aiFlight.headingStep = -1;
-	return 0xffff;
 }
 
 // FUNCTION: XWA 0x4ABA20
-AiController* paiman_initimmelmannmaneuver(void) {
-	AiController* result;
+void paiman_initimmelmannmaneuver(void) {
 	Q16Angle pitch;
 
 	g_curCraft->throttleSpeed = -1;
@@ -311,9 +308,7 @@ AiController* paiman_initimmelmannmaneuver(void) {
 		g_curCraft->aiFlight.headingState = 3;
 	}
 
-	result = g_paiContext.aiController;
-	result->maneuverTimer = 0;
-	return result;
+	g_paiContext.aiController->maneuverTimer = 0;
 }
 
 // FUNCTION: XWA 0x4ABB00
@@ -443,12 +438,11 @@ static char paiman_speedawaymaneuver(void) {
 }
 
 // FUNCTION: XWA 0x4B2590
-int paiman_initawaitboardmaneuver(void) {
+void paiman_initawaitboardmaneuver(void) {
 	g_curCraft->aiFlight.enterFlag = 0;
 	g_curCraft->aiFlight.headingState = 0;
 	g_curCraft->aiFlight.turnState = 0;
 	g_curCraft->throttleSpeed = 0;
-	return 0;
 }
 
 // FUNCTION: XWA 0x4B28E0
@@ -505,7 +499,7 @@ void paiman_initavoidattackermaneuver(void) {
 	g_paiContext.aiController->targetRoll = (uint16_t)GameRand();
 	g_paiContext.aiController->maneuverTimer = 236 * ((GameRand() & 7) + 10);
 
-	groupAI = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.groupAI;
+	groupAI = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.groupAI;
 #ifdef XWA_MODERN
 	g_paiContext.aiController->aiPlanState =
 		(int)((uint16_t)MATH2_fraction(XwaRankTables_AvoidAttackerDelayFraction(groupAI), 0x00ecu) +
@@ -556,9 +550,9 @@ void paiman_initparkmaneuver(void) {
 	   gear at once. */
 	XwaArticulation_AiParkStart(g_paiContext.aiObjIdx);
 #endif
-	elapsedHours = g_missionElapsedClock.hours;
-	elapsedMinutes = g_missionElapsedClock.minutes;
-	elapsedSeconds = g_missionElapsedClock.seconds;
+	elapsedHours = g_missionElapsedClock.time[0];
+	elapsedMinutes = g_missionElapsedClock.time[1];
+	elapsedSeconds = g_missionElapsedClock.time[2];
 	if ((uint8_t)(elapsedHours | elapsedMinutes | elapsedSeconds) != 0) {
 		pai_CalcAnglesToAimPoint();
 		if (trig2_polardistance < 2048) {
@@ -596,30 +590,20 @@ void paiman_initparkmaneuver(void) {
 	g_paiContext.aiTargetSearchFlags = 7;
 
 	targetObjIdx = (uint16_t)paifight_FindNearestAttackOrderTarget(
-		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg
-			.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-					g_paiContext.curOrderCoord.fields.orderSlot]
+		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			.target1Type,
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg
-			.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-					g_paiContext.curOrderCoord.fields.orderSlot]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			.target1,
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg
-			.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-					g_paiContext.curOrderCoord.fields.orderSlot]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			.target1OrTarget2,
-		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg
-			.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-					g_paiContext.curOrderCoord.fields.orderSlot]
+		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			.target2Type,
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg
-			.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-					g_paiContext.curOrderCoord.fields.orderSlot]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			.target2);
 	targetFgIdx = 0;
 
@@ -630,35 +614,28 @@ void paiman_initparkmaneuver(void) {
 
 			matchesTarget1 = Mission_FlightGroupMatchesTriggerVariable(
 				targetFgIdx,
-				(MissionTriggerVariableType)
-					g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						.fg
-						.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-								g_paiContext.curOrderCoord.fields.orderSlot]
-						.target1Type,
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+				(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					.fg
-					.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-							g_paiContext.curOrderCoord.fields.orderSlot]
+					.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+					.target1Type,
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+					.fg
+					.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 					.target1);
 			matchesTarget2 = Mission_FlightGroupMatchesTriggerVariable(
 				targetFgIdx,
-				(MissionTriggerVariableType)
-					g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						.fg
-						.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-								g_paiContext.curOrderCoord.fields.orderSlot]
-						.target2Type,
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+				(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					.fg
-					.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-							g_paiContext.curOrderCoord.fields.orderSlot]
+					.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+					.target2Type,
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+					.fg
+					.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 					.target2);
 
-			if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+			if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					.fg
-					.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-							g_paiContext.curOrderCoord.fields.orderSlot]
+					.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 					.target1OrTarget2 == 1) {
 				matchesTarget1 |= matchesTarget2;
 			} else {
@@ -762,12 +739,10 @@ void paiman_initparkmaneuver(void) {
 		g_objectTable[g_paiContext.aiObjIdx].mobj->orientMatrixDirty = 1;
 		g_objectTable[g_paiContext.aiObjIdx].mobj->moveVectorDirty = 1;
 		g_paiContext.aiController->maneuverPhase = 2;
-		g_paiContext.aiController->maneuverTimer =
-			Mission_DecodeOrderTime(g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-										.fg
-										.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-												g_paiContext.curOrderCoord.fields.orderSlot]
-										.variable1);
+		g_paiContext.aiController->maneuverTimer = Mission_DecodeOrderTime(
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+				.variable1);
 		g_paiContext.aiController->maneuverTimer *= 236;
 		g_paiContext.aiController->targetXYAngle = (uint16_t)(trig2_xyangle + 0x8000u);
 		if (targetObjIdx == 0xffffu) {
@@ -817,20 +792,18 @@ void paiman_initbackupmaneuver(void) {
 	g_objectTable[g_paiContext.aiObjIdx].mobj->motionFlags = 1;
 
 	g_paiContext.aiController->aiPlanState =
-		236 * Mission_DecodeOrderTime(g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-										  .fg
-										  .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-												  g_paiContext.curOrderCoord.fields.orderSlot]
-										  .variable1);
+		236 *
+		Mission_DecodeOrderTime(
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+				.variable1);
 	g_paiContext.aiController->aimPointX = g_objectTable[g_paiContext.aiObjIdx].world_x;
 	g_paiContext.aiController->aimPointY = g_objectTable[g_paiContext.aiObjIdx].world_y;
 	g_paiContext.aiController->aimPointZ = g_objectTable[g_paiContext.aiObjIdx].world_z;
 
 	throttle = g_orderThrottleToCraftThrottleSpeed
-		[g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			 .fg
-			 .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-					 g_paiContext.curOrderCoord.fields.orderSlot]
+		[g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			 .fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			 .throttle];
 	if (throttle == 0) {
 		throttle = 0xffff;
@@ -844,8 +817,8 @@ void paiman_initreleasemaneuver(void) {
 	uint16_t pitch;
 
 	if (g_curCraft->carriedObjectIndex != 0xffffu) {
-		g_paiContext.aiController->orderScratch.goalProgress[g_paiContext.curOrderCoord.fields.regionIdx]
-															[g_paiContext.curOrderCoord.fields.orderSlot] = 0;
+		g_paiContext.aiController->orderScratch
+			.goalProgress[g_paiContext.curOrderCoord.regionIdx][g_paiContext.curOrderCoord.orderSlot] = 0;
 	}
 
 	pai_CalcAnglesToAimPoint();
@@ -957,11 +930,6 @@ static char paiman_setupattackmaneuver(void) {
 	return 0;
 }
 
-static __inline int paiman_LocalDotQ15UnsignedShift(int dx, int dy, int dz, int16_t axisX, int16_t axisY,
-													int16_t axisZ) {
-	return Xwa_Dot3Q15ReuseXSlot(dx, dy, dz, axisX, axisY, axisZ);
-}
-
 // FUNCTION: XWA 0x4B4EB0
 void paiman_initworkonmaneuver(void) {
 	int targetObjIdx;
@@ -994,16 +962,16 @@ void paiman_initworkonmaneuver(void) {
 			FVIEW_calcrotateorient(targetObj->roll, targetObj->angleD, targetObj);
 		}
 
-		g_rotatedX = Xwa_Dot3Q15ReuseXSlot(deltaX, deltaY, deltaZ, targetMobj->cachedSideX,
-										   targetMobj->cachedSideY, targetMobj->cachedSideZ);
-		g_rotatedY = -Xwa_Dot3Q15ReuseXSlot(deltaX, deltaY, deltaZ, targetMobj->cachedFwdX,
-											targetMobj->cachedFwdY, targetMobj->cachedFwdZ);
-		g_rotatedZ = Xwa_Dot3Q15ReuseXSlot(deltaX, deltaY, deltaZ, targetMobj->cachedUpX,
-										   targetMobj->cachedUpY, targetMobj->cachedUpZ);
+		g_rotatedX = Math_Dot3Q15(targetMobj->cachedSideX, targetMobj->cachedSideY, targetMobj->cachedSideZ,
+								  deltaX, deltaY, deltaZ);
+		g_rotatedY = -Math_Dot3Q15(targetMobj->cachedFwdX, targetMobj->cachedFwdY, targetMobj->cachedFwdZ,
+								   deltaX, deltaY, deltaZ);
+		g_rotatedZ = Math_Dot3Q15(targetMobj->cachedUpX, targetMobj->cachedUpY, targetMobj->cachedUpZ, deltaX,
+								  deltaY, deltaZ);
 
-		order = &g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					 .fg.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-								g_paiContext.curOrderCoord.fields.orderSlot];
+		order =
+			&g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				 .fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot];
 		meshIdx = ModelMesh_FindNearestLiveComponentByType((uint16_t)targetObj->objectType,
 														   (MeshType)order->variable2, g_rotatedX, g_rotatedY,
 														   g_rotatedZ, targetCraft);
@@ -1020,12 +988,12 @@ void paiman_initworkonmaneuver(void) {
 		vertexY = -ModelMesh_GetVertexY((uint16_t)targetObj->objectType, meshIdx, vertexIdx);
 		vertexZ = ModelMesh_GetVertexZ((uint16_t)targetObj->objectType, meshIdx, vertexIdx);
 
-		g_rotatedX = Xwa_Dot3Q15ReuseXSlot(vertexX, vertexY, vertexZ, targetMobj->cachedSideX,
-										   targetMobj->cachedFwdX, targetMobj->cachedUpX);
-		g_rotatedY = Xwa_Dot3Q15ReuseXSlot(vertexX, vertexY, vertexZ, targetMobj->cachedSideY,
-										   targetMobj->cachedFwdY, targetMobj->cachedUpY);
-		g_rotatedZ = Xwa_Dot3Q15ReuseXSlot(vertexX, vertexY, vertexZ, targetMobj->cachedSideZ,
-										   targetMobj->cachedFwdZ, targetMobj->cachedUpZ);
+		g_rotatedX = Math_Dot3Q15(targetMobj->cachedSideX, targetMobj->cachedUpX, targetMobj->cachedFwdX,
+								  vertexX, vertexZ, vertexY);
+		g_rotatedY = Math_Dot3Q15(targetMobj->cachedSideY, targetMobj->cachedUpY, targetMobj->cachedFwdY,
+								  vertexX, vertexZ, vertexY);
+		g_rotatedZ = Math_Dot3Q15(targetMobj->cachedSideZ, targetMobj->cachedUpZ, targetMobj->cachedFwdZ,
+								  vertexX, vertexZ, vertexY);
 
 		g_paiContext.aiController->aimPointX = g_rotatedX + targetObj->world_x;
 		g_paiContext.aiController->aimPointY = g_rotatedY + targetObj->world_y;
@@ -1092,18 +1060,16 @@ void paiman_initattackmaneuver(void) {
 			meshTypeFilter = MESH_MainHull;
 			fallbackMeshType = MESH_Default;
 			if (strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name, "capfreeldr1pln") == 0) {
-				meshTypeFilter =
-					(MeshType)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						.fg
-						.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-								g_paiContext.curOrderCoord.fields.orderSlot]
-						.variable1;
-				fallbackMeshType =
-					(MeshType)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						.fg
-						.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-								g_paiContext.curOrderCoord.fields.orderSlot]
-						.variable2;
+				meshTypeFilter = (MeshType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+									 .fg
+									 .orders[4 * g_paiContext.curOrderCoord.regionIdx +
+											 g_paiContext.curOrderCoord.orderSlot]
+									 .variable1;
+				fallbackMeshType = (MeshType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+									   .fg
+									   .orders[4 * g_paiContext.curOrderCoord.regionIdx +
+											   g_paiContext.curOrderCoord.orderSlot]
+									   .variable2;
 			}
 			if (strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name, "playercapldr2pln") == 0 &&
 				g_curCraft->playerCommandCraftTypeFilter != 0) {
@@ -1120,12 +1086,12 @@ void paiman_initattackmaneuver(void) {
 				FVIEW_calcrotateorient(targetObj->roll, targetObj->angleD, targetObj);
 			}
 
-			localSide = paiman_LocalDotQ15UnsignedShift(dx, dy, dz, targetMobj->cachedSideX,
-														targetMobj->cachedSideY, targetMobj->cachedSideZ);
-			localFwd = -paiman_LocalDotQ15UnsignedShift(dx, dy, dz, targetMobj->cachedFwdX,
-														targetMobj->cachedFwdY, targetMobj->cachedFwdZ);
-			localUp = paiman_LocalDotQ15UnsignedShift(dx, dy, dz, targetMobj->cachedUpX,
-													  targetMobj->cachedUpY, targetMobj->cachedUpZ);
+			localSide = Math_Dot3Q15(targetMobj->cachedSideX, targetMobj->cachedSideY,
+									 targetMobj->cachedSideZ, dx, dy, dz);
+			localFwd = -Math_Dot3Q15(targetMobj->cachedFwdX, targetMobj->cachedFwdY, targetMobj->cachedFwdZ,
+									 dx, dy, dz);
+			localUp =
+				Math_Dot3Q15(targetMobj->cachedUpX, targetMobj->cachedUpY, targetMobj->cachedUpZ, dx, dy, dz);
 
 			targetComponent = 0xffff;
 			if (meshTypeFilter != MESH_Default) {
@@ -1261,7 +1227,7 @@ static char paiman_attackmaneuver(void) {
 				uint16_t yawDelta;
 				uint16_t pitchDelta;
 
-				groupAI = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.groupAI;
+				groupAI = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.groupAI;
 				if (groupAI == 5) {
 					rangeLimit = 1536;
 				} else if (groupAI == 4) {
@@ -1346,8 +1312,8 @@ static char paiman_attackmaneuver(void) {
 					targetMobj = targetObj->mobj;
 					if (targetMobj == NULL) {
 						g_curCraft->throttleSpeed = 0x8000;
-					} else if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-								   .fg.groupAI >= 4u) {
+					} else if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.groupAI >=
+							   4u) {
 						yawDelta = (uint16_t)(g_objectTable[g_paiContext.aiObjIdx].yaw - targetObj->yaw);
 						if (yawDelta >= 0x3000u && yawDelta <= 0xd000u) {
 							g_curCraft->throttleSpeed = (uint16_t)-1;
@@ -1397,7 +1363,7 @@ static char paiman_attackmaneuver(void) {
 
 					scanObj = &g_objectTable[scanObjIdx];
 					if (g_paiContext.aiObjIdx != scanObjIdx && scanObj->objectType != OBJ_None &&
-						scanObj->flightGroupIdx == g_paiContext.curOrderCoord.fields.flightGroupIdx) {
+						scanObj->flightGroupIdx == g_paiContext.curOrderCoord.flightGroupIdx) {
 						scanCraft = scanObj->mobj->pCraft;
 						if (g_curCraft->waveNumber > scanCraft->waveNumber) {
 							pai_ObjectRefUpdateApproxRangeScore(g_paiContext.aiObjIdx, scanObjIdx);
@@ -1484,9 +1450,9 @@ static char paiman_attackmaneuver(void) {
 			{
 				const XwaOrder* order;
 
-				order = &g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-							 .fg.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-										g_paiContext.curOrderCoord.fields.orderSlot];
+				order = &g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+							 .fg.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+										g_paiContext.curOrderCoord.orderSlot];
 				g_curCraft->commandedSpeed = (int16_t)order->speed;
 			}
 			g_curCraft->commandedSpeed = (int16_t)(g_curCraft->commandedSpeed * 5);
@@ -1867,14 +1833,10 @@ void paiman_calcformation(void) {
 }
 
 // FUNCTION: XWA 0x4AB860
-int paiman_initturninsidemaneuver(void) {
-	int maneuverTimer;
-
+void paiman_initturninsidemaneuver(void) {
 	g_paiContext.aiController->maneuverPhase = (char)(GameRand() & 1);
 	paiman_UpdateTurnInsideHeading(g_paiContext.aiObjIdx);
-	maneuverTimer = 236 * ((GameRand() & 7) + 10);
-	g_paiContext.aiController->maneuverTimer = maneuverTimer;
-	return maneuverTimer;
+	g_paiContext.aiController->maneuverTimer = 236 * ((GameRand() & 7) + 10);
 }
 
 // FUNCTION: XWA 0x4AB8B0
@@ -1919,8 +1881,8 @@ static char paiman_outofhangarmaneuver(void) {
 		uint8_t planId;
 		uint8_t* exitHangarPlan;
 
-		fgIndex = g_paiContext.curOrderCoord.fields.flightGroupIdx;
-		regionIdx = g_paiContext.curOrderCoord.fields.regionIdx;
+		fgIndex = g_paiContext.curOrderCoord.flightGroupIdx;
+		regionIdx = g_paiContext.curOrderCoord.regionIdx;
 		order = g_missionFlightGroups[fgIndex].fg.orders[4 * regionIdx].order;
 		if (g_curCraft->leader_obj_idx == -1) {
 			planId = g_builtinPlanIdByNameIndex[g_orderLeaderBuiltinPlanNameIndex[order]];
@@ -1978,7 +1940,7 @@ static char paiman_scissorsmaneuver(void) {
 		g_paiContext.aiController->aiPlanState =
 			(int)((uint16_t)MATH2_fraction((uint16_t)GameRand(), 0x00ecu) + 472u);
 
-		if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.groupAI >= 3u &&
+		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.groupAI >= 3u &&
 			((uint8_t)GameRand() & 3) == 3 && g_curCraft->cmTypeId == 2 && g_curCraft->cmAmmoCount != 0 &&
 			g_curCraft->cmFireCooldownTimer == 0) {
 			laser_createcountermeasureprojectile(g_paiContext.aiObjIdx, OBJ_WarheadFlare);
@@ -1988,10 +1950,9 @@ static char paiman_scissorsmaneuver(void) {
 }
 
 // FUNCTION: XWA 0x4B5AD0
-CraftData* paiman_setflighttotarget(Q16Angle pitchBias, int driveHeading) {
+void paiman_setflighttotarget(Q16Angle pitchBias, int driveHeading) {
 	unsigned int effectiveSkillValue;
 	unsigned int objIdx;
-	CraftData* result;
 
 	objIdx = (uint16_t)g_paiContext.aiObjIdx;
 	trig2_ctop(g_paiContext.aiController->aimPointX - g_objectTable[objIdx].world_x,
@@ -2001,8 +1962,7 @@ CraftData* paiman_setflighttotarget(Q16Angle pitchBias, int driveHeading) {
 	effectiveSkillValue = (uint16_t)pai_GetEffectiveSkillValue(g_curCraft);
 	paiman_setturn((uint16_t)((effectiveSkillValue >> 1) + 0x4000));
 
-	result = (CraftData*)(uintptr_t)driveHeading;
-	if (result != NULL) {
+	if (driveHeading != 0) {
 		g_paiContext.aiController->targetZAngle = targetPitch;
 		g_curCraft->aiFlight.headingStep = -1;
 		g_curCraft->aiFlight.headingForce = 0;
@@ -2012,15 +1972,12 @@ CraftData* paiman_setflighttotarget(Q16Angle pitchBias, int driveHeading) {
 			g_curCraft->aiFlight.headingState = 2;
 		}
 		g_curCraft->aiFlight.climbState = 0;
-		result = g_curCraft;
 		g_curCraft->aiFlight.diveState = 0;
 	}
-
-	return result;
 }
 
 // FUNCTION: XWA 0x4B2610
-CraftData* paiman_initheadtowardmaneuver(void) { return paiman_setflighttotarget(0, 1); }
+void paiman_initheadtowardmaneuver(void) { paiman_setflighttotarget(0, 1); }
 
 // FUNCTION: XWA 0x4ABA00
 static char paiman_splitsmaneuver(void) {
@@ -2059,7 +2016,7 @@ void paiman_initkamikazemaneuver(void) {
 }
 
 // FUNCTION: XWA 0x4AFD50
-int paiman_initoutofhyperspacemaneuver(void) {
+void paiman_initoutofhyperspacemaneuver(void) {
 	g_curCraft->craftState = CRAFT_STATE_LEAVING_HYPERSPACE;
 	g_objectTable[g_paiContext.aiObjIdx].mobj->speed = 3600;
 	g_paiContext.aiController->maneuverPhase = 0;
@@ -2079,16 +2036,11 @@ int paiman_initoutofhyperspacemaneuver(void) {
 #ifdef XWA_MODERN
 	/* A model or the flight settings can set the arrival speed. */
 	XwaCraftHyperspace_AiOutOfHyperspaceInit(g_paiContext.aiObjIdx);
-	{
-		/* An articulated craft may come out of hyperspace with its S-foils
-		   closed. */
-		const int result = Music_TriggerOutOfHyperspaceSequenceForObject(g_paiContext.aiObjIdx);
-
-		XwaArticulation_AiOutOfHyperspaceInit(g_paiContext.aiObjIdx);
-		return result;
-	}
-#else
-	return Music_TriggerOutOfHyperspaceSequenceForObject(g_paiContext.aiObjIdx);
+#endif
+	Music_TriggerOutOfHyperspaceSequenceForObject(g_paiContext.aiObjIdx);
+#ifdef XWA_MODERN
+	/* An articulated craft may come out of hyperspace with its S-foils closed. */
+	XwaArticulation_AiOutOfHyperspaceInit(g_paiContext.aiObjIdx);
 #endif
 }
 
@@ -2152,9 +2104,9 @@ void paiman_initintohyperspacemaneuver(void) {
 	if (result == 0) {
 		const XwaOrder* order;
 
-		order = &g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					 .fg.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-								g_paiContext.curOrderCoord.fields.orderSlot];
+		order =
+			&g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				 .fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot];
 		result = g_orderThrottleToCraftThrottleSpeed[order->throttle];
 		g_curCraft->throttleSpeed = (uint16_t)result;
 		return;
@@ -2165,21 +2117,18 @@ void paiman_initintohyperspacemaneuver(void) {
 }
 
 // FUNCTION: XWA 0x4ABDB0
-uint16_t paiman_initrendezvousmaneuver(void) {
+void paiman_initrendezvousmaneuver(void) {
 	uint16_t throttle;
 
 	paiman_setflighttotarget(0, 1);
 	throttle = g_orderThrottleToCraftThrottleSpeed
-		[g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			 .fg
-			 .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-					 g_paiContext.curOrderCoord.fields.orderSlot]
+		[g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			 .fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			 .throttle];
 	if (throttle == 0) {
 		throttle = 0xffff;
 	}
 	g_curCraft->throttleSpeed = throttle;
-	return throttle;
 }
 
 // FUNCTION: XWA 0x4ABE20
@@ -2188,10 +2137,8 @@ static char paiman_rendezvousmaneuver(void) {
 
 	paiman_setflighttotarget(0, 1);
 	throttle = g_orderThrottleToCraftThrottleSpeed
-		[g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			 .fg
-			 .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-					 g_paiContext.curOrderCoord.fields.orderSlot]
+		[g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			 .fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			 .throttle];
 	if (throttle == 0) {
 		throttle = 0xffff;
@@ -2231,11 +2178,10 @@ void paiman_initcruisemaneuver(void) {
 			paiman_setflighttotarget(0, 1);
 		}
 
-		throttle = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					   .fg
-					   .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-							   g_paiContext.curOrderCoord.fields.orderSlot]
-					   .throttle;
+		throttle =
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+				.throttle;
 		throttleSpeed = g_orderThrottleToCraftThrottleSpeed[throttle];
 		g_curCraft->throttleSpeed = throttleSpeed;
 	} else {
@@ -2254,10 +2200,8 @@ static void paiman_AdvanceOrderWaypoint(unsigned int objectIdx) {
 	planId = g_paiContext.aiController->currentPlanId;
 	++g_paiContext.aiController->waypointIndex;
 	if ((uint8_t)g_paiContext.aiController->waypointIndex == 8 ||
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-				.fg
-				.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-						g_paiContext.curOrderCoord.fields.orderSlot]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 				.waypoints[(uint8_t)g_paiContext.aiController->waypointIndex]
 				.enabled == 0) {
 		if (strcmp(g_planTable[planId].name, "release1pln") != 0 &&
@@ -2267,15 +2211,13 @@ static void paiman_AdvanceOrderWaypoint(unsigned int objectIdx) {
 			if (strcmp(g_planTable[planId].name, "formldr1pln") == 0 ||
 				strcmp(g_planTable[planId].name, "formevadeldr1pln") == 0 ||
 				strcmp(g_planTable[planId].name, "starshipformpln") == 0) {
-				++g_paiContext.aiController->orderScratch
-					  .goalProgress[g_paiContext.curOrderCoord.fields.regionIdx]
-								   [g_paiContext.curOrderCoord.fields.orderSlot];
+				++g_paiContext.aiController->orderScratch.goalProgress[g_paiContext.curOrderCoord.regionIdx]
+																	  [g_paiContext.curOrderCoord.orderSlot];
 			}
 		} else {
 			--g_paiContext.aiController->waypointIndex;
 			++g_paiContext.aiController->orderScratch
-				  .goalProgress[g_paiContext.curOrderCoord.fields.regionIdx]
-							   [g_paiContext.curOrderCoord.fields.orderSlot];
+				  .goalProgress[g_paiContext.curOrderCoord.regionIdx][g_paiContext.curOrderCoord.orderSlot];
 			return;
 		}
 	}
@@ -2342,9 +2284,8 @@ static char paiman_cruisemaneuver(void) {
 				return 0;
 			}
 			if (strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name, "workon1pln") == 0) {
-				--g_paiContext.aiController->orderScratch
-					  .goalProgress[g_paiContext.curOrderCoord.fields.regionIdx]
-								   [g_paiContext.curOrderCoord.fields.orderSlot];
+				--g_paiContext.aiController->orderScratch.goalProgress[g_paiContext.curOrderCoord.regionIdx]
+																	  [g_paiContext.curOrderCoord.orderSlot];
 				return 1;
 			}
 		}
@@ -2385,10 +2326,8 @@ static char paiman_cruisemaneuver(void) {
 	}
 	aiObjIdx = g_paiContext.aiObjIdx;
 
-	throttle = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-				   .fg
-				   .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-						   g_paiContext.curOrderCoord.fields.orderSlot]
+	throttle = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				   .fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 				   .throttle;
 	if (g_objectTable[aiObjIdx].genusId == GENUS_Starship) {
 		yawDelta = (uint16_t)(g_objectTable[aiObjIdx].yaw - g_paiContext.aiController->targetXYAngle);
@@ -2409,9 +2348,7 @@ static char paiman_cruisemaneuver(void) {
 }
 
 // FUNCTION: XWA 0x4AC900
-CraftData* paiman_initheadonattackmaneuver(void) {
-	CraftData* result;
-
+void paiman_initheadonattackmaneuver(void) {
 	g_paiContext.aiController->targetObjIdx = g_curCraft->lastAttackerObjIdx;
 	if (g_curCraft->lastAttackerObjIdx != 0xffffu) {
 		g_paiContext.aiController->targetSignature =
@@ -2421,10 +2358,9 @@ CraftData* paiman_initheadonattackmaneuver(void) {
 	}
 
 	g_paiContext.aiController->hasLiveTarget = 1;
-	result = paiman_setflighttotarget(0, 1);
+	paiman_setflighttotarget(0, 1);
 	g_curCraft->throttleSpeed = (uint16_t)-1;
 	g_paiContext.aiController->maneuverTimer = 1888;
-	return result;
 }
 
 // FUNCTION: XWA 0x4AC990
@@ -2645,7 +2581,7 @@ void paiman_initspeedawaymaneuver(void) {
 
 // FUNCTION: XWA 0x4B0190
 static char paiman_escortmaneuver(void) {
-	int16_t escortTargetFG;
+	uint16_t escortTargetFG;
 	unsigned int targetObjIdx;
 	uint16_t scanObjIdx;
 	CraftData* targetCraft;
@@ -2655,6 +2591,7 @@ static char paiman_escortmaneuver(void) {
 	uint16_t targetSpeed;
 	uint16_t selfSpeed;
 	uint16_t oldThrottle;
+	unsigned int newThrottle;
 	Q16Angle* selfPitchPtr;
 	uint16_t targetPitch;
 	uint16_t pitchDelta;
@@ -2666,18 +2603,14 @@ static char paiman_escortmaneuver(void) {
 	escortTargetFG = (uint8_t)g_paiContext.aiController->escortTargetFG;
 	targetObjIdx = 0xffffu;
 	g_paiContext.aiController->targetObjIdx = (uint16_t)-1;
-	scanObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
-	if ((unsigned int)scanObjIdx < g_activeRegionCraftObjectSlotEnd) {
-		while (1) {
-			if (g_objectTable[scanObjIdx].objectType != OBJ_None &&
-				(uint16_t)g_objectTable[scanObjIdx].flightGroupIdx == escortTargetFG &&
-				g_objectTable[scanObjIdx].mobj->pCraft->leader_obj_idx == -1) {
+	for (scanObjIdx = (uint16_t)g_activeRegionObjectSlotStart; scanObjIdx < g_activeRegionCraftObjectSlotEnd;
+		 ++scanObjIdx) {
+		if (g_objectTable[scanObjIdx].objectType != OBJ_None) {
+			targetCraft = g_objectTable[scanObjIdx].mobj->pCraft;
+			if (g_objectTable[scanObjIdx].flightGroupIdx == escortTargetFG &&
+				targetCraft->leader_obj_idx == -1) {
 				targetObjIdx = scanObjIdx;
 				g_paiContext.aiController->targetObjIdx = scanObjIdx;
-				break;
-			}
-			++scanObjIdx;
-			if ((unsigned int)scanObjIdx >= g_activeRegionCraftObjectSlotEnd) {
 				break;
 			}
 		}
@@ -2687,9 +2620,10 @@ static char paiman_escortmaneuver(void) {
 		pai_ObjectRefDirectionToObjectRef(targetObjIdx, g_paiContext.aiObjIdx);
 		targetCraft = g_objectTable[targetObjIdx].mobj->pCraft;
 		targetAi = pai_GetEffectiveAIController(targetCraft);
-		escortRange = 0x8000u;
 		if (g_objectTypes[(uint16_t)g_objectTable[targetObjIdx].objectType].maxBoundsExtent >= 3000) {
 			escortRange = 0x20000u;
+		} else {
+			escortRange = 0x8000u;
 		}
 
 		if ((unsigned int)trig2_polardistance <= escortRange && targetCraft->workingSubsystems != 0) {
@@ -2707,15 +2641,15 @@ static char paiman_escortmaneuver(void) {
 			selfSpeed = g_objectTable[g_paiContext.aiObjIdx].mobj->speed;
 			if (targetSpeed > selfSpeed) {
 				oldThrottle = g_curCraft->throttleSpeed;
-				g_curCraft->throttleSpeed =
-					(uint16_t)(oldThrottle + (uint16_t)(50 * targetSpeed - 50 * selfSpeed));
+				newThrottle = oldThrottle + ((50 * targetSpeed - 50 * selfSpeed) & 0xffffu);
+				g_curCraft->throttleSpeed = (uint16_t)newThrottle;
 				if (g_curCraft->throttleSpeed < oldThrottle) {
 					g_curCraft->throttleSpeed = (uint16_t)-1;
 				}
 			} else if (targetSpeed < selfSpeed) {
 				oldThrottle = g_curCraft->throttleSpeed;
-				g_curCraft->throttleSpeed =
-					(uint16_t)(oldThrottle - (uint16_t)(50 * selfSpeed - 50 * targetSpeed));
+				newThrottle = oldThrottle - ((50 * selfSpeed - 50 * targetSpeed) & 0xffffu);
+				g_curCraft->throttleSpeed = (uint16_t)newThrottle;
 				if (g_curCraft->throttleSpeed > oldThrottle) {
 					g_curCraft->throttleSpeed = 0;
 				}
@@ -2758,11 +2692,11 @@ static char paiman_escortmaneuver(void) {
 				g_curCraft->aiFlight.enterFlag = 1;
 			}
 
-			variable1 = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
-							.variable1;
+			variable1 =
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+					.fg
+					.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+					.variable1;
 #ifdef XWA_MODERN
 			/* With a value of 27 or more, the original reads past the end of
 			   these tables into the next global. Use position 13 instead, the
@@ -2775,13 +2709,9 @@ static char paiman_escortmaneuver(void) {
 								 g_aiCourseOrderLocalOffsetYByVar[variable1],
 								 g_aiCourseOrderLocalOffsetZByVar[variable1]);
 			if (g_objectTypes[(uint16_t)g_objectTable[targetObjIdx].objectType].maxBoundsExtent >= 3000) {
-				int rotatedZ = g_rotatedZ;
-				int rotatedY = g_rotatedY;
-				int rotatedX = g_rotatedX;
-
-				g_rotatedX = rotatedX * 16;
-				g_rotatedY = rotatedY * 16;
-				g_rotatedZ = rotatedZ * 16;
+				g_rotatedX <<= 4;
+				g_rotatedY <<= 4;
+				g_rotatedZ <<= 4;
 			}
 
 			if (g_objectTable[targetObjIdx].playerOwnerIdx == -1 ||
@@ -2824,16 +2754,15 @@ static char paiman_escortmaneuver(void) {
 }
 
 // FUNCTION: XWA 0x4B3130
-AiController* paiman_initorbitmaneuver(void) {
+void paiman_initorbitmaneuver(void) {
 	unsigned int waypointEnabled;
 	unsigned int throttleSpeed;
 
-	waypointEnabled = (uint16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						  .fg
-						  .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-								  g_paiContext.curOrderCoord.fields.orderSlot]
-						  .waypoints[1]
-						  .enabled;
+	waypointEnabled =
+		(uint16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+			.waypoints[1]
+			.enabled;
 	waypointEnabled = waypointEnabled != 0 ? 5u : 0u;
 	g_paiContext.aiController->targetObjIdx = (uint16_t)(0x8000u + waypointEnabled);
 
@@ -2841,35 +2770,25 @@ AiController* paiman_initorbitmaneuver(void) {
 	paiman_setflighttotarget(0, 1);
 	g_paiContext.aiController->maneuverDist = trig2_polardistance;
 	throttleSpeed = g_orderThrottleToCraftThrottleSpeed
-		[g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			 .fg
-			 .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-					 g_paiContext.curOrderCoord.fields.orderSlot]
+		[g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			 .fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			 .throttle];
 	g_curCraft->throttleSpeed = (uint16_t)throttleSpeed;
 
-	Mission_ResolveObjectOrMissionPointWorldLoc(0x8004u, g_paiContext.curOrderCoord.fields.flightGroupIdx,
-												g_paiContext.curOrderCoord.fields.regionIdx,
-												g_paiContext.curOrderCoord.fields.orderSlot);
+	Mission_ResolveObjectOrMissionPointWorldLoc(0x8004u, g_paiContext.curOrderCoord.flightGroupIdx,
+												g_paiContext.curOrderCoord.regionIdx,
+												g_paiContext.curOrderCoord.orderSlot);
 	trig2_ctop2dim(g_paiContext.aiController->aimPointX - worldlocx,
 				   g_paiContext.aiController->aimPointY - worldlocy);
-	{
-		AiController* result;
-
-		result = g_paiContext.aiController;
-		result->orbitRadius = trig2_polardistance;
-		return result;
-	}
+	g_paiContext.aiController->orbitRadius = trig2_polardistance;
 }
 
 // FUNCTION: XWA 0x4B29A0
 static void paiman_initwaitmaneuver(void) {
-	g_paiContext.aiController->maneuverTimer =
-		Mission_DecodeOrderTime(g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-									.fg
-									.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-											g_paiContext.curOrderCoord.fields.orderSlot]
-									.variable1);
+	g_paiContext.aiController->maneuverTimer = Mission_DecodeOrderTime(
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+			.variable1);
 	g_paiContext.aiController->maneuverTimer *= 236;
 	g_curCraft->aiFlight.enterFlag = 0;
 	g_curCraft->aiFlight.headingState = 0;
@@ -3002,7 +2921,7 @@ void paiman_ApplyBoardingPlanCompletionEffects(unsigned int boarderObjIdx, int p
 	} else if (strcmp(plan->name, "boardtocapturepln") == 0) {
 		if (g_objectTable[targetObjIdx].mobj != NULL) {
 			g_paiContext.aiObjIdx = boarderObjIdx;
-			g_paiContext.curOrderCoord.fields.flightGroupIdx = g_objectTable[boarderObjIdx].flightGroupIdx;
+			g_paiContext.curOrderCoord.flightGroupIdx = g_objectTable[boarderObjIdx].flightGroupIdx;
 			paiman_TransferObjectToAiTeam(targetObjIdx, targetCraft, 0x80u);
 			if (targetCraft->wasCaptured) {
 				if (targetCraft->aiFlight.maxSpeedCache) {
@@ -3041,9 +2960,9 @@ void paiman_ApplyBoardingPlanCompletionEffects(unsigned int boarderObjIdx, int p
 
 			Mission_CreditDestructionDamageContributors(boarderObjIdx, targetObjIdx);
 			if (g_objectTable[targetObjIdx].mobj->lifetimeTimer != 0) {
-				order = &g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-							 .fg.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-										g_paiContext.curOrderCoord.fields.orderSlot];
+				order = &g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+							 .fg.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+										g_paiContext.curOrderCoord.orderSlot];
 				g_objectTable[targetObjIdx].mobj->lifetimeTimer = Mission_DecodeOrderTime(order->variable3);
 				g_objectTable[targetObjIdx].mobj->lifetimeTimer *= 236;
 			}
@@ -3063,7 +2982,7 @@ void paiman_ApplyBoardingPlanCompletionEffects(unsigned int boarderObjIdx, int p
 
 			savedWorkingSubsystems = targetCraft->workingSubsystems;
 			g_paiContext.aiObjIdx = boarderObjIdx;
-			g_paiContext.curOrderCoord.fields.flightGroupIdx = g_objectTable[boarderObjIdx].flightGroupIdx;
+			g_paiContext.curOrderCoord.flightGroupIdx = g_objectTable[boarderObjIdx].flightGroupIdx;
 			paiman_TransferObjectToAiTeam(targetObjIdx, targetCraft, 0x80u);
 			boarderCraft->carriedObjectIndex = (uint16_t)targetObjIdx;
 			if ((uint16_t)targetObjIdx == 0xffffu) {
@@ -3450,7 +3369,7 @@ bool paiman_UpdateBoardOrPickupAutopilot(unsigned int playerIdx) {
 
 							savedWorkingSubsystems = targetCraft->workingSubsystems;
 							g_paiContext.aiObjIdx = boarderObjIdx;
-							g_paiContext.curOrderCoord.fields.flightGroupIdx =
+							g_paiContext.curOrderCoord.flightGroupIdx =
 								g_objectTable[boarderObjIdx].flightGroupIdx;
 							paiman_TransferObjectToAiTeam(targetObjIdx, targetCraft, 0x80u);
 							boarderCraft->carriedObjectIndex = targetObjIdx;
@@ -3537,63 +3456,44 @@ bool paiman_UpdateBoardOrPickupAutopilot(unsigned int playerIdx) {
 
 // FUNCTION: XWA 0x4B2360
 void paiman_TransferObjectToAiTeam(unsigned int objectIdx, CraftData* craft, uint8_t ownerFlag) {
-	MobileObject* objectMobj;
-	MobileObject* aiMobj;
-	ObjectRecord* object;
-	ObjectRecord* aiObject;
-	unsigned int aiObjIdx;
-	uint8_t oldTeam;
+	int flightGroupIdx;
 	int8_t aiTeam;
-	uint8_t owningTeam;
-	uint8_t specialCargoCraft;
-	unsigned int previousOwnerFgIdx;
-	uint8_t flightGroupIdx;
 
-	aiObjIdx = g_paiContext.aiObjIdx;
-	object = &g_objectTable[objectIdx];
-	aiObject = &g_objectTable[aiObjIdx];
-	flightGroupIdx = object->flightGroupIdx;
-	aiMobj = aiObject->mobj;
-	objectMobj = object->mobj;
-	aiTeam = (int8_t)aiMobj->team;
-	oldTeam = objectMobj->team;
+	flightGroupIdx = g_objectTable[objectIdx].flightGroupIdx;
+	aiTeam = (int8_t)g_objectTable[g_paiContext.aiObjIdx].mobj->team;
 
-	if (oldTeam != aiTeam) {
-		owningTeam = g_missionFlightGroups[flightGroupIdx].fg.team;
-		if (owningTeam == aiTeam) {
-			specialCargoCraft = g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft;
+	if (g_objectTable[objectIdx].mobj->team != aiTeam) {
+		if (g_missionFlightGroups[flightGroupIdx].fg.team == aiTeam) {
 			--g_missionFgStats[flightGroupIdx].outcomeCount[6];
-			if (specialCargoCraft == craft->waveNumber) {
+			if (g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft == craft->waveNumber) {
 				g_missionFgStats[flightGroupIdx].specialCargoOutcome[6] = 0;
 			}
 			craft->wasCaptured = 0;
 		} else {
-			if (owningTeam == oldTeam) {
-				specialCargoCraft = g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft;
+			if (g_missionFlightGroups[flightGroupIdx].fg.team == g_objectTable[objectIdx].mobj->team) {
 				++g_missionFgStats[flightGroupIdx].outcomeCount[6];
-				if (specialCargoCraft == craft->waveNumber) {
+				if (g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft == craft->waveNumber) {
 					g_missionFgStats[flightGroupIdx].specialCargoOutcome[6] = 1;
 				}
 				if ((int8_t)craft->iffVisibility[aiTeam] < 1) {
 					++g_missionFgStats[flightGroupIdx].outcomeCount[8];
 					++g_missionFgStats[flightGroupIdx].teamInspected[aiTeam];
-					if (specialCargoCraft == craft->waveNumber) {
+					if (g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft == craft->waveNumber) {
 						g_missionFgStats[flightGroupIdx].specialCargoOutcome[8] = 1;
 						++g_missionFgStats[flightGroupIdx].teamSpecialCargoInspected[aiTeam];
 					}
 					craft->iffVisibility[aiTeam] = 1;
-					aiObjIdx = g_paiContext.aiObjIdx;
 				}
 			} else {
-				previousOwnerFgIdx = (uint8_t)craft->wasCaptured & 0x7fu;
-				--g_missionFlightRuntimeState
-					  .teamFgCounters[TEAM_FG_COUNTER_TRANSFER]
-									 [g_missionFlightGroups[previousOwnerFgIdx].fg.team][flightGroupIdx];
+				--g_missionFlightRuntimeState.teamFgCounters[TEAM_FG_COUNTER_TRANSFER]
+															[g_missionFlightGroups[craft->wasCaptured & 0x7f]
+																 .fg.team][flightGroupIdx];
 			}
 
-			++g_missionFlightRuntimeState.teamFgCounters[TEAM_FG_COUNTER_TRANSFER]
-														[g_objectTable[aiObjIdx].mobj->team][flightGroupIdx];
-			craft->wasCaptured = (char)((uint8_t)g_paiContext.curOrderCoord.raw | ownerFlag);
+			++g_missionFlightRuntimeState
+				  .teamFgCounters[TEAM_FG_COUNTER_TRANSFER][g_objectTable[g_paiContext.aiObjIdx].mobj->team]
+								 [flightGroupIdx];
+			craft->wasCaptured = (char)((uint8_t)g_paiContext.curOrderCoord.flightGroupIdx | ownerFlag);
 		}
 	}
 
@@ -4183,8 +4083,6 @@ bool paiman_UpdatePlayerDeliveryAutopilot(unsigned int playerIdx) {
 // FUNCTION: XWA 0x4B0770
 static char paiman_boardmaneuver(void) {
 	uint16_t targetObjIdx;
-	ObjectRecord* objRecord;
-	MobileObject* mobj;
 	CraftData* craft;
 	AiController* targetAi;
 	uint16_t targetModelIdx;
@@ -4194,16 +4092,12 @@ static char paiman_boardmaneuver(void) {
 	unsigned int orderTime;
 
 	targetObjIdx = g_paiContext.aiController->targetObjIdx;
-	orderTime =
-		Mission_DecodeOrderTime(g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-									.fg
-									.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-											g_paiContext.curOrderCoord.fields.orderSlot]
-									.variable1);
-	objRecord = &g_objectTable[targetObjIdx];
-	mobj = g_objectTable[targetObjIdx].mobj;
-	if (mobj != NULL) {
-		craft = mobj->pCraft;
+	orderTime = Mission_DecodeOrderTime(
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+			.variable1);
+	if (g_objectTable[targetObjIdx].mobj != NULL) {
+		craft = g_objectTable[targetObjIdx].mobj->pCraft;
 		targetAi = pai_GetEffectiveAIController(craft);
 		targetModelIdx = craft->modelDefIndex;
 		targetFlightGroupIdx = g_objectTable[targetObjIdx].flightGroupIdx;
@@ -4219,27 +4113,28 @@ static char paiman_boardmaneuver(void) {
 	switch (g_paiContext.aiController->maneuverPhase) {
 		case 0: {
 			if (g_objectTable[targetObjIdx].mobj != NULL) {
-				ModelDef* targetModelDef;
 				int attachZ;
 				int upOffset;
 				int extraOffset;
 
-				targetModelDef = &g_modelDefs[targetModelIdx];
-				attachZ = targetModelDef->meshAttachData[0];
+				attachZ = g_modelDefs[targetModelIdx].meshAttachData[0];
 				if (g_objectTable[targetObjIdx].genusId == GENUS_Fighter ||
 					g_objectTable[targetObjIdx].genusId == GENUS_Transport) {
-					upOffset = targetModelDef->meshAttachData[1] -
+					upOffset = g_modelDefs[targetModelIdx].meshAttachData[1] -
 							   g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[3];
 				} else if (g_objectTable[g_paiContext.aiObjIdx].genusId == GENUS_Fighter ||
 						   g_objectTable[g_paiContext.aiObjIdx].genusId == GENUS_Transport) {
-					upOffset = targetModelDef->meshAttachData[1] + targetModelDef->meshAttachData[2] -
-							   g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[4];
+					upOffset = g_modelDefs[targetModelIdx].meshAttachData[2] +
+							   g_modelDefs[targetModelIdx].meshAttachData[1];
+					upOffset -= g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[4];
 				} else {
-					upOffset = 2 * targetModelDef->meshAttachData[2] -
+					upOffset = g_modelDefs[targetModelIdx].meshAttachData[2] -
 							   g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[4];
+					upOffset += g_modelDefs[targetModelIdx].meshAttachData[2];
 				}
-				extraOffset = 2 * (targetModelDef->meshAttachData[2] -
-								   g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[4]);
+				extraOffset = g_modelDefs[targetModelIdx].meshAttachData[2] -
+							  g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[4];
+				extraOffset *= 2;
 				if (extraOffset > 932)
 					extraOffset = 932;
 #ifdef XWA_MODERN
@@ -4247,7 +4142,8 @@ static char paiman_boardmaneuver(void) {
 					attachZ -= g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[0];
 				}
 #endif
-				pai_RotateLocalVectorToWorldScratch(objRecord, 0, upOffset + extraOffset, attachZ);
+				pai_RotateLocalVectorToWorldScratch(&g_objectTable[targetObjIdx], 0, upOffset + extraOffset,
+													attachZ);
 				g_paiContext.aiController->aimPointX = g_rotatedX + g_objectTable[targetObjIdx].world_x;
 				g_paiContext.aiController->aimPointY = g_rotatedY + g_objectTable[targetObjIdx].world_y;
 				g_paiContext.aiController->aimPointZ = g_rotatedZ + g_objectTable[targetObjIdx].world_z;
@@ -4292,8 +4188,7 @@ static char paiman_boardmaneuver(void) {
 					}
 					if (slot < 10u)
 						return 0;
-					g_msgSenderIff =
-						g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.iff;
+					g_msgSenderIff = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.iff;
 					msg_emitInFlightMessage(MSG_ZERO_THROTTLE_FOR_RELOAD, g_localPlayer);
 					fsfx_PlaySound(60, 0xffffu, (unsigned int)g_localPlayer);
 					return 0;
@@ -4311,27 +4206,22 @@ static char paiman_boardmaneuver(void) {
 			Q16Angle alignRoll;
 			Q16Angle alignYaw;
 			Q16Angle alignPitch;
-			int absX;
-			int absY;
-			int absZ;
 
 			if (g_objectTable[targetObjIdx].mobj != NULL) {
-				ModelDef* targetModelDef;
 				int attachZ;
 				int upOffset;
 
-				targetModelDef = &g_modelDefs[targetModelIdx];
-				attachZ = targetModelDef->meshAttachData[0];
+				attachZ = g_modelDefs[targetModelIdx].meshAttachData[0];
 				if (g_objectTable[targetObjIdx].genusId == GENUS_Fighter ||
 					g_objectTable[targetObjIdx].genusId == GENUS_Transport) {
-					upOffset = targetModelDef->meshAttachData[1] -
+					upOffset = g_modelDefs[targetModelIdx].meshAttachData[1] -
 							   g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[3];
 				} else if (g_objectTable[g_paiContext.aiObjIdx].genusId == GENUS_Fighter ||
 						   g_objectTable[g_paiContext.aiObjIdx].genusId == GENUS_Transport) {
-					upOffset = targetModelDef->meshAttachData[1] -
+					upOffset = g_modelDefs[targetModelIdx].meshAttachData[1] -
 							   g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[4];
 				} else {
-					upOffset = targetModelDef->meshAttachData[2] -
+					upOffset = g_modelDefs[targetModelIdx].meshAttachData[2] -
 							   g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[4];
 				}
 #ifdef XWA_MODERN
@@ -4339,7 +4229,7 @@ static char paiman_boardmaneuver(void) {
 					attachZ -= g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[0];
 				}
 #endif
-				pai_RotateLocalVectorToWorldScratch(objRecord, 0, upOffset, attachZ);
+				pai_RotateLocalVectorToWorldScratch(&g_objectTable[targetObjIdx], 0, upOffset, attachZ);
 				g_curCraft->pushAccumX = g_rotatedX + g_objectTable[targetObjIdx].world_x -
 										 g_objectTable[g_paiContext.aiObjIdx].world_x;
 				pushX = g_curCraft->pushAccumX;
@@ -4387,10 +4277,13 @@ static char paiman_boardmaneuver(void) {
 					g_curCraft->aiFlight.headingState = 2;
 			}
 
-			absX = pushX < 0 ? -pushX : pushX;
-			absY = pushY < 0 ? -pushY : pushY;
-			absZ = pushZ < 0 ? -pushZ : pushZ;
-			if (absX + absY + absZ >= 16)
+			if (pushX < 0)
+				pushX = -pushX;
+			if (pushY < 0)
+				pushY = -pushY;
+			if (pushZ < 0)
+				pushZ = -pushZ;
+			if (pushX + pushY + pushZ >= 16)
 				return 0;
 			g_curCraft->pushAccumX = 0;
 			g_curCraft->pushAccumY = 0;
@@ -4402,11 +4295,10 @@ static char paiman_boardmaneuver(void) {
 			if (g_objectTable[g_paiContext.aiObjIdx].mobj != NULL &&
 				g_curCraft->aiFlight.orderActionFlag == 0) {
 				g_curCraft->aiFlight.orderActionFlag = 1;
-				++g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx].outcomeCount[26];
-				if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						.fg.specialCargoCraft == g_curCraft->waveNumber)
-					g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						.specialCargoOutcome[26] = 1;
+				++g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].outcomeCount[26];
+				if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.specialCargoCraft ==
+					g_curCraft->waveNumber)
+					g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].specialCargoOutcome[26] = 1;
 			}
 			if (g_objectTable[targetObjIdx].mobj != NULL && craft->aiFlight.reserved0C == 0) {
 				craft->aiFlight.reserved0C = 1;
@@ -4457,17 +4349,14 @@ static char paiman_boardmaneuver(void) {
 
 				anyRearmed = 0;
 				for (i = 0; i < craft->warheadLauncherCount; ++i) {
-					int first;
-					int last;
-					int slot;
+					uint16_t last;
+					uint16_t slot;
 
 					if (!craft->warheadSlotTypeIds[i])
 						continue;
-					first = g_modelDefs[targetModelIdx].warheadLauncherFirstSlot[i];
 					last = g_modelDefs[targetModelIdx].warheadLauncherLastSlot[i];
-					if (first > last)
-						continue;
-					for (slot = first; slot <= last; ++slot) {
+					for (slot = g_modelDefs[targetModelIdx].warheadLauncherFirstSlot[i]; slot <= last;
+						 ++slot) {
 						uint16_t warhead;
 						uint16_t targetCount;
 						uint8_t status1;
@@ -4513,17 +4402,16 @@ static char paiman_boardmaneuver(void) {
 								targetCount = (uint16_t)(targetCount >> 1);
 						}
 #else
-						targetCount =
-							(uint16_t)MATH2_fraction(g_modelDefs[targetModelIdx].warheadLauncherCapacity[i],
+						targetCount = MATH2_fraction(g_modelDefs[targetModelIdx].warheadLauncherCapacity[i],
 													 g_warheadAmmoCounts[warhead]);
 						if (targetCount == 0)
 							targetCount = 1;
 						status1 =
 							g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx].fg.status1;
 						if (status1 == 1)
-							targetCount = (uint16_t)(targetCount * 2);
+							targetCount <<= 1;
 						else if (status1 == 2)
-							targetCount = (uint16_t)(targetCount >> 1);
+							targetCount >>= 1;
 #endif
 						if (targetCount == 0)
 							targetCount = 1;
@@ -4531,7 +4419,7 @@ static char paiman_boardmaneuver(void) {
 							targetCount = 99;
 						if (craft->warheadData[slot].count < targetCount) {
 							++craft->warheadData[slot].count;
-							if (targetObjIdx == (uint16_t)g_players[g_localPlayer].objectIndex) {
+							if (targetObjIdx == g_players[g_localPlayer].objectIndex) {
 								if (warhead == OBJ_WarheadAdvancedTorpedo ||
 									warhead == OBJ_WarheadAdvancedMissile ||
 									warhead == OBJ_WarheadSpaceBomb || warhead == OBJ_WarheadRocket)
@@ -4549,22 +4437,20 @@ static char paiman_boardmaneuver(void) {
 					craft->cmAmmoCount = g_modelDefs[targetModelIdx].countermeasureCount;
 
 				{
-					uint16_t repaired;
 					uint16_t bit;
 					uint16_t n;
 
-					repaired = anyRearmed;
 					bit = 1;
 					for (n = 0; n < 10; ++n) {
 						if ((craft->systemFlags & bit) != 0 && (craft->workingSubsystems & bit) == 0) {
 							craft->workingSubsystems |= bit;
-							repaired = 1;
+							anyRearmed = 1;
 							break;
 						}
-						bit = (uint16_t)(bit * 2);
+						bit <<= 1;
 					}
 					g_paiContext.aiController->aiPlanState = 472;
-					if (repaired)
+					if (anyRearmed)
 						g_paiContext.aiController->maneuverTimer = 1416;
 				}
 				return 0;
@@ -4575,16 +4461,11 @@ static char paiman_boardmaneuver(void) {
 					if (g_curCraft->cargoIndex != 0xffu) {
 						craft->cargoIndex = g_curCraft->cargoIndex;
 					} else {
-						char* dst = craft->specialCargoName;
-						int k = 0;
-						int nn = 16;
+						uint16_t i;
 
-						do {
-							++k;
-							++dst;
-							--nn;
-							dst[-1] = g_curCraft->specialCargoName[k - 1];
-						} while (nn);
+						for (i = 0; i < 16; ++i) {
+							craft->specialCargoName[i] = g_curCraft->specialCargoName[i];
+						}
 					}
 					craft->boardingState = 2;
 				}
@@ -4597,12 +4478,12 @@ static char paiman_boardmaneuver(void) {
 				else
 					g_curCraft->specialCargoName[0] = '\0';
 #else
-				if ((int)&g_paiContext.aiController->orderScratch
-						.goalProgress[g_paiContext.curOrderCoord.fields.orderSlot][1] >=
-					g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+				if ((intptr_t)&g_paiContext.aiController->orderScratch
+						.goalProgress[g_paiContext.curOrderCoord.orderSlot][1] >=
+					g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 						.fg
-						.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-								g_paiContext.curOrderCoord.fields.orderSlot]
+						.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+								g_paiContext.curOrderCoord.orderSlot]
 						.variable2) {
 					if (g_curCraft->cargoIndex != 0xffu)
 						g_curCraft->cargoIndex = 0xffu;
@@ -4612,33 +4493,43 @@ static char paiman_boardmaneuver(void) {
 #endif
 				g_curCraft->boardingState = 1;
 				if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
-					int doHud;
-					int k;
+					uint16_t k;
 
-					doHud = 0;
+#ifdef XWA_MODERN
+					/* The original only repairs the local player's craft here. The mask is part of the
+					   craft, so all computers must change it for every player. */
+					{
+						int playerObjIdx;
+						int isRebelFighter;
+
+						playerObjIdx = g_players[g_objectTable[targetObjIdx].playerOwnerIdx].objectIndex;
+#else
 					if (g_objectTable[targetObjIdx].playerOwnerIdx == g_localPlayer) {
-						int objectIndex;
+						int playerObjIdx;
+						int isRebelFighter;
 
-						objectIndex = g_players[g_localPlayer].objectIndex;
-						if (objectIndex != 0xffff) {
-							ObjectTypeId t;
+						playerObjIdx = g_players[g_localPlayer].objectIndex;
+#endif
+						if (playerObjIdx != 0xffff) {
+							uint16_t objectType;
 
-							t = g_objectTable[objectIndex].objectType;
-							if (t == OBJ_XWing || t == OBJ_YWing || t == OBJ_AWing || t == OBJ_Z95 ||
-								t == OBJ_BWing)
-								doHud = 1;
+							objectType = g_objectTable[playerObjIdx].objectType;
+							isRebelFighter = objectType == OBJ_XWing || objectType == OBJ_YWing ||
+											 objectType == OBJ_AWing || objectType == OBJ_Z95 ||
+											 objectType == OBJ_BWing;
+						} else {
+							isRebelFighter = 0;
 						}
-					}
-					if (doHud) {
-						uint16_t featureBit;
-						int m;
+						if (isRebelFighter) {
+							uint16_t featureBit;
 
-						featureBit = 1;
-						for (m = 0; m < 13; ++m) {
-							if ((craft->installedHudFeatureMask & featureBit) != 0 &&
-								(craft->activeHudFeatureMask & featureBit) == 0)
-								craft->activeHudFeatureMask |= featureBit;
-							featureBit = (uint16_t)(featureBit * 2);
+							featureBit = 1;
+							for (k = 0; k < 13; ++k) {
+								if ((craft->installedHudFeatureMask & featureBit) != 0 &&
+									(craft->activeHudFeatureMask & featureBit) == 0)
+									craft->activeHudFeatureMask |= featureBit;
+								featureBit <<= 1;
+							}
 						}
 					}
 					for (k = 0; k < 10; ++k) {
@@ -4656,13 +4547,11 @@ static char paiman_boardmaneuver(void) {
 						g_curCraft->cargoIndex = craft->cargoIndex;
 						craft->cargoIndex = 0xffu;
 					} else {
-						char* src = craft->specialCargoName;
-						int k = 0;
-						int nn = 16;
+						uint16_t i;
 
-						do {
-							g_curCraft->specialCargoName[k++] = *src++;
-						} while (--nn);
+						for (i = 0; i < 16; ++i) {
+							g_curCraft->specialCargoName[i] = craft->specialCargoName[i];
+						}
 						craft->specialCargoName[0] = '\0';
 					}
 					craft->boardingState = 1;
@@ -4680,20 +4569,14 @@ static char paiman_boardmaneuver(void) {
 						g_curCraft->cargoIndex = craft->cargoIndex;
 						craft->cargoIndex = cargoIndex;
 					} else {
-						char* pp = craft->specialCargoName;
-						int k = 0;
-						int nn = 16;
+						uint16_t i;
 
-						for (;;) {
-							char tmp;
+						for (i = 0; i < 16; ++i) {
+							char cargoChar;
 
-							tmp = g_curCraft->specialCargoName[k];
-							g_curCraft->specialCargoName[k] = *pp;
-							*pp = tmp;
-							++k;
-							++pp;
-							if (!--nn)
-								break;
+							cargoChar = g_curCraft->specialCargoName[i];
+							g_curCraft->specialCargoName[i] = craft->specialCargoName[i];
+							craft->specialCargoName[i] = cargoChar;
 						}
 					}
 					craft->boardingState = 2;
@@ -4707,13 +4590,13 @@ static char paiman_boardmaneuver(void) {
 				if (g_objectTable[targetObjIdx].mobj != NULL) {
 					paiman_TransferObjectToAiTeam(targetObjIdx, craft, 0x80u);
 					if (craft->wasCaptured) {
-						if (craft->aiFlight.maxSpeedCache)
+						if (craft->aiFlight.maxSpeedCache != 0)
 							targetAi->pendingPlanId = (uint8_t)pai_findplanbyname("flyhomeevadepln");
 						else
 							targetAi->pendingPlanId = (uint8_t)pai_findplanbyname("stationaryldrpln");
 						msg_emitCraftMessage(targetObjIdx, craft, MSG_CAPTURED);
 					} else {
-						uint8_t order;
+						int order;
 
 						order = g_missionFlightGroups[targetFlightGroupIdx]
 									.fg.orders[4 * g_objectTable[targetObjIdx].regionIdx]
@@ -4748,10 +4631,10 @@ static char paiman_boardmaneuver(void) {
 					Mission_CreditDestructionDamageContributors(g_paiContext.aiObjIdx, targetObjIdx);
 					if (g_objectTable[targetObjIdx].mobj->lifetimeTimer != 0) {
 						g_objectTable[targetObjIdx].mobj->lifetimeTimer = Mission_DecodeOrderTime(
-							g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+							g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 								.fg
-								.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-										g_paiContext.curOrderCoord.fields.orderSlot]
+								.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+										g_paiContext.curOrderCoord.orderSlot]
 								.variable3);
 						g_objectTable[targetObjIdx].mobj->lifetimeTimer *= 236;
 					}
@@ -4793,7 +4676,7 @@ static char paiman_boardmaneuver(void) {
 						craft->workingSubsystems = savedWorkingSubsystems;
 					}
 				} else {
-					++g_missionFgStats[targetFlightGroupIdx].outcomeCount[6];
+					++g_missionFgStats[g_objectTable[targetObjIdx].flightGroupIdx].outcomeCount[6];
 					g_objectTable[targetObjIdx].objectType = OBJ_None;
 				}
 				fsfx_SpeakTacticalOfficerEvent(4, 105, g_paiContext.aiObjIdx, 0xffffu);
@@ -4819,31 +4702,23 @@ static char paiman_boardmaneuver(void) {
 			}
 
 			if (g_objectTable[targetObjIdx].mobj != NULL) {
-				MobileObject* boarderMobj;
-
-				boarderMobj = g_objectTable[g_paiContext.aiObjIdx].mobj;
-				if (boarderMobj->iff == g_objectTable[targetObjIdx].mobj->iff) {
-					uint8_t team;
-
-					team = boarderMobj->team;
-					if ((int8_t)craft->iffVisibility[team] < 1) {
+				if (g_objectTable[g_paiContext.aiObjIdx].mobj->iff == g_objectTable[targetObjIdx].mobj->iff) {
+					if ((int8_t)craft->iffVisibility[g_objectTable[g_paiContext.aiObjIdx].mobj->team] < 1) {
 						int8_t maxVis;
-						uint8_t* vis;
-						int nn;
+						uint16_t i;
 
 						maxVis = 0;
-						vis = craft->iffVisibility;
-						nn = 10;
-						do {
-							if ((int8_t)*vis > maxVis)
-								maxVis = (int8_t)*vis;
-							++vis;
-						} while (--nn);
-						craft->iffVisibility[team] = (uint8_t)(maxVis + 1);
-						++g_missionFgStats[targetFlightGroupIdx].outcomeCount[8];
-						if (g_missionFlightGroups[targetFlightGroupIdx].fg.specialCargoCraft ==
-							craft->waveNumber)
-							g_missionFgStats[targetFlightGroupIdx].specialCargoOutcome[8] = 1;
+						for (i = 0; i < 10; ++i) {
+							if ((int8_t)craft->iffVisibility[i] > maxVis)
+								maxVis = (int8_t)craft->iffVisibility[i];
+						}
+						craft->iffVisibility[g_objectTable[g_paiContext.aiObjIdx].mobj->team] =
+							(uint8_t)(maxVis + 1);
+						++g_missionFgStats[g_objectTable[targetObjIdx].flightGroupIdx].outcomeCount[8];
+						if (g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx]
+								.fg.specialCargoCraft == craft->waveNumber)
+							g_missionFgStats[g_objectTable[targetObjIdx].flightGroupIdx]
+								.specialCargoOutcome[8] = 1;
 					}
 				} else {
 					fsfx_PlaySound(60, 0xffffu, (unsigned int)g_localPlayer);
@@ -4851,17 +4726,15 @@ static char paiman_boardmaneuver(void) {
 			}
 
 			++g_paiContext.aiController->orderScratch
-				  .goalProgress[g_paiContext.curOrderCoord.fields.regionIdx]
-							   [g_paiContext.curOrderCoord.fields.orderSlot];
+				  .goalProgress[g_paiContext.curOrderCoord.regionIdx][g_paiContext.curOrderCoord.orderSlot];
 			g_curCraft->aiFlight.objSignatures[g_curCraft->aiFlight.objSignatureCount++] = targetSignature;
 			if (g_curCraft->aiFlight.objSignatureCount >= 10u)
 				--g_curCraft->aiFlight.objSignatureCount;
 			if (g_curCraft->aiFlight.objSignatureCount == 1) {
-				++g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx].outcomeCount[12];
-				if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						.fg.specialCargoCraft == g_curCraft->waveNumber)
-					g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						.specialCargoOutcome[12] = 1;
+				++g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].outcomeCount[12];
+				if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.specialCargoCraft ==
+					g_curCraft->waveNumber)
+					g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].specialCargoOutcome[12] = 1;
 			}
 			if (g_objectTable[targetObjIdx].mobj != NULL) {
 				++craft->aiFlight.orderActionCounter;
@@ -4879,13 +4752,13 @@ static char paiman_boardmaneuver(void) {
 			return 0;
 		}
 		case 3:
-			if (g_paiContext.aiController->maneuverTimer != 0) {
-				if (g_objectTable[targetObjIdx].mobj == NULL) {
-					g_curCraft->pushAccumX = 0;
-					g_curCraft->pushAccumY = 0;
-					g_curCraft->pushAccumZ = 500;
-					return 0;
-				}
+			if (g_paiContext.aiController->maneuverTimer == 0) {
+				g_paiContext.aiController->targetObjIdx = 0xffffu;
+				g_paiContext.aiController->targetSignature = 0;
+				g_paiContext.aiController->hasLiveTarget = 0;
+				return 1;
+			}
+			if (g_objectTable[targetObjIdx].mobj != NULL) {
 				pai_calcrotatedpoint(&g_objectTable[g_paiContext.aiObjIdx], 0, 0x4000, 0);
 				g_curCraft->pushAccumX = g_rotatedX + g_objectTable[targetObjIdx].world_x -
 										 g_objectTable[g_paiContext.aiObjIdx].world_x;
@@ -4893,12 +4766,12 @@ static char paiman_boardmaneuver(void) {
 										 g_objectTable[g_paiContext.aiObjIdx].world_y;
 				g_curCraft->pushAccumZ = g_rotatedZ + g_objectTable[targetObjIdx].world_z -
 										 g_objectTable[g_paiContext.aiObjIdx].world_z;
-				return 0;
+			} else {
+				g_curCraft->pushAccumX = 0;
+				g_curCraft->pushAccumY = 0;
+				g_curCraft->pushAccumZ = 500;
 			}
-			g_paiContext.aiController->targetObjIdx = 0xffffu;
-			g_paiContext.aiController->targetSignature = 0;
-			g_paiContext.aiController->hasLiveTarget = 0;
-			return 1;
+			break;
 	}
 
 	return 0;
@@ -4917,10 +4790,8 @@ char paiman_AdvanceHyperspaceWaypoint(void) {
 
 	++g_paiContext.aiController->waypointIndex;
 	if (g_paiContext.aiController->waypointIndex == 8 ||
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-				.fg
-				.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-						g_paiContext.curOrderCoord.fields.orderSlot]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 				.waypoints[(uint8_t)g_paiContext.aiController->waypointIndex]
 				.enabled == 0) {
 		return 1;
@@ -4947,17 +4818,15 @@ char paiman_AdvanceHyperspaceWaypoint(void) {
 // Returns whether objectIdx is a current objective target for playerIdx and
 // goalCondType. Checks the enabled FG goals in the object's flight group plus the
 // runtime global-goal trigger slots for the player's IFF/team.
-int paiman_IsObjectCurrentPlayerObjectiveTarget(int goalCondType, int playerIdx, uint16_t objectIdx) {
-	uint16_t playerIff;
+int paiman_IsObjectCurrentPlayerObjectiveTarget(int goalCondType, int playerIdx, unsigned int objectIdx) {
+	unsigned int playerIff;
 	int result;
-	int sawCompletedGoal;
 	unsigned int flightGroupIdx;
 	unsigned int goalIdx;
 	int triggerCondition;
 
 	result = 0;
-	sawCompletedGoal = 0;
-	playerIff = g_players[playerIdx].playerIff;
+	playerIff = (uint16_t)g_players[playerIdx].playerIff;
 	flightGroupIdx = g_objectTable[objectIdx].flightGroupIdx;
 	if (flightGroupIdx > (unsigned int)(int16_t)g_missionHeader.numFlightGroups) {
 		return 0;
@@ -4967,20 +4836,17 @@ int paiman_IsObjectCurrentPlayerObjectiveTarget(int goalCondType, int playerIdx,
 		if (g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload.enabledForTeam[playerIff] &&
 			g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload.argument ==
 				(uint8_t)goalCondType &&
-			g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload.points >= 0) {
-			if (g_missionFgStats[flightGroupIdx].goalState[8 * playerIff + goalIdx] == 4) {
-				result = 1;
-				sawCompletedGoal = 1;
-			} else {
-				result = sawCompletedGoal;
-			}
+			g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload.points >= 0 &&
+			g_missionFgStats[flightGroupIdx]
+					.goalState[8 * (uint16_t)g_players[playerIdx].playerIff + goalIdx] == 4) {
+			result = 1;
 		}
 	}
 
 	triggerCondition = g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[0].triggers[0].condition;
 	if (triggerCondition != 10 && triggerCondition != 0) {
 		if ((uint16_t)Mission_ObjectMatchesTriggerVariable(
-				objectIdx,
+				(uint16_t)objectIdx,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[0].triggers[0].variableType,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[0].triggers[0].variable)) {
 			result = 1;
@@ -4989,7 +4855,7 @@ int paiman_IsObjectCurrentPlayerObjectiveTarget(int goalCondType, int playerIdx,
 	triggerCondition = g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[0].triggers[1].condition;
 	if (triggerCondition != 10 && triggerCondition != 0) {
 		if ((uint16_t)Mission_ObjectMatchesTriggerVariable(
-				objectIdx,
+				(uint16_t)objectIdx,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[0].triggers[1].variableType,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[0].triggers[1].variable)) {
 			result = 1;
@@ -4998,7 +4864,7 @@ int paiman_IsObjectCurrentPlayerObjectiveTarget(int goalCondType, int playerIdx,
 	triggerCondition = g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[1].triggers[0].condition;
 	if (triggerCondition != 10 && triggerCondition != 0) {
 		if ((uint16_t)Mission_ObjectMatchesTriggerVariable(
-				objectIdx,
+				(uint16_t)objectIdx,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[1].triggers[0].variableType,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[1].triggers[0].variable)) {
 			result = 1;
@@ -5007,7 +4873,7 @@ int paiman_IsObjectCurrentPlayerObjectiveTarget(int goalCondType, int playerIdx,
 	triggerCondition = g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[1].triggers[1].condition;
 	if (triggerCondition != 10 && triggerCondition != 0) {
 		if ((uint16_t)Mission_ObjectMatchesTriggerVariable(
-				objectIdx,
+				(uint16_t)objectIdx,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[1].triggers[1].variableType,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[1].triggers[1].variable)) {
 			result = 1;
@@ -5057,10 +4923,10 @@ static char paiman_intohyperspacemaneuver(void) {
 				if (strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name, "hyperspacepln") ==
 					0) {
 					isHyperPlan = 1;
-					variable1 = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+					variable1 = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 									.fg
-									.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-											g_paiContext.curOrderCoord.fields.orderSlot]
+									.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+											g_paiContext.curOrderCoord.orderSlot]
 									.variable1;
 					orderIdx = variable1;
 				} else if (strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name,
@@ -5076,20 +4942,20 @@ static char paiman_intohyperspacemaneuver(void) {
 					goto LABEL_181;
 				}
 
-				routeIdx = variable1 + 4 * g_paiContext.curOrderCoord.fields.regionIdx +
-						   g_paiContext.curOrderCoord.fields.regionIdx;
+				routeIdx = variable1 + 4 * g_paiContext.curOrderCoord.regionIdx +
+						   g_paiContext.curOrderCoord.regionIdx;
 				if (g_missionRegionHyperPoints.departureRoutePointValid[0][routeIdx] != 0) {
 					g_paiContext.aiController->aimPointX =
 						g_missionRegionHyperPoints.departureRoutePoint[0][routeIdx].x;
 					g_paiContext.aiController->aimPointY =
 						g_missionRegionHyperPoints
-							.departureRoutePoint[0][4 * g_paiContext.curOrderCoord.fields.regionIdx +
-													variable1 + g_paiContext.curOrderCoord.fields.regionIdx]
+							.departureRoutePoint[0][4 * g_paiContext.curOrderCoord.regionIdx + variable1 +
+													g_paiContext.curOrderCoord.regionIdx]
 							.y;
 					g_paiContext.aiController->aimPointZ =
 						g_missionRegionHyperPoints
-							.departureRoutePoint[0][4 * g_paiContext.curOrderCoord.fields.regionIdx +
-													variable1 + g_paiContext.curOrderCoord.fields.regionIdx]
+							.departureRoutePoint[0][4 * g_paiContext.curOrderCoord.regionIdx + variable1 +
+													g_paiContext.curOrderCoord.regionIdx]
 							.z;
 
 					deltaX = g_paiContext.aiController->aimPointX - g_paiContext.aiCurrentPointX;
@@ -5103,16 +4969,16 @@ static char paiman_intohyperspacemaneuver(void) {
 					}
 					selfMobj = selfObj->mobj;
 					g_paiContext.aiController->aimPointX =
-						paiman_LocalDotQ15UnsignedShift(deltaX, deltaY, deltaZ, selfMobj->cachedSideX,
-														selfMobj->cachedSideY, selfMobj->cachedSideZ);
+						Math_Dot3Q15(selfMobj->cachedSideX, selfMobj->cachedSideY, selfMobj->cachedSideZ,
+									 deltaX, deltaY, deltaZ);
 					selfMobj = selfObj->mobj;
 					g_paiContext.aiController->aimPointY =
-						-paiman_LocalDotQ15UnsignedShift(deltaX, deltaY, deltaZ, selfMobj->cachedFwdX,
-														 selfMobj->cachedFwdY, selfMobj->cachedFwdZ);
+						-Math_Dot3Q15(selfMobj->cachedFwdX, selfMobj->cachedFwdY, selfMobj->cachedFwdZ,
+									  deltaX, deltaY, deltaZ);
 					selfMobj = selfObj->mobj;
 					g_paiContext.aiController->aimPointZ =
-						paiman_LocalDotQ15UnsignedShift(deltaX, deltaY, deltaZ, selfMobj->cachedUpX,
-														selfMobj->cachedUpY, selfMobj->cachedUpZ);
+						Math_Dot3Q15(selfMobj->cachedUpX, selfMobj->cachedUpY, selfMobj->cachedUpZ, deltaX,
+									 deltaY, deltaZ);
 				} else {
 					g_paiContext.aiController->aimPointX = 0;
 					g_paiContext.aiController->aimPointY = 0;
@@ -5127,6 +4993,12 @@ static char paiman_intohyperspacemaneuver(void) {
 			g_paiContext.aiController->maneuverPhase = 1;
 			playerOwnerIdx = g_objectTable[g_paiContext.aiObjIdx].playerOwnerIdx;
 			if (playerOwnerIdx != -1) {
+#ifdef XWA_MODERN
+				/* The original clears these only on the computer of the player who jumps. */
+				g_players[playerOwnerIdx].padlockActive = 0;
+				g_players[playerOwnerIdx].lookYawOffset = 0;
+				g_players[playerOwnerIdx].lookPitchOffset = 0;
+#endif
 				if (playerOwnerIdx == g_localPlayer) {
 					g_players[g_localPlayer].padlockActive = 0;
 					g_players[g_localPlayer].lookYawOffset = 0;
@@ -5142,6 +5014,9 @@ static char paiman_intohyperspacemaneuver(void) {
 				g_players[playerOwnerIdx].hyperspacePhase = PLAYER_HYPERSPACE_OUTBOUND;
 				g_players[playerOwnerIdx].hyperspaceRuntime.targetRegionOrMode = (uint8_t)variable1;
 				g_players[playerOwnerIdx].hyperspaceRuntime.phaseElapsedTicks = 0;
+#ifdef XWA_MODERN
+				XwaCoop_StartGunnerJump(playerOwnerIdx);
+#endif
 				g_players[playerOwnerIdx].viewState.externalCameraActive = 0;
 				g_players[playerOwnerIdx].viewState.playerInputBlocked = 0;
 				g_players[playerOwnerIdx].viewState.cameraFocusObjIdx = g_players[playerOwnerIdx].objectIndex;
@@ -5155,15 +5030,14 @@ static char paiman_intohyperspacemaneuver(void) {
 				g_players[playerOwnerIdx].viewState.cameraYawDelta = 0;
 				g_players[playerOwnerIdx].viewState.cameraRollDelta = 0;
 				g_players[playerOwnerIdx].viewState.field_32 = 0;
-				++g_paiContext.aiController->orderScratch
-					  .goalProgress[g_paiContext.curOrderCoord.fields.regionIdx]
-								   [g_paiContext.curOrderCoord.fields.orderSlot];
+				++g_paiContext.aiController->orderScratch.goalProgress[g_paiContext.curOrderCoord.regionIdx]
+																	  [g_paiContext.curOrderCoord.orderSlot];
 				if (pai_IsPlanCompleteForOrderSlot(g_paiContext.aiController->currentPlanId,
-												   g_paiContext.curOrderCoord.fields.orderSlot,
-												   g_paiContext.curOrderCoord.fields.regionIdx)) {
+												   g_paiContext.curOrderCoord.orderSlot,
+												   g_paiContext.curOrderCoord.regionIdx)) {
 					uint8_t* completion = &g_paiContext.aiController->orderScratch
-											   .completionState[g_paiContext.curOrderCoord.fields.regionIdx]
-															   [g_paiContext.curOrderCoord.fields.orderSlot];
+											   .completionState[g_paiContext.curOrderCoord.regionIdx]
+															   [g_paiContext.curOrderCoord.orderSlot];
 					*completion = (*completion != 0) + 3;
 				}
 				g_paiContext.aiController->maneuverPhase = 3;
@@ -5175,10 +5049,10 @@ static char paiman_intohyperspacemaneuver(void) {
 				if (strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name, "hyperspacepln") ==
 					0) {
 					int throttleSpeed = g_orderThrottleToCraftThrottleSpeed
-						[g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						[g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							 .fg
-							 .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									 g_paiContext.curOrderCoord.fields.orderSlot]
+							 .orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									 g_paiContext.curOrderCoord.orderSlot]
 							 .throttle];
 					g_curCraft->throttleSpeed = (uint16_t)throttleSpeed;
 					return 0;
@@ -5202,8 +5076,7 @@ static char paiman_intohyperspacemaneuver(void) {
 			if (!(strcmp(g_planTable[currentPlanId].name, "hyperspacepln") == 0 ||
 				  strcmp(g_planTable[currentPlanId].name, "homeviahyperspacepln") == 0 ||
 				  (mothershipDepart = 1,
-				   g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.departMethod !=
-					   2))) {
+				   g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departMethod != 2))) {
 				departState = 1;
 			}
 
@@ -5239,8 +5112,8 @@ static char paiman_intohyperspacemaneuver(void) {
 						(g_curCraft->aiFlight.goHomeFlag || (!g_curCraft->aiFlight.missionAbortedFlag &&
 															 !g_curCraft->aiFlight.departTimerFlag))) {
 						int specialCargoFlag = 0;
-						flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
-						++g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx].outcomeCount[16];
+						flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
+						++g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].outcomeCount[16];
 						if (g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft == craft->waveNumber) {
 							g_missionFgStats[flightGroupIdx].specialCargoOutcome[16] = 1;
 							specialCargoFlag = 1;
@@ -5250,10 +5123,10 @@ static char paiman_intohyperspacemaneuver(void) {
 					}
 				}
 
-				flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
+				flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 				if (!craft->wasCaptured && g_paiContext.aiController->orderStateFlag == 1 &&
 					!craft->aiFlight.missionAbortedFlag && !craft->aiFlight.departTimerFlag) {
-					++g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx].outcomeCount[27];
+					++g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].outcomeCount[27];
 					if (g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft == craft->waveNumber) {
 						g_missionFgStats[flightGroupIdx].specialCargoOutcome[27] = 1;
 					}
@@ -5273,7 +5146,7 @@ static char paiman_intohyperspacemaneuver(void) {
 					}
 					Mission_ApplyTeamGoalScoreForTeam(44, flightGroupIdx, specialCargoFlag, (uint8_t)team);
 					craft = g_curCraft;
-					flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
+					flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 					for (k = 0; k < 0xA; ++k) {
 						if (k != (unsigned int)team && k != g_missionFlightGroups[flightGroupIdx].fg.team) {
 							uint8_t specialCargoCraft =
@@ -5374,18 +5247,17 @@ static char paiman_intohyperspacemaneuver(void) {
 
 			g_curCraft->craftState = CRAFT_STATE_IN_HYPERSPACE;
 			++g_paiContext.aiController->orderScratch
-				  .goalProgress[g_paiContext.curOrderCoord.fields.regionIdx]
-							   [g_paiContext.curOrderCoord.fields.orderSlot];
+				  .goalProgress[g_paiContext.curOrderCoord.regionIdx][g_paiContext.curOrderCoord.orderSlot];
 			if (pai_IsPlanCompleteForOrderSlot(g_paiContext.aiController->currentPlanId,
-											   g_paiContext.curOrderCoord.fields.orderSlot,
-											   g_paiContext.curOrderCoord.fields.regionIdx)) {
+											   g_paiContext.curOrderCoord.orderSlot,
+											   g_paiContext.curOrderCoord.regionIdx)) {
 				uint8_t* completion = &g_paiContext.aiController->orderScratch
-										   .completionState[g_paiContext.curOrderCoord.fields.regionIdx]
-														   [g_paiContext.curOrderCoord.fields.orderSlot];
+										   .completionState[g_paiContext.curOrderCoord.regionIdx]
+														   [g_paiContext.curOrderCoord.orderSlot];
 				*completion = (*completion != 0) + 3;
 			}
 
-			flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
+			flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 			++g_missionFgStats[flightGroupIdx]
 				  .tailEventCounts[g_objectTable[g_paiContext.aiObjIdx].regionIdx + 10];
 			if (g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft == g_curCraft->waveNumber) {
@@ -5404,7 +5276,7 @@ static char paiman_intohyperspacemaneuver(void) {
 						c->craftState = CRAFT_STATE_IN_HYPERSPACE;
 						++g_missionFgStats[g_objectTable[carriedIdx].flightGroupIdx]
 							  .tailEventCounts[g_objectTable[carriedIdx].regionIdx + 10];
-						if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 								.fg.specialCargoCraft == c->waveNumber) {
 							++g_missionFgStats[g_objectTable[carriedIdx].flightGroupIdx]
 								  .tailEventCounts[g_objectTable[carriedIdx].regionIdx + 15];
@@ -5483,10 +5355,10 @@ static char paiman_intohyperspacemaneuver(void) {
 						   "homeviahyperspacepln") == 0) {
 					orderIdx = (uint16_t)g_paiContext.aiController->targetObjIdx;
 				} else {
-					orderIdx = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+					orderIdx = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 								   .fg
-								   .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-										   g_paiContext.curOrderCoord.fields.orderSlot]
+								   .orders[4 * g_paiContext.curOrderCoord.regionIdx +
+										   g_paiContext.curOrderCoord.orderSlot]
 								   .variable1;
 				}
 
@@ -5509,7 +5381,7 @@ static char paiman_intohyperspacemaneuver(void) {
 						g_hangarSourceObjIdx = freeSlot;
 					}
 
-					flightGroupIdx = g_paiContext.curOrderCoord.fields.flightGroupIdx;
+					flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 					++g_missionFgStats[flightGroupIdx].tailEventCounts[orderIdx];
 					if (g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft ==
 						g_curCraft->waveNumber) {
@@ -5619,7 +5491,7 @@ static char paiman_intohyperspacemaneuver(void) {
 									  "homeviahyperspacepln")) {
 						g_curCraft->aiController.currentPlanId = g_builtinPlanIdByNameIndex
 							[g_orderLeaderBuiltinPlanNameIndex
-								 [g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+								 [g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 									  .fg.orders[4 * orderIdx + foundOrderSlot]
 									  .order]];
 					}
@@ -5801,11 +5673,11 @@ static char paiman_outofhyperspacemaneuver(void) {
 				planId = g_builtinPlanIdByNameIndex[48];
 			}
 		} else {
-			uint16_t order = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-								 .fg
-								 .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-										 g_paiContext.curOrderCoord.fields.orderSlot]
-								 .order;
+			uint16_t order =
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+					.fg
+					.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+					.order;
 			if (g_curCraft->leader_obj_idx == -1) {
 				planId = g_builtinPlanIdByNameIndex[g_orderLeaderBuiltinPlanNameIndex[order]];
 			} else {
@@ -5840,9 +5712,7 @@ static char paiman_dropoffmaneuver(void) {
 	uint16_t formationSlotIdx;
 	uint16_t variable2;
 	int leaderObjIdx;
-	unsigned int scanSlot;
-	int scanObjIdx;
-	ObjectRecord* scanObj;
+	uint16_t objIdx;
 	int minZ;
 	int dx;
 	int dy;
@@ -5851,34 +5721,31 @@ static char paiman_dropoffmaneuver(void) {
 	CraftData* savedCurCraft;
 
 	if (g_paiContext.aiController->maneuverPhase == 0) {
-		formationSlotIdx = (uint8_t)g_paiContext.aiController->waypointIndex;
+		formationSlotIdx = g_paiContext.aiController->waypointIndex & 0xFF;
 		leaderObjIdx = -1;
-		variable2 = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						.fg
-						.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-								g_paiContext.curOrderCoord.fields.orderSlot]
-						.variable2;
+		variable2 =
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+				.variable2;
 
 		// Latch the flight group's standing (unled) leader as the formation basis.
-		for (scanSlot = g_activeRegionObjectSlotStart; (uint16_t)scanSlot < g_activeRegionCraftObjectSlotEnd;
-			 ++scanSlot) {
-			scanObjIdx = (uint16_t)scanSlot;
-			scanObj = &g_objectTable[scanObjIdx];
-			if (scanObj->objectType != OBJ_None && scanObj->flightGroupIdx == variable2 &&
-				scanObj->mobj->pCraft->leader_obj_idx == -1) {
-				leaderObjIdx = scanObjIdx;
+		for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_activeRegionCraftObjectSlotEnd; ++objIdx) {
+			if (g_objectTable[objIdx].objectType != OBJ_None &&
+				g_objectTable[objIdx].flightGroupIdx == variable2 &&
+				g_objectTable[objIdx].mobj->pCraft->leader_obj_idx == -1) {
+				leaderObjIdx = objIdx;
 			}
 		}
 
 		Mission_ResolveFormationSlotWorldLoc(variable2, formationSlotIdx, leaderObjIdx);
 
-		minZ = ModelBounds_GetMinZ((uint16_t)g_objectTable[g_paiContext.aiObjIdx].objectType);
+		minZ = -ModelBounds_GetMinZ((uint16_t)g_objectTable[g_paiContext.aiObjIdx].objectType);
 
 		g_curCraft->pushAccumX = worldlocx - g_objectTable[g_paiContext.aiObjIdx].world_x;
 		dx = g_curCraft->pushAccumX;
 		g_curCraft->pushAccumY = worldlocy - g_objectTable[g_paiContext.aiObjIdx].world_y;
 		dy = g_curCraft->pushAccumY;
-		g_curCraft->pushAccumZ = worldlocz - minZ - g_objectTable[g_paiContext.aiObjIdx].world_z;
+		g_curCraft->pushAccumZ = worldlocz + minZ - g_objectTable[g_paiContext.aiObjIdx].world_z;
 		dz = g_curCraft->pushAccumZ;
 
 		trig2_ctop(dx, dy, dz);
@@ -5917,8 +5784,8 @@ static char paiman_dropoffmaneuver(void) {
 		++g_paiContext.aiController->waypointIndex;
 	}
 
-	g_paiContext.aiController->orderScratch.goalProgress[g_paiContext.curOrderCoord.fields.regionIdx]
-														[g_paiContext.curOrderCoord.fields.orderSlot] =
+	g_paiContext.aiController->orderScratch
+		.goalProgress[g_paiContext.curOrderCoord.regionIdx][g_paiContext.curOrderCoord.orderSlot] =
 		g_paiContext.aiController->waypointIndex;
 	return 0;
 }
@@ -5969,7 +5836,7 @@ static char paiman_avoidattackermaneuver(void) {
 			g_curCraft->aiFlight.headingState = 1;
 		}
 
-		groupAI = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.groupAI;
+		groupAI = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.groupAI;
 #ifdef XWA_MODERN
 		g_paiContext.aiController->aiPlanState =
 			(uint16_t)MATH2_fraction(XwaRankTables_AvoidAttackerDelayFraction(groupAI), 0xEC) +
@@ -6003,11 +5870,10 @@ static char paiman_orbitmaneuver(void) {
 	char orbitDirection;
 	uint8_t maneuverPhase;
 
-	orbitDirection = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						 .fg
-						 .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-								 g_paiContext.curOrderCoord.fields.orderSlot]
-						 .variable2;
+	orbitDirection =
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+			.variable2;
 	if (orbitDirection == 0)
 		orbitClockwise = true;
 	else
@@ -6021,24 +5887,24 @@ static char paiman_orbitmaneuver(void) {
 
 		pai_CalcAnglesToAimPoint();
 		if ((int)trig2_polardistance < 2048) {
-			Mission_ResolveObjectOrMissionPointWorldLoc(
-				0x8004u, g_paiContext.curOrderCoord.fields.flightGroupIdx,
-				g_paiContext.curOrderCoord.fields.regionIdx, g_paiContext.curOrderCoord.fields.orderSlot);
+			Mission_ResolveObjectOrMissionPointWorldLoc(0x8004u, g_paiContext.curOrderCoord.flightGroupIdx,
+														g_paiContext.curOrderCoord.regionIdx,
+														g_paiContext.curOrderCoord.orderSlot);
 			centerZ = worldlocz;
 			centerX = worldlocx;
 			centerY = worldlocy;
 
 			Mission_ResolveObjectOrMissionPointWorldLoc(
-				(uint16_t)(g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+				(uint16_t)(g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 									   .fg
-									   .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-											   g_paiContext.curOrderCoord.fields.orderSlot]
+									   .orders[4 * g_paiContext.curOrderCoord.regionIdx +
+											   g_paiContext.curOrderCoord.orderSlot]
 									   .waypoints[1]
 									   .enabled != 0
 							   ? 0x8005
 							   : 0x8000),
-				g_paiContext.curOrderCoord.fields.flightGroupIdx, g_paiContext.curOrderCoord.fields.regionIdx,
-				g_paiContext.curOrderCoord.fields.orderSlot);
+				g_paiContext.curOrderCoord.flightGroupIdx, g_paiContext.curOrderCoord.regionIdx,
+				g_paiContext.curOrderCoord.orderSlot);
 
 			g_paiContext.aiController->aimPointX = centerX;
 			g_paiContext.aiController->aimPointY = centerY;
@@ -6067,24 +5933,24 @@ static char paiman_orbitmaneuver(void) {
 		int deltaZx2;
 		int deltaZ;
 
-		Mission_ResolveObjectOrMissionPointWorldLoc(0x8004u, g_paiContext.curOrderCoord.fields.flightGroupIdx,
-													g_paiContext.curOrderCoord.fields.regionIdx,
-													g_paiContext.curOrderCoord.fields.orderSlot);
+		Mission_ResolveObjectOrMissionPointWorldLoc(0x8004u, g_paiContext.curOrderCoord.flightGroupIdx,
+													g_paiContext.curOrderCoord.regionIdx,
+													g_paiContext.curOrderCoord.orderSlot);
 		centerY = worldlocy;
 		centerX = worldlocx;
 		centerZ = worldlocz;
 
 		Mission_ResolveObjectOrMissionPointWorldLoc(
-			(uint16_t)(g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+			(uint16_t)(g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 								   .fg
-								   .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-										   g_paiContext.curOrderCoord.fields.orderSlot]
+								   .orders[4 * g_paiContext.curOrderCoord.regionIdx +
+										   g_paiContext.curOrderCoord.orderSlot]
 								   .waypoints[1]
 								   .enabled != 0
 						   ? 0x8005
 						   : 0x8000),
-			g_paiContext.curOrderCoord.fields.flightGroupIdx, g_paiContext.curOrderCoord.fields.regionIdx,
-			g_paiContext.curOrderCoord.fields.orderSlot);
+			g_paiContext.curOrderCoord.flightGroupIdx, g_paiContext.curOrderCoord.regionIdx,
+			g_paiContext.curOrderCoord.orderSlot);
 
 		if (maneuverPhase == 1) {
 			targetX = 2 * centerX - worldlocx;
@@ -6103,9 +5969,8 @@ static char paiman_orbitmaneuver(void) {
 			g_paiContext.aiController->maneuverPhase ^= 3;
 			if (g_paiContext.aiController->maneuverPhase == 1) {
 				g_paiContext.aiController->aimPointZ = 2 * centerZ - worldlocz;
-				++g_paiContext.aiController->orderScratch
-					  .goalProgress[g_paiContext.curOrderCoord.fields.regionIdx]
-								   [g_paiContext.curOrderCoord.fields.orderSlot];
+				++g_paiContext.aiController->orderScratch.goalProgress[g_paiContext.curOrderCoord.regionIdx]
+																	  [g_paiContext.curOrderCoord.orderSlot];
 			} else {
 				g_paiContext.aiController->aimPointZ = worldlocz;
 			}
@@ -6164,17 +6029,12 @@ static char paiman_orbitmaneuver(void) {
 	paiman_setflighttotarget(0, 1);
 	return 0;
 }
-#ifndef XWA_MODERN
-// TODO: route through the platform debug-output layer. The original calls the
-// Win32 import OutputDebugStringA; this temporary shim preserves the call site.
-void OutputDebugStringA(const char* lpOutputString) { (void)lpOutputString; }
-#endif
 
 // FUNCTION: XWA 0x4B3A40
 static char paiman_releasemaneuver(void) {
 	if (g_curCraft->carriedObjectIndex == 0xFFFF) {
-		g_paiContext.aiController->orderScratch.goalProgress[g_paiContext.curOrderCoord.fields.regionIdx]
-															[g_paiContext.curOrderCoord.fields.orderSlot] = 1;
+		g_paiContext.aiController->orderScratch
+			.goalProgress[g_paiContext.curOrderCoord.regionIdx][g_paiContext.curOrderCoord.orderSlot] = 1;
 		return 0;
 	}
 
@@ -6289,8 +6149,7 @@ static char paiman_releasemaneuver(void) {
 			effectiveController->aimPointY = g_paiContext.aiController->aimPointY;
 			effectiveController->aimPointZ = g_paiContext.aiController->aimPointZ;
 			g_paiContext.aiController->orderScratch
-				.goalProgress[g_paiContext.curOrderCoord.fields.regionIdx]
-							 [g_paiContext.curOrderCoord.fields.orderSlot] = 1;
+				.goalProgress[g_paiContext.curOrderCoord.regionIdx][g_paiContext.curOrderCoord.orderSlot] = 1;
 			g_curCraft->pushAccumX = 0;
 			g_curCraft->pushAccumY = 0;
 			g_curCraft->pushAccumZ = 1000;
@@ -6303,11 +6162,10 @@ static char paiman_releasemaneuver(void) {
 }
 // FUNCTION: XWA 0x4B4100
 static char paiman_backupmaneuver(void) {
-	unsigned int variable2 = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-								 .fg
-								 .orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-										 g_paiContext.curOrderCoord.fields.orderSlot]
-								 .variable2;
+	unsigned int variable2 =
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+			.variable2;
 	if (variable2 != 0) {
 		pai_CalcAnglesToAimPoint();
 		if ((unsigned int)trig2_polardistance > 4071 * variable2)
@@ -6352,12 +6210,12 @@ static char paiman_parkmaneuver(void) {
 		case 1:
 			if (g_paiContext.aiController->targetObjIdx == 0xFFFF) {
 				++g_paiContext.aiController->maneuverPhase;
-				g_paiContext.aiController->maneuverTimer = Mission_DecodeOrderTime(
-					g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						.fg
-						.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-								g_paiContext.curOrderCoord.fields.orderSlot]
-						.variable1);
+				g_paiContext.aiController->maneuverTimer =
+					Mission_DecodeOrderTime(g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+												.fg
+												.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+														g_paiContext.curOrderCoord.orderSlot]
+												.variable1);
 				g_paiContext.aiController->maneuverTimer *= 236;
 				g_paiContext.aiController->targetXYAngle = 0;
 				return 0;
@@ -6411,12 +6269,12 @@ static char paiman_parkmaneuver(void) {
 				g_curCraft->pushAccumY = 0;
 				g_curCraft->pushAccumZ = 0;
 				++g_paiContext.aiController->maneuverPhase;
-				g_paiContext.aiController->maneuverTimer = Mission_DecodeOrderTime(
-					g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-						.fg
-						.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-								g_paiContext.curOrderCoord.fields.orderSlot]
-						.variable1);
+				g_paiContext.aiController->maneuverTimer =
+					Mission_DecodeOrderTime(g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+												.fg
+												.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+														g_paiContext.curOrderCoord.orderSlot]
+												.variable1);
 				g_paiContext.aiController->maneuverTimer *= 236;
 				g_paiContext.aiController->targetXYAngle = trig2_xyangle + 0x8000;
 				return 0;
@@ -6535,10 +6393,9 @@ static char paiman_workonmaneuver(void) {
 			g_curCraft->pushAccumZ = 0;
 			++g_paiContext.aiController->maneuverPhase;
 			g_paiContext.aiController->maneuverTimer = Mission_DecodeOrderTime(
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					.fg
-					.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-							g_paiContext.curOrderCoord.fields.orderSlot]
+					.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 					.variable1);
 			g_paiContext.aiController->maneuverTimer *= 236;
 			return 0;
@@ -6549,15 +6406,14 @@ static char paiman_workonmaneuver(void) {
 			++g_paiContext.aiController->maneuverPhase;
 			g_curCraft->aiFlight.turnAccel = 0x4000;
 			++g_paiContext.aiController->orderScratch
-				  .goalProgress[g_paiContext.curOrderCoord.fields.regionIdx]
-							   [g_paiContext.curOrderCoord.fields.orderSlot];
+				  .goalProgress[g_paiContext.curOrderCoord.regionIdx][g_paiContext.curOrderCoord.orderSlot];
 			++g_objectTable[targetObjIdx].mobj->pCraft->aiFlight.orderActionCounter;
 			g_objectTable[targetObjIdx].mobj->pCraft->boardingState = 3;
-			++g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx].outcomeCount[31];
-			if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					.fg.specialCargoCraft != g_curCraft->waveNumber)
+			++g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].outcomeCount[31];
+			if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.specialCargoCraft !=
+				g_curCraft->waveNumber)
 				return 0;
-			g_missionFgStats[g_paiContext.curOrderCoord.fields.flightGroupIdx].specialCargoOutcome[31] = 1;
+			g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].specialCargoOutcome[31] = 1;
 			return 0;
 		case 3: {
 			uint16_t targetXYAngle;

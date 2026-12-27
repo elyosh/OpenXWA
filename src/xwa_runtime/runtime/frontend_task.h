@@ -9,6 +9,8 @@ extern "C" {
 
 int XwaFrontendTask_Init(void);
 void XwaFrontendTask_Shutdown(void);
+void XwaFrontendTask_FreeSurfaces(void);
+void XwaFrontendTask_InitRenderSettings(void);
 void XwaFrontendTask_Tick(void);
 void XwaFrontendTask_ServiceFrameSystems(void);
 void XwaFrontendTask_Pause(void);

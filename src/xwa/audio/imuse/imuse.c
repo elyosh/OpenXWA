@@ -1,8 +1,10 @@
+// FLAGS: XWA /O2 /Og- /Oi-
+
 #include "xwa/audio/imuse/imuse.h"
+#include "xwa_runtime/audio/imuse_platform.h"
 
 #include "aeron/log.h"
 #include "xwa/util/memory.h"
-#include "xwa_runtime/compat/middleware_crt.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -75,7 +77,7 @@ void* g_imDirectSoundDevice;
 // GLOBAL: XWA 0x605680
 int g_imLastHeartbeatMs = -1;
 // GLOBAL: XWA 0x605684
-IM_CROSS_THREAD int g_imBusyCount = 1;
+int g_imBusyCount = 1;
 // GLOBAL: XWA 0x784C70
 ImHostServices* g_imHostServicesPtr;
 // GLOBAL: XWA 0x60539C
@@ -103,27 +105,11 @@ int g_imRunning;
 // GLOBAL: XWA 0x78607C
 int g_imInitialized;
 // GLOBAL: XWA 0x786080
-IM_CROSS_THREAD int g_imHeartbeatGuard;
+int g_imHeartbeatGuard;
 // GLOBAL: XWA 0x786070
 int g_imPauseCount;
 // GLOBAL: XWA 0x785F70
 char g_imLogBuf[256];
-
-#ifdef XWA_MODERN
-/* Managed MCMP streams and raw file handles cast to ImMcmpStream share one
-   type. This tells them apart by comparing addresses with ==, which is well
-   defined for both kinds of handle. */
-static int ImMcmpIsManagedStream(const ImMcmpStream* stream) {
-	size_t i;
-
-	for (i = 0; i < sizeof(g_imMcmpStreams) / sizeof(g_imMcmpStreams[0]); ++i) {
-		if (stream == &g_imMcmpStreams[i]) {
-			return 1;
-		}
-	}
-	return 0;
-}
-#endif
 
 // FUNCTION: XWA 0x585211
 int ImInit(ImHostServices* hostIoCallbacks, ImApiTable* outApiTable) {
@@ -176,9 +162,6 @@ int ImMcmpDecodedSize(const unsigned char* mcmp) {
 	return totalSize;
 }
 
-#ifndef XWA_MODERN
-#pragma function(memcmp)
-#endif
 // FUNCTION: XWA 0x588C36
 int ImDecodeMcmpBlock(char* dst, char* mcmp) {
 	struct {
@@ -200,18 +183,14 @@ int ImDecodeMcmpBlock(char* dst, char* mcmp) {
 		(int)(((unsigned int)(unsigned char)mcmp[7] << 24) | ((unsigned int)(unsigned char)mcmp[8] << 16) |
 			  ((unsigned int)(unsigned char)mcmp[9] << 8) | (unsigned int)(unsigned char)mcmp[10]);
 #endif
-	memcpy_0(dst, mcmp + 36, (size_t)decode.size);
+	memcpy(dst, mcmp + 36, (size_t)decode.size);
 	ImParseSoundHeader(dst, NULL, NULL, NULL, NULL, NULL, &decode.dataSize, NULL, NULL);
 	ImVimaResetState((ImVimaState*)decode.state);
 	ImVimaDecodeBlock((ImVimaState*)decode.state, (int16_t*)(dst + decode.size), mcmp + decode.size + 36,
 					  decode.dataSize);
 	return 0;
 }
-#ifndef XWA_MODERN
-#pragma intrinsic(memcmp)
-#endif
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x58527C
 int ImStartup(void) {
 	ImLog("iMUSE startup!\n");
@@ -414,7 +393,6 @@ int ImHostSeekResource(int resId, int offset, int origin) {
 	return 0;
 }
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x585550
 int ImHostReadResource(int resId, char* buf, unsigned int len) {
 	ImMcmpStream* stream;
@@ -498,11 +476,7 @@ int ImMcmpTell(ImMcmpStream* stream) {
 	ImMcmpStream* mcmpStream;
 
 	mcmpStream = stream;
-#ifdef XWA_MODERN
-	if (!ImMcmpIsManagedStream(mcmpStream)) {
-#else
 	if (mcmpStream < g_imMcmpStreams || mcmpStream >= &g_imMcmpStreams[32]) {
-#endif
 		return g_imHostServicesPtr->tellFile(stream);
 	}
 	return mcmpStream->offset;
@@ -513,11 +487,7 @@ int ImMcmpSeek(ImMcmpStream* stream, int offset, int origin) {
 	ImMcmpStream* mcmpStream;
 
 	mcmpStream = stream;
-#ifdef XWA_MODERN
-	if (!ImMcmpIsManagedStream(mcmpStream)) {
-#else
 	if (mcmpStream < g_imMcmpStreams || mcmpStream >= &g_imMcmpStreams[32]) {
-#endif
 		return g_imHostServicesPtr->seekFile(stream, offset, origin);
 	}
 
@@ -552,30 +522,6 @@ int ImMcmpOffsetToBlock(ImMcmpStream* stream, unsigned int offset) {
 	}
 	return (int)(block - stream->blockStartOffset);
 }
-
-#ifndef XWA_MODERN
-typedef void(__stdcall* ImMcmpCriticalSectionFn)(ImCriticalSection* critSec);
-ImMcmpCriticalSectionFn InitializeCriticalSection;
-ImMcmpCriticalSectionFn EnterCriticalSection;
-ImMcmpCriticalSectionFn LeaveCriticalSection;
-#define ImMcmpInitializeCriticalSection InitializeCriticalSection
-#define ImMcmpEnterCriticalSection EnterCriticalSection
-#define ImMcmpLeaveCriticalSection LeaveCriticalSection
-#else
-#define ImMcmpInitializeCriticalSection ImPlatformCsInit
-#define ImMcmpEnterCriticalSection ImPlatformCsEnter
-#define ImMcmpLeaveCriticalSection ImPlatformCsLeave
-#endif
-
-#ifdef XWA_MODERN
-static unsigned int ImReadBE32Unaligned(const unsigned char* p) {
-	return ((unsigned int)p[0] << 24) | ((unsigned int)p[1] << 16) | ((unsigned int)p[2] << 8) | p[3];
-}
-#endif
-
-#ifndef XWA_MODERN
-#pragma function(memcmp)
-#endif
 
 // FUNCTION: XWA 0x5857F6
 ImMcmpStream* ImResFopen(char* path, const char* mode) {
@@ -615,11 +561,11 @@ ImMcmpStream* ImResFopen(char* path, const char* mode) {
 	}
 
 	if (!g_imMcmpCsInitialized) {
-		ImMcmpInitializeCriticalSection(&g_imMcmpCritSec);
+		InitializeCriticalSection(&g_imMcmpCritSec);
 		g_imMcmpCsInitialized = 1;
 	}
 
-	ImMcmpEnterCriticalSection(&g_imMcmpCritSec);
+	EnterCriticalSection(&g_imMcmpCritSec);
 	openContext.index = g_imMcmpStreamCursor;
 	for (;;) {
 		if (g_imMcmpStreams[openContext.index].file && (openContext.index + 1) % 32 != g_imMcmpStreamCursor) {
@@ -635,7 +581,7 @@ ImMcmpStream* ImResFopen(char* path, const char* mode) {
 
 	openContext.stream = &g_imMcmpStreams[openContext.index];
 	g_imMcmpStreamCursor = openContext.index;
-	ImMcmpLeaveCriticalSection(&g_imMcmpCritSec);
+	LeaveCriticalSection(&g_imMcmpCritSec);
 
 	openContext.stream->file = openContext.file;
 	openContext.stream->offset = 0;
@@ -692,28 +638,18 @@ ImMcmpStream* ImResFopen(char* path, const char* mode) {
 		}
 		openContext.stream->blockCodec[openContext.index] = (char*)openContext.textCursor;
 
-#ifdef XWA_MODERN
-		openContext.value = ImReadBE32Unaligned(openContext.tableCursor);
-		openContext.tableCursor += 4;
-#else
 		openContext.value = *(unsigned int*)openContext.tableCursor;
 		openContext.tableCursor += 4;
 		openContext.value = (openContext.value >> 24) | ((openContext.value >> 8) & 0xff00) |
 							((openContext.value & 0xff00) << 8) | (openContext.value << 24);
-#endif
 		openContext.stream->blockDecodedSize[openContext.index] = (int)openContext.value;
 		openContext.stream->blockStartOffset[openContext.index] = openContext.totalDecodedSize;
 		openContext.totalDecodedSize += (int)openContext.value;
 
-#ifdef XWA_MODERN
-		openContext.value = ImReadBE32Unaligned(openContext.tableCursor);
-		openContext.tableCursor += 4;
-#else
 		openContext.value = *(unsigned int*)openContext.tableCursor;
 		openContext.tableCursor += 4;
 		openContext.value = (openContext.value >> 24) | ((openContext.value >> 8) & 0xff00) |
 							((openContext.value & 0xff00) << 8) | (openContext.value << 24);
-#endif
 		openContext.stream->blockCompressedSize[openContext.index] = (int)openContext.value;
 		openContext.stream->blockFileOffset[openContext.index] = (int)openContext.dataFileOffset;
 		openContext.dataFileOffset += openContext.value;
@@ -733,19 +669,12 @@ ImMcmpStream* ImResFopen(char* path, const char* mode) {
 	return openContext.stream;
 }
 
-#ifndef XWA_MODERN
-#pragma intrinsic(memcmp)
-#endif
 
 // FUNCTION: XWA 0x585D81
 int ImMcmpClose(ImMcmpStream* stream) {
 	void* file;
 
-#ifdef XWA_MODERN
-	if (!ImMcmpIsManagedStream(stream)) {
-#else
 	if (stream < g_imMcmpStreams || stream >= &g_imMcmpStreams[32]) {
-#endif
 		return g_imHostServicesPtr->closeFile(stream);
 	}
 
@@ -768,11 +697,6 @@ int ImMcmpClose(ImMcmpStream* stream) {
 	return 0;
 }
 
-#ifndef XWA_MODERN
-#pragma function(memcmp)
-#pragma function(memcpy)
-#pragma function(strcmp)
-#endif
 // FUNCTION: XWA 0x585E64
 unsigned int ImMcmpRead(ImMcmpStream* stream, char* dst, unsigned int count) {
 	unsigned int decodeCopySize;
@@ -788,11 +712,7 @@ unsigned int ImMcmpRead(ImMcmpStream* stream, char* dst, unsigned int count) {
 
 	localStream = stream;
 	out = dst;
-#ifdef XWA_MODERN
-	if (!ImMcmpIsManagedStream(localStream)) {
-#else
 	if (localStream < g_imMcmpStreams || localStream >= &g_imMcmpStreams[32]) {
-#endif
 		fallbackCount = g_imHostServicesPtr->readFile(stream, dst, count);
 		return fallbackCount;
 	}
@@ -877,10 +797,6 @@ unsigned int ImMcmpRead(ImMcmpStream* stream, char* dst, unsigned int count) {
 	localStream->offset += (int)count;
 	return count;
 }
-#ifndef XWA_MODERN
-#pragma intrinsic(memcmp)
-#pragma intrinsic(memcpy)
-#endif
 
 // FUNCTION: XWA 0x586380
 int ImInitializeScript(ImHostLoadResourceFn loadFn, ImHostFreeResourceFn freeFn,
@@ -900,7 +816,6 @@ int ImRestoreScript(int* buf) { return ImScriptCommand(3, buf); }
 // FUNCTION: XWA 0x5863E9
 int ImRefreshScript(void) { return ImScriptCommand(4); }
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x586450
 int ImInitSubsystems(void) {
 	if (g_imInitialized) {
@@ -912,7 +827,7 @@ int ImInitSubsystems(void) {
 	g_imVolDuckClockAccum = 0;
 	if (!ImGroupsInit() && !ImFadesInit() && !ImTriggersInit() && !ImTracksInit()) {
 		IM_ATOMIC_STORE(g_imBusyCount, 0);
-		g_imHeartbeatGuard = 0;
+		IM_ATOMIC_STORE(g_imHeartbeatGuard, 0);
 		g_imPauseCount = 0;
 		g_imInitialized = 1;
 		ImLog("Initialization complete...");
@@ -969,9 +884,6 @@ int ImResume(void) {
 // FUNCTION: XWA 0x5866F3
 int ImSetVolume(unsigned int group, unsigned int value) { return ImSetGroupVol(group, (int)value); }
 
-#ifndef XWA_MODERN
-#pragma function(memcmp)
-#endif
 // FUNCTION: XWA 0x586708
 int ImStartSound(unsigned int soundId, int priority) {
 	int result;
@@ -988,9 +900,6 @@ int ImStartSound(unsigned int soundId, int priority) {
 	}
 	return result;
 }
-#ifndef XWA_MODERN
-#pragma intrinsic(memcmp)
-#endif
 
 // FUNCTION: XWA 0x586A95
 int ImStartStream(int soundId, int priority, int param) {
@@ -1033,7 +942,7 @@ int ImCommandDispatch(int command, ...) {
 	va_list args;
 	int result;
 #else
-	int* args;
+	intptr_t* args;
 #endif
 
 	if (!g_imInitialized) {
@@ -1042,7 +951,7 @@ int ImCommandDispatch(int command, ...) {
 	}
 
 #ifndef XWA_MODERN
-	args = &command;
+	args = (intptr_t*)&command;
 	args += 10;
 
 	switch (command) {
@@ -1570,7 +1479,7 @@ int ImSaveFades(void* buf, unsigned int bufSize) {
 
 // FUNCTION: XWA 0x58D792
 int ImRestoreFades(void* buf) {
-	memcpy_0(g_imFades, buf, sizeof(g_imFades));
+	memcpy(g_imFades, buf, sizeof(g_imFades));
 	g_imFadesActive = 1;
 	return (int)sizeof(g_imFades);
 }
@@ -1684,11 +1593,6 @@ void ImProcessFades(void) {
 	}
 }
 
-#ifndef XWA_MODERN
-#pragma function(memset)
-#pragma function(strlen)
-#pragma function(strcpy)
-#endif
 
 // FUNCTION: XWA 0x58C9F0
 int ImTriggersInit(void) {
@@ -1708,8 +1612,8 @@ int ImRestoreTriggers(void* buf) {
 
 	sizes.markerTriggers = (int)sizeof(g_imMarkerTriggers);
 	sizes.triggers = (int)sizeof(g_imTriggers);
-	memcpy_0(g_imMarkerTriggers, buf, (size_t)sizes.markerTriggers);
-	memcpy_0(g_imTriggers, (char*)buf + sizes.markerTriggers, (size_t)sizes.triggers);
+	memcpy(g_imMarkerTriggers, buf, (size_t)sizes.markerTriggers);
+	memcpy(g_imTriggers, (char*)buf + sizes.markerTriggers, (size_t)sizes.triggers);
 	g_imTriggersActive = 1;
 	return sizes.markerTriggers + sizes.triggers;
 }
@@ -2131,7 +2035,7 @@ int ImRestoreDispatch(void* buf) {
 	} clear;
 
 	clear.zone = g_imStreamZones;
-	memcpy_0(g_imDispatchPool, buf, sizeof(g_imDispatchPool));
+	memcpy(g_imDispatchPool, buf, sizeof(g_imDispatchPool));
 	for (clear.index = 0; clear.index < g_imLargeBufCount; ++clear.index) {
 		g_imLargeBufFlags[clear.index] = 0;
 	}

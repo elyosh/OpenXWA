@@ -1,36 +1,14 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_input.h"
 
 #include "aeron/compat/mmsystem.h"
 #include "xwa/config/game_config.h"
+#include "xwa/frontend/frontend_state.h"
 
+#include <stddef.h>
 #include <string.h>
 
-typedef MMRESULT(AERON_WINMMAPI* JoyGetPosExFunc)(uint32_t deviceId, JOYINFOEX* joyInfo);
-typedef MMRESULT(AERON_WINMMAPI* JoyGetDevCapsFunc)(uint32_t deviceId, JOYCAPSA* joyCaps,
-													uint32_t joyCapsSize);
-typedef uint32_t(AERON_WINMMAPI* JoyGetNumDevsFunc)(void);
-
-// GLOBAL: XWA 0x5A92A4
-JoyGetPosExFunc g_joyGetPosEx = joyGetPosEx;
-// GLOBAL: XWA 0x5A92A8
-JoyGetDevCapsFunc g_joyGetDevCaps = joyGetDevCapsA;
-// GLOBAL: XWA 0x5A92B4
-JoyGetNumDevsFunc g_joyGetNumDevs = joyGetNumDevs;
-
-// GLOBAL: XWA 0x9F6888
-int g_mouseInputGate = 0;
-// GLOBAL: XWA 0x9F6884
-MouseClickLatch g_mouseClickLatch;
-// GLOBAL: XWA 0x9F6F83
-int g_charReadIdx = 0;
-// GLOBAL: XWA 0x9F6F7F
-int g_charWriteIdx = 0;
-// GLOBAL: XWA 0x9F6B7F
-unsigned char g_charRingBuffer[1024];
-// GLOBAL: XWA 0x9F697F
-unsigned char KeyState[256];
-// GLOBAL: XWA 0x9F688C
-JoystickFrontendState g_joystickState;
 // GLOBAL: XWA 0x781E68
 int g_joystickDetectionCached;
 // GLOBAL: XWA 0x781E6C
@@ -40,8 +18,6 @@ int g_joystickActive;
 // GLOBAL: XWA 0x781E74
 int g_joyDeviceIndex;
 
-/* Frontend joystick calibration/state, populated by Joystick_InitDevices and polled
- * by Joystick_UpdateState (WinMM slots 0/1). */
 /* Flight joystick calibration, populated/polled by Joystick_PollRawAxes. */
 // GLOBAL: XWA 0x7733A0
 int g_joyCalibrated[2];
@@ -90,124 +66,121 @@ unsigned char g_joyInvertY;
 
 // FUNCTION: XWA 0x558170
 int FrontendMouse_SetInputGate(int gateId) {
-	g_mouseInputGate = gateId;
+	g_frontState.mouseInputGate = gateId;
 	return 1;
 }
 
 // FUNCTION: XWA 0x558180
 int FrontendMouse_ClearInputGate(void) {
-	g_mouseInputGate = 0;
+	g_frontState.mouseInputGate = 0;
 	return 1;
 }
 
 // FUNCTION: XWA 0x558190
 int FrontendMouse_GetLeftDown(void) {
-	if (g_mouseInputGate) {
+	if (g_frontState.mouseInputGate) {
 		return 0;
 	}
 
-	return g_mouseLeftDown;
+	return g_frontState.mouseLeftDown;
 }
 
 // FUNCTION: XWA 0x5581B0
 int FrontendMouse_GetRightDown(void) {
-	if (g_mouseInputGate) {
+	if (g_frontState.mouseInputGate) {
 		return 0;
 	}
 
-	return g_mouseRightDown;
+	return g_frontState.mouseRightDown;
 }
 
 // FUNCTION: XWA 0x5581D0
 int FrontendMouse_GetLeftClick(void) {
-	if (g_mouseInputGate) {
+	if (g_frontState.mouseInputGate) {
 		return 0;
 	}
 
-	return g_mouseClickLatch.leftClick;
+	return g_frontState.mouseClickLatch.leftClick;
 }
 
 // FUNCTION: XWA 0x5581F0
 int FrontendMouse_GetRightClick(void) {
-	if (g_mouseInputGate) {
+	if (g_frontState.mouseInputGate) {
 		return 0;
 	}
 
-	return g_mouseClickLatch.rightClick;
+	return g_frontState.mouseClickLatch.rightClick;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x558210
 int FrontendMouse_GetLeftClickFor(int gateId) {
-	if (g_mouseInputGate == gateId || !g_mouseInputGate) {
-		return g_mouseClickLatch.leftClick;
+	if (g_frontState.mouseInputGate == gateId || !g_frontState.mouseInputGate) {
+		return g_frontState.mouseClickLatch.leftClick;
 	}
 
 	return 0;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x558230
 int FrontendMouse_GetRightClickFor(int gateId) {
-	if (g_mouseInputGate == gateId || !g_mouseInputGate) {
-		return g_mouseClickLatch.rightClick;
+	if (g_frontState.mouseInputGate == gateId || !g_frontState.mouseInputGate) {
+		return g_frontState.mouseClickLatch.rightClick;
 	}
 
 	return 0;
 }
 
 // FUNCTION: XWA 0x558250
-int FrontendMouse_IsGateOwner(int gateId) { return g_mouseInputGate == gateId; }
+int FrontendMouse_IsGateOwner(int gateId) { return g_frontState.mouseInputGate == gateId; }
 
 // FUNCTION: XWA 0x558270
-int FrontendMouse_IsGateOpen(void) { return g_mouseInputGate == 0; }
+int FrontendMouse_IsGateOpen(void) { return g_frontState.mouseInputGate == 0; }
 
 // FUNCTION: XWA 0x558280
 int FrontendMouse_ClearClicks(void) {
-	g_mouseClickLatch.leftClick = 0;
-	g_mouseClickLatch.rightClick = 0;
+	g_frontState.mouseClickLatch.leftClick = 0;
+	g_frontState.mouseClickLatch.rightClick = 0;
 	return 1;
 }
 
 // FUNCTION: XWA 0x5582A0
 int FrontendMouse_GetLeftDblClick(void) {
-	if (g_mouseInputGate) {
+	if (g_frontState.mouseInputGate) {
 		return 0;
 	}
 
-	return g_mouseClickLatch.leftDblClick;
+	return g_frontState.mouseClickLatch.leftDblClick;
 }
 
 // FUNCTION: XWA 0x5582C0
 int FrontendMouse_GetRightDblClick(void) {
-	if (g_mouseInputGate) {
+	if (g_frontState.mouseInputGate) {
 		return 0;
 	}
 
-	return g_mouseClickLatch.rightDblClick;
+	return g_frontState.mouseClickLatch.rightDblClick;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x55B570
 char Keyboard_PeekChar(void) {
-	if (g_charReadIdx == g_charWriteIdx) {
+	if (g_frontState.charReadIdx == g_frontState.charWriteIdx) {
 		return 0;
 	}
 
-	return (char)g_charRingBuffer[g_charReadIdx];
+	return (char)g_frontState.charRingBuffer[g_frontState.charReadIdx];
 }
 
 // FUNCTION: XWA 0x55B4F0
 char Keyboard_DequeueChar(void) {
 	char result;
 
-	if (g_charReadIdx == g_charWriteIdx) {
+	if (g_frontState.charReadIdx == g_frontState.charWriteIdx) {
 		return 0;
 	}
 
-	result = (char)g_charRingBuffer[g_charReadIdx++];
-	if (g_charReadIdx == 1024) {
-		g_charReadIdx = 0;
+	result = (char)g_frontState.charRingBuffer[g_frontState.charReadIdx++];
+	if (g_frontState.charReadIdx == 1024) {
+		g_frontState.charReadIdx = 0;
 	}
 
 	return result;
@@ -217,14 +190,14 @@ char Keyboard_DequeueChar(void) {
 int Keyboard_DiscardChar(void) {
 	int nextIndex;
 
-	if (g_charReadIdx == g_charWriteIdx) {
+	if (g_frontState.charReadIdx == g_frontState.charWriteIdx) {
 		return 0;
 	}
 
-	nextIndex = g_charReadIdx + 1;
-	g_charReadIdx = nextIndex;
+	nextIndex = g_frontState.charReadIdx + 1;
+	g_frontState.charReadIdx = nextIndex;
 	if (nextIndex == 1024) {
-		g_charReadIdx = 0;
+		g_frontState.charReadIdx = 0;
 	}
 
 	return 1;
@@ -232,8 +205,8 @@ int Keyboard_DiscardChar(void) {
 
 // FUNCTION: XWA 0x55B590
 int Keyboard_FlushCharBuffer(void) {
-	g_charReadIdx = 0;
-	g_charWriteIdx = 0;
+	g_frontState.charReadIdx = 0;
+	g_frontState.charWriteIdx = 0;
 	return 1;
 }
 
@@ -242,7 +215,7 @@ unsigned int Joystick_GetDeviceId(int joySlot) {
 	if (joySlot > 2) {
 		return 0;
 	}
-	return g_joystickState.deviceIds[joySlot];
+	return g_frontState.joyDeviceIds[joySlot];
 }
 
 // FUNCTION: XWA 0x540D40
@@ -255,40 +228,40 @@ int Joystick_InitDevices(void) {
 	int matchIdx;
 	int dev;
 
-	numDevs = (int)g_joyGetNumDevs();
+	numDevs = (int)joyGetNumDevs();
 	if (!numDevs) {
 		return 0;
 	}
-	g_joystickState.initFlags[1] = 1;
-	g_joystickState.initFlags[0] = 1;
-	g_joystickState.present[1] = 0;
-	g_joystickState.present[0] = 0;
+	g_frontState.joystickInitFlags[1] = 1;
+	g_frontState.joystickInitFlags[0] = 1;
+	g_frontState.joystickPresent[1] = 0;
+	g_frontState.joystickPresent[0] = 0;
 
-	/* First pass: honor g_joystickState.preferredId (use the Nth detected device). */
+	/* First pass: honor g_frontState.joystickPreferredId (use the Nth detected device). */
 	initializedCount = 0;
 	slot = 0;
 	matchIdx = 0;
 	for (dev = 0; dev < numDevs; ++dev) {
-		if (!g_joyGetDevCaps((uint32_t)dev, &joyCaps, sizeof(joyCaps))) {
+		if (!joyGetDevCapsA((uint32_t)dev, &joyCaps, sizeof(joyCaps))) {
 			++matchIdx;
-			if (!g_joystickState.preferredId || matchIdx == g_joystickState.preferredId) {
-				g_joystickState.buttonCount[slot] = (unsigned char)joyCaps.wNumButtons;
-				g_joystickState.hasPov[slot] = (joyCaps.wCaps & JOYCAPS_HASPOV) != 0;
+			if (!g_frontState.joystickPreferredId || matchIdx == g_frontState.joystickPreferredId) {
+				g_frontState.joystickButtonCount[slot] = (unsigned char)joyCaps.wNumButtons;
+				g_frontState.joystickHasPov[slot] = (joyCaps.wCaps & JOYCAPS_HASPOV) != 0;
 				joyInfo.dwSize = sizeof(joyInfo);
 				joyInfo.dwFlags = JOY_RETURNX | JOY_RETURNY | JOY_RETURNBUTTONS | JOY_RETURNCENTERED;
-				if (!g_joyGetPosEx((uint32_t)dev, &joyInfo)) {
-					g_joystickState.calibration.xMin[slot] = joyCaps.wXmin;
-					g_joystickState.calibration.xMax[slot] = joyCaps.wXmax;
-					g_joystickState.calibration.yMin[slot] = joyCaps.wYmin;
-					g_joystickState.calibration.yMax[slot] = joyCaps.wYmax;
-					g_joystickState.calibration.xCenter[slot] = joyInfo.dwXpos;
-					g_joystickState.calibration.yCenter[slot] = joyInfo.dwYpos;
-					g_joystickState.calibration.xNegativeScale[slot] = (joyInfo.dwXpos - joyCaps.wXmin) / 255;
-					g_joystickState.calibration.xPositiveScale[slot] = (joyCaps.wXmax - joyInfo.dwXpos) / 255;
-					g_joystickState.calibration.yNegativeScale[slot] = (joyInfo.dwYpos - joyCaps.wYmin) / 255;
-					g_joystickState.calibration.yPositiveScale[slot] = (joyCaps.wYmax - joyInfo.dwYpos) / 255;
-					g_joystickState.deviceIds[slot] = (unsigned int)dev;
-					g_joystickState.present[slot] = 1;
+				if (!joyGetPosEx((uint32_t)dev, &joyInfo)) {
+					g_frontState.joystickXMin[slot] = joyCaps.wXmin;
+					g_frontState.joystickXMax[slot] = joyCaps.wXmax;
+					g_frontState.joystickYMin[slot] = joyCaps.wYmin;
+					g_frontState.joystickYMax[slot] = joyCaps.wYmax;
+					g_frontState.joystickXCenter[slot] = joyInfo.dwXpos;
+					g_frontState.joystickYCenter[slot] = joyInfo.dwYpos;
+					g_frontState.joystickXNegativeScale[slot] = (joyInfo.dwXpos - joyCaps.wXmin) / 255;
+					g_frontState.joystickXPositiveScale[slot] = (joyCaps.wXmax - joyInfo.dwXpos) / 255;
+					g_frontState.joystickYNegativeScale[slot] = (joyInfo.dwYpos - joyCaps.wYmin) / 255;
+					g_frontState.joystickYPositiveScale[slot] = (joyCaps.wYmax - joyInfo.dwYpos) / 255;
+					g_frontState.joyDeviceIds[slot] = (unsigned int)dev;
+					g_frontState.joystickPresent[slot] = 1;
 					++initializedCount;
 					if (++slot >= 2) {
 						break;
@@ -303,24 +276,24 @@ int Joystick_InitDevices(void) {
 		initializedCount = 0;
 		slot = 0;
 		for (dev = 0; dev < numDevs; ++dev) {
-			if (!g_joyGetDevCaps((uint32_t)dev, &joyCaps, sizeof(joyCaps))) {
-				g_joystickState.buttonCount[slot] = (unsigned char)joyCaps.wNumButtons;
-				g_joystickState.hasPov[slot] = (joyCaps.wCaps & JOYCAPS_HASPOV) != 0;
+			if (!joyGetDevCapsA((uint32_t)dev, &joyCaps, sizeof(joyCaps))) {
+				g_frontState.joystickButtonCount[slot] = (unsigned char)joyCaps.wNumButtons;
+				g_frontState.joystickHasPov[slot] = (joyCaps.wCaps & JOYCAPS_HASPOV) != 0;
 				joyInfo.dwSize = sizeof(joyInfo);
 				joyInfo.dwFlags = JOY_RETURNX | JOY_RETURNY | JOY_RETURNBUTTONS | JOY_RETURNCENTERED;
-				if (!g_joyGetPosEx((uint32_t)dev, &joyInfo)) {
-					g_joystickState.calibration.xMin[slot] = joyCaps.wXmin;
-					g_joystickState.calibration.xMax[slot] = joyCaps.wXmax;
-					g_joystickState.calibration.yMin[slot] = joyCaps.wYmin;
-					g_joystickState.calibration.yMax[slot] = joyCaps.wYmax;
-					g_joystickState.calibration.xCenter[slot] = joyInfo.dwXpos;
-					g_joystickState.calibration.yCenter[slot] = joyInfo.dwYpos;
-					g_joystickState.calibration.xNegativeScale[slot] = (joyInfo.dwXpos - joyCaps.wXmin) / 255;
-					g_joystickState.calibration.xPositiveScale[slot] = (joyCaps.wXmax - joyInfo.dwXpos) / 255;
-					g_joystickState.calibration.yNegativeScale[slot] = (joyInfo.dwYpos - joyCaps.wYmin) / 255;
-					g_joystickState.calibration.yPositiveScale[slot] = (joyCaps.wYmax - joyInfo.dwYpos) / 255;
-					g_joystickState.deviceIds[slot] = (unsigned int)dev;
-					g_joystickState.present[slot] = 1;
+				if (!joyGetPosEx((uint32_t)dev, &joyInfo)) {
+					g_frontState.joystickXMin[slot] = joyCaps.wXmin;
+					g_frontState.joystickXMax[slot] = joyCaps.wXmax;
+					g_frontState.joystickYMin[slot] = joyCaps.wYmin;
+					g_frontState.joystickYMax[slot] = joyCaps.wYmax;
+					g_frontState.joystickXCenter[slot] = joyInfo.dwXpos;
+					g_frontState.joystickYCenter[slot] = joyInfo.dwYpos;
+					g_frontState.joystickXNegativeScale[slot] = (joyInfo.dwXpos - joyCaps.wXmin) / 255;
+					g_frontState.joystickXPositiveScale[slot] = (joyCaps.wXmax - joyInfo.dwXpos) / 255;
+					g_frontState.joystickYNegativeScale[slot] = (joyInfo.dwYpos - joyCaps.wYmin) / 255;
+					g_frontState.joystickYPositiveScale[slot] = (joyCaps.wYmax - joyInfo.dwYpos) / 255;
+					g_frontState.joyDeviceIds[slot] = (unsigned int)dev;
+					g_frontState.joystickPresent[slot] = 1;
 					++initializedCount;
 					if (++slot >= 2) {
 						break;
@@ -330,17 +303,6 @@ int Joystick_InitDevices(void) {
 		}
 	}
 	return initializedCount != 0;
-}
-
-void Joystick_ReinitializeDevices(void) {
-	memset(&g_joystickState, 0, sizeof(g_joystickState));
-	memset(g_joyCalibrated, 0, sizeof(g_joyCalibrated));
-	memset(g_joyDeviceId, 0, sizeof(g_joyDeviceId));
-	g_joystickDetectionCached = 0;
-	g_joystickDetectionProbeInProgress = 0;
-	g_joystickActive = 0;
-	g_joyDeviceIndex = 0;
-	Joystick_InitDevices();
 }
 
 // FUNCTION: XWA 0x541050
@@ -353,45 +315,45 @@ void Joystick_UpdateState(int joySlot) {
 	unsigned int buttonMask;
 	int buttonIdx;
 
-	if (joySlot > 1 || !g_joystickState.present[joySlot]) {
+	if (joySlot > 1 || !g_frontState.joystickPresent[joySlot]) {
 		return;
 	}
-	deviceId = g_joystickState.deviceIds[joySlot];
+	deviceId = g_frontState.joyDeviceIds[joySlot];
 	pji.dwSize = sizeof(pji);
 	pji.dwFlags = JOY_RETURNX | JOY_RETURNY | JOY_RETURNBUTTONS | JOY_RETURNPOV | JOY_RETURNCENTERED;
-	g_joyGetPosEx(deviceId, &pji);
+	joyGetPosEx(deviceId, &pji);
 
-	axisDeltaX = (int)pji.dwXpos - (int)g_joystickState.calibration.xCenter[joySlot];
-	axisDeltaY = (int)pji.dwYpos - (int)g_joystickState.calibration.yCenter[joySlot];
+	axisDeltaX = (int)pji.dwXpos - (int)g_frontState.joystickXCenter[joySlot];
+	axisDeltaY = (int)pji.dwYpos - (int)g_frontState.joystickYCenter[joySlot];
 	if (axisDeltaX > 1000 || axisDeltaX < -1000) {
-		g_joystickState.axisX[joySlot] =
-			axisDeltaX < 0 ? axisDeltaX / g_joystickState.calibration.xNegativeScale[joySlot]
-						   : axisDeltaX / g_joystickState.calibration.xPositiveScale[joySlot];
+		g_frontState.joystickAxisX[joySlot] = axisDeltaX < 0
+												  ? axisDeltaX / g_frontState.joystickXNegativeScale[joySlot]
+												  : axisDeltaX / g_frontState.joystickXPositiveScale[joySlot];
 	} else {
-		g_joystickState.axisX[joySlot] = 0;
+		g_frontState.joystickAxisX[joySlot] = 0;
 	}
 	if (axisDeltaY > 1000 || axisDeltaY < -1000) {
-		g_joystickState.axisY[joySlot] =
-			axisDeltaY < 0 ? axisDeltaY / g_joystickState.calibration.yNegativeScale[joySlot]
-						   : axisDeltaY / g_joystickState.calibration.yPositiveScale[joySlot];
+		g_frontState.joystickAxisY[joySlot] = axisDeltaY < 0
+												  ? axisDeltaY / g_frontState.joystickYNegativeScale[joySlot]
+												  : axisDeltaY / g_frontState.joystickYPositiveScale[joySlot];
 	} else {
-		g_joystickState.axisY[joySlot] = 0;
+		g_frontState.joystickAxisY[joySlot] = 0;
 	}
 
 	dwButtons = pji.dwButtons;
 	buttonMask = 1;
 	for (buttonIdx = 0; buttonIdx < 32; ++buttonIdx) {
-		g_joystickState.buttons.released[32 * joySlot + buttonIdx] =
-			(dwButtons & buttonMask) == 0 && g_joystickState.buttons.held[32 * joySlot + buttonIdx] == 1;
-		g_joystickState.buttons.held[32 * joySlot + buttonIdx] = (dwButtons & buttonMask) != 0;
+		g_frontState.joystickButtonReleased[32 * joySlot + buttonIdx] =
+			(dwButtons & buttonMask) == 0 && g_frontState.joystickButtonHeld[32 * joySlot + buttonIdx] == 1;
+		g_frontState.joystickButtonHeld[32 * joySlot + buttonIdx] = (dwButtons & buttonMask) != 0;
 		buttonMask <<= 1;
 	}
 
-	if (g_joystickState.hasPov[joySlot]) {
+	if (g_frontState.joystickHasPov[joySlot]) {
 		if (pji.dwPOV == JOY_POVCENTERED) {
-			g_joystickState.povDirection[joySlot] = 0;
+			g_frontState.joystickPovDirection[joySlot] = 0;
 		} else {
-			g_joystickState.povDirection[joySlot] = (unsigned char)(pji.dwPOV / 0x2328u) + 1;
+			g_frontState.joystickPovDirection[joySlot] = (unsigned char)(pji.dwPOV / 0x2328u) + 1;
 		}
 	}
 }
@@ -578,10 +540,10 @@ int Keyboard_BufferContains(char ch) {
 	int index;
 	int writeIdx;
 
-	index = g_charReadIdx;
-	writeIdx = g_charWriteIdx;
+	index = g_frontState.charReadIdx;
+	writeIdx = g_frontState.charWriteIdx;
 	while (index != writeIdx) {
-		if (g_charRingBuffer[index] == (unsigned char)ch) {
+		if (g_frontState.charRingBuffer[index] == (unsigned char)ch) {
 			return 1;
 		}
 		++index;
@@ -593,16 +555,16 @@ int Keyboard_BufferContains(char ch) {
 }
 
 // FUNCTION: XWA 0x55B4D0
-int Keyboard_IsKeyDown(unsigned char virtualKey) { return KeyState[virtualKey] >> 7; }
+int Keyboard_IsKeyDown(unsigned char virtualKey) { return g_frontState.keyState[virtualKey] >> 7; }
 
 // FUNCTION: XWA 0x541030
 int Joystick_GetCount(void) {
 	int result = 0;
 
-	if (g_joystickState.present[0]) {
+	if (g_frontState.joystickPresent[0]) {
 		result = 1;
 	}
-	if (g_joystickState.present[1]) {
+	if (g_frontState.joystickPresent[1]) {
 		++result;
 	}
 	return result;
@@ -614,7 +576,7 @@ int Joystick_GetButtonCount(int joySlot) {
 		return 0;
 	}
 
-	return g_joystickState.buttonCount[joySlot];
+	return g_frontState.joystickButtonCount[joySlot];
 }
 
 // FUNCTION: XWA 0x541200
@@ -623,7 +585,7 @@ int Joystick_HasPov(int joySlot) {
 		return 0;
 	}
 
-	return g_joystickState.hasPov[joySlot];
+	return g_frontState.joystickHasPov[joySlot];
 }
 
 // FUNCTION: XWA 0x5411E0
@@ -632,18 +594,18 @@ int Joystick_GetPovDirection(int joySlot) {
 		return 0;
 	}
 
-	return g_joystickState.povDirection[joySlot];
+	return g_frontState.joystickPovDirection[joySlot];
 }
 
 // FUNCTION: XWA 0x5411B0
 int Joystick_GetFirstPressedButton(int joySlot) {
 	int buttonIdx;
 
-	if (joySlot > 1 || !g_joystickState.present[joySlot]) {
+	if (joySlot > 1 || !g_frontState.joystickPresent[joySlot]) {
 		return -1;
 	}
 	for (buttonIdx = 0; buttonIdx < 32; ++buttonIdx) {
-		if (g_joystickState.buttons.held[32 * joySlot + buttonIdx]) {
+		if (g_frontState.joystickButtonHeld[32 * joySlot + buttonIdx]) {
 			return buttonIdx;
 		}
 	}

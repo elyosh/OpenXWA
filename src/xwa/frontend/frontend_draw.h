@@ -12,15 +12,7 @@ enum {
 };
 
 extern unsigned char* g_drawSurfacePtr;
-extern int g_drawSurfacePitch;
 extern int g_savedDrawSurfacePitch;
-extern int g_clipMinX;
-extern int g_clipMaxX;
-extern int g_clipMinY;
-extern int g_clipMaxY;
-extern FrontendRect g_dirtyRects[FRONTEND_DRAW_MAX_DIRTY_RECTS];
-extern int g_dirtyRectCount;
-extern int g_dirtyRectOverflow;
 
 void FrontendDraw_RectAssign(FrontendRect* rc, int left, int top, int right, int bottom);
 void FrontendDraw_RectCopy(FrontendRect* dst, const FrontendRect* src);

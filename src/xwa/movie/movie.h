@@ -35,9 +35,6 @@ int Movie_LoadSubtitles(AeronVfsRoot root, const char* moviePath);
 #else
 int Movie_LoadSubtitles(const char* moviePath);
 #endif
-#ifdef XWA_MODERN
-void Movie_FreeSubtitles(void);
-#endif
 int Movie_DrawSubtitlesForCurrentFrame(void);
 
 #ifdef __cplusplus

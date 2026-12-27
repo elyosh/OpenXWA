@@ -1000,7 +1000,7 @@ typedef struct CraftFileNames {
 	size_t count;
 } CraftFileNames;
 
-static int CraftDefinitions_CollectFile(void* userdata, const XwaFileEntry* entry) {
+static int CraftDefinitions_CollectFile(void* userdata, const AeronVfsEntry* entry) {
 	CraftFileNames* list = (CraftFileNames*)userdata;
 	char** grown;
 
@@ -1773,11 +1773,9 @@ void XwaCraftDefinitions_ApplyNames(void) {
 		const int record = names->record;
 
 		if (names->shortName != NULL) {
-			g_strSpeciesNames[record] = names->shortName;
 			g_modelDefs[record].shortName = names->shortName;
 		}
 		if (names->longName != NULL) {
-			g_strSpeciesNamesLong[record] = names->longName;
 			g_modelDefs[record].longName = names->longName;
 		}
 		if (names->plural != NULL) {

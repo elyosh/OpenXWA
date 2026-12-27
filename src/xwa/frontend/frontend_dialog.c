@@ -1,10 +1,11 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_dialog.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/concourse_layout.h"
 #include "xwa_runtime/input/vr_keyboard.h"
 #endif
 
-#include "xwa/assets/string_table.h"
 #include "xwa/assets/ui_string.h"
 #include "xwa/config/game_config.h"
 #include "xwa/frontend/frontend_button.h"
@@ -15,9 +16,11 @@
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
-#include "xwa/frontend/net_transport.h"
+#include "xwa/net/net.h"
+#include "xwa/net/net_packets.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -32,6 +35,8 @@ int g_frontDialogEditMaxChars;
 char g_frontDialogCancelLabel[128];
 // GLOBAL: XWA 0x783660
 int g_frontDialogPanelColor;
+// GLOBAL: XWA 0x783448
+int g_frontDialogLabeledEditMaxChars;
 // GLOBAL: XWA 0x783450
 char g_frontDialogOkayLabel[128];
 // GLOBAL: XWA 0x7834D0
@@ -43,53 +48,33 @@ char g_frontDialogText1[256];
 // GLOBAL: XWA 0x9F4B44
 int g_dialogResult;
 
-#ifdef XWA_MODERN
-static int g_frontDialogPromptActive;
-static int g_frontDialogPromptResultReady;
-static int g_frontDialogPromptOverlayTextWasEnabled;
-static int g_frontDialogConfirmActive;
-static int g_frontDialogConfirmResultReady;
-static int g_frontDialogConfirmCursorWasVisible;
-static int g_frontDialogConfirmOverlayTextWasEnabled;
-static FrontendConfirmClick g_frontDialogConfirmClick;
-#endif
-static int g_frontDialogEditActive;
-static int g_frontDialogEditSavedGlyphGradientBg;
-static int g_frontDialogEditOverlayTextWasEnabled;
-static char* g_frontDialogEditText;
-static unsigned int g_frontDialogEditTextMaxChars;
-static int g_frontDialogDeathStarTourActive;
-static int g_frontDialogDeathStarTourCursorWasVisible;
-static int g_frontDialogDeathStarTourOverlayTextWasEnabled;
-
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x5599D0
 int FrontendDialog_HasNetworkDismissPacket(void) {
-	if (Net_HasQueuedPacketTypeOrBacklog(69)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_PLAYER_ADMITTED)) {
 		return 1;
 	}
-	if (Net_HasQueuedPacketTypeOrBacklog(70)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_HOST_CANCELLED)) {
 		return 1;
 	}
-	if (Net_HasQueuedPacketTypeOrBacklog(71)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_PLAYER_LEFT)) {
 		return 1;
 	}
-	if (Net_HasQueuedPacketTypeOrBacklog(83)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_RETURN_TO_SETUP)) {
 		return 1;
 	}
-	if (Net_HasQueuedPacketTypeOrBacklog(91)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_PLAYER_KICKED)) {
 		return 1;
 	}
-	if (Net_HasQueuedPacketTypeOrBacklog(92)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_SESSION_CANCELLED)) {
 		return 1;
 	}
-	if (Net_HasQueuedPacketTypeOrBacklog(102)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_RETURN_TO_MISSION_SELECTION)) {
 		return 1;
 	}
-	if (Net_HasQueuedPacketTypeOrBacklog(74)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_STATE_ENTER_BRIEFING)) {
 		return 1;
 	}
-	return Net_HasQueuedPacketTypeOrBacklog(73) != 0;
+	return Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_STATE_LEAVE_DEBRIEFING) != 0;
 }
 
 // FUNCTION: XWA 0x5595A0
@@ -279,147 +264,12 @@ int FrontendDialog_CreatePilotNameCallback(int frameState) {
 	return 1;
 }
 
-#ifdef XWA_MODERN
-static void FrontendDialog_FinishPilotNamePrompt(void) { g_frontDialogPromptResultReady = 1; }
-
-static void FrontendDialog_FinishConfirmDialog(void) {
-	if (!g_frontDialogConfirmActive) {
-		return;
-	}
-
-	FrontendCursor_SetPos(g_frontDialogSavedMouseX, g_frontDialogSavedMouseY);
-	FrontendText_ResetGlyphScratch();
-	if (!g_frontDialogConfirmCursorWasVisible) {
-		FrontendCursor_Hide();
-	}
-	if (g_frontDialogConfirmOverlayTextWasEnabled) {
-		FrontendButton_EnableOverlayText();
-	}
-	FrontendText_PopGlyphGradientBg();
-	g_frontDialogConfirmActive = 0;
-	g_frontDialogConfirmResultReady = 1;
-}
-
-int FrontendDialog_BeginConfirmDialog(const char* line1, const char* line2, const char* line3,
-									  const char* okayLabel, const char* cancelLabel) {
-	FrontendRect rc;
-
-	if (g_frontDialogConfirmActive) {
-		return 0;
-	}
-
-	/* A new prompt drops a result that nobody took, which happens when a caller
-	   stops repeating its blocking call before the dialog ends. */
-	g_frontDialogConfirmResultReady = 0;
-	g_dialogResult = 0;
-	g_frontDialogConfirmClick = FRONTEND_CONFIRM_CLICK_NONE;
-	FrontendText_PushGlyphGradientBg(FrontendDisplay_PackRGB(0x10, 0x10, 0x40));
-	g_frontDialogConfirmOverlayTextWasEnabled = FrontendButton_IsOverlayTextEnabled();
-	g_frontDialogConfirmCursorWasVisible = FrontendCursor_IsVisible();
-	FrontendButton_DisableOverlayText();
-	FrontendCursor_Show();
-	if (g_gameConfig.sfxDatapadEnabled) {
-		FrontendSound_PlayUISound("warningsound", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
-	}
-
-	FrontendDraw_RectAssign(&rc, 0, 0, 640, 480);
-	FrontendCursor_GetPos(&g_frontDialogSavedMouseX, &g_frontDialogSavedMouseY);
-	if (line1) {
-		strcpy(g_frontDialogText0, line1);
-	} else {
-		g_frontDialogText0[0] = '\0';
-	}
-	if (line2) {
-		strcpy(g_frontDialogText1, line2);
-	} else {
-		g_frontDialogText1[0] = '\0';
-	}
-	if (line3) {
-		strcpy(g_frontDialogText2OrEdit, line3);
-	} else {
-		g_frontDialogText2OrEdit[0] = '\0';
-	}
-	if (okayLabel) {
-		strcpy(g_frontDialogOkayLabel, okayLabel);
-	} else {
-		g_frontDialogOkayLabel[0] = '\0';
-	}
-	if (cancelLabel) {
-		strcpy(g_frontDialogCancelLabel, cancelLabel);
-	} else {
-		g_frontDialogCancelLabel[0] = '\0';
-	}
-
-	if (!FrontendScreen_BeginModalWithCleanup(FrontendDialog_ConfirmUpdateCallback, &rc,
-											  FrontendDialog_FinishConfirmDialog)) {
-		if (!g_frontDialogConfirmCursorWasVisible) {
-			FrontendCursor_Hide();
-		}
-		if (g_frontDialogConfirmOverlayTextWasEnabled) {
-			FrontendButton_EnableOverlayText();
-		}
-		FrontendText_PopGlyphGradientBg();
-		return 0;
-	}
-
-	g_frontDialogConfirmActive = 1;
-	return 1;
-}
-
-int FrontendDialog_TakeConfirmDialogResult(int* result) {
-	if (!g_frontDialogConfirmResultReady) {
-		return 0;
-	}
-
-	g_frontDialogConfirmResultReady = 0;
-	if (result) {
-		*result = g_dialogResult;
-	}
-	return 1;
-}
-
-int FrontendDialog_ConfirmClick(FrontendConfirmClick id, int clicked, int* answered, const char* line1,
-								const char* line2, const char* line3, const char* okayLabel,
-								const char* cancelLabel) {
-	int result;
-
-	if (answered) {
-		*answered = 0;
-	}
-	if (clicked) {
-		if (FrontendDialog_BeginConfirmDialog(line1, line2, line3, okayLabel, cancelLabel)) {
-			g_frontDialogConfirmClick = id;
-		}
-		return 0;
-	}
-	if (!FrontendDialog_ConfirmClickPending(id) || !FrontendDialog_TakeConfirmDialogResult(&result)) {
-		return 0;
-	}
-
-	g_frontDialogConfirmClick = FRONTEND_CONFIRM_CLICK_NONE;
-	if (answered) {
-		*answered = 1;
-	}
-	return result;
-}
-
-int FrontendDialog_ConfirmClickPending(FrontendConfirmClick id) {
-	return id != FRONTEND_CONFIRM_CLICK_NONE && g_frontDialogConfirmClick == id;
-}
-#endif
-
+#ifndef XWA_MODERN
+/* The port's versions of the dialog functions are in
+   xwa_runtime/frontend/modal_dialogs.c. */
 // FUNCTION: XWA 0x5593C0
 int FrontendDialog_ShowConfirmDialog(const char* line1, const char* line2, const char* line3,
 									 const char* okayLabel, const char* cancelLabel) {
-#ifdef XWA_MODERN
-	int result;
-
-	if (FrontendDialog_TakeConfirmDialogResult(&result)) {
-		return result;
-	}
-	FrontendDialog_BeginConfirmDialog(line1, line2, line3, okayLabel, cancelLabel);
-	return 0;
-#else
 	int cursorWasVisible;
 	int overlayTextWasEnabled;
 	FrontendRect rc;
@@ -472,58 +322,10 @@ int FrontendDialog_ShowConfirmDialog(const char* line1, const char* line2, const
 	}
 	FrontendText_PopGlyphGradientBg();
 	return g_dialogResult;
-#endif
 }
 
 // FUNCTION: XWA 0x559A90
 int FrontendDialog_PromptForPilotName(char* outName) {
-#ifdef XWA_MODERN
-	FrontendRect rect;
-
-	if (!g_frontDialogPromptActive) {
-		FrontendText_PushGlyphGradientBg(FrontendDisplay_PackRGB(0x10, 0x10, 0x20));
-		g_frontDialogPromptOverlayTextWasEnabled = FrontendButton_IsOverlayTextEnabled();
-		FrontendButton_DisableOverlayText();
-		FrontendDraw_RectAssign(&rect, 0, 0, 640, 480);
-		FrontendCursor_GetPos(&g_frontDialogSavedMouseX, &g_frontDialogSavedMouseY);
-		memset(g_frontDialogText0, 0, sizeof(g_frontDialogText0));
-		g_frontDialogPromptResultReady = 0;
-		if (!FrontendScreen_BeginModalWithCleanup(FrontendDialog_CreatePilotNameCallback, &rect,
-												  FrontendDialog_FinishPilotNamePrompt)) {
-			if (g_frontDialogPromptOverlayTextWasEnabled) {
-				FrontendButton_EnableOverlayText();
-			}
-			FrontendText_PopGlyphGradientBg();
-			if (outName != 0) {
-				outName[0] = '\0';
-			}
-			return 0;
-		}
-
-		g_frontDialogPromptActive = 1;
-	}
-
-	if (!g_frontDialogPromptResultReady) {
-		if (outName != 0) {
-			outName[0] = '\0';
-		}
-		return 0;
-	}
-	g_frontDialogPromptResultReady = 0;
-
-	FrontendText_ResetGlyphScratch();
-	if (g_frontDialogPromptOverlayTextWasEnabled) {
-		FrontendButton_EnableOverlayText();
-	}
-
-	if (outName != 0) {
-		memcpy(outName, g_frontDialogText0, 12);
-		outName[12] = '\0';
-	}
-	FrontendText_PopGlyphGradientBg();
-	g_frontDialogPromptActive = 0;
-	return 1;
-#else
 	FrontendRect rect;
 	int overlayTextWasEnabled;
 
@@ -542,34 +344,17 @@ int FrontendDialog_PromptForPilotName(char* outName) {
 	outName[12] = '\0';
 	FrontendText_PopGlyphGradientBg();
 	return 1;
-#endif
 }
 
 // FUNCTION: XWA 0x559CE0
 int FrontendDialog_EditText(char* text, unsigned int maxChars, const char* promptText) {
-	FrontendScreenModalStatus modalStatus;
 	FrontendRect rect;
+	int overlayTextWasEnabled;
+	int savedGlyphGradientBg;
 
-	if (g_frontDialogEditActive) {
-		modalStatus = FrontendScreen_GetModalStatus();
-		if (modalStatus != FRONTEND_SCREEN_MODAL_INACTIVE && modalStatus != FRONTEND_SCREEN_MODAL_DONE) {
-			return 0;
-		}
-
-		FrontendText_ResetGlyphScratch();
-		if (g_frontDialogEditOverlayTextWasEnabled) {
-			FrontendButton_EnableOverlayText();
-		}
-		memcpy(g_frontDialogEditText, g_frontDialogText0, g_frontDialogEditTextMaxChars);
-		g_frontDialogEditText[g_frontDialogEditTextMaxChars] = '\0';
-		FrontendText_SetGlyphGradientBg(g_frontDialogEditSavedGlyphGradientBg);
-		g_frontDialogEditActive = 0;
-		return 1;
-	}
-
-	g_frontDialogEditSavedGlyphGradientBg = FrontendText_GetGlyphGradientBg();
+	savedGlyphGradientBg = FrontendText_GetGlyphGradientBg();
 	FrontendText_SetGlyphGradientBg(FrontendDisplay_PackRGB(0x10, 0x10, 0x20));
-	g_frontDialogEditOverlayTextWasEnabled = FrontendButton_IsOverlayTextEnabled();
+	overlayTextWasEnabled = FrontendButton_IsOverlayTextEnabled();
 	FrontendButton_DisableOverlayText();
 	FrontendDraw_RectAssign(&rect, 0, 0, 640, 480);
 	FrontendCursor_GetPos(&g_frontDialogSavedMouseX, &g_frontDialogSavedMouseY);
@@ -582,19 +367,17 @@ int FrontendDialog_EditText(char* text, unsigned int maxChars, const char* promp
 		memset(g_frontDialogText1, 0, sizeof(g_frontDialogText1));
 	}
 
-	g_frontDialogEditText = text;
-	g_frontDialogEditTextMaxChars = maxChars;
-	if (!FrontendScreen_BeginModal(FrontendDialog_EditTextCallback, &rect)) {
-		if (g_frontDialogEditOverlayTextWasEnabled) {
-			FrontendButton_EnableOverlayText();
-		}
-		FrontendText_SetGlyphGradientBg(g_frontDialogEditSavedGlyphGradientBg);
-		return 0;
+	FrontendScreen_RunModal(FrontendDialog_EditTextCallback, &rect);
+	FrontendText_ResetGlyphScratch();
+	if (overlayTextWasEnabled) {
+		FrontendButton_EnableOverlayText();
 	}
-
-	g_frontDialogEditActive = 1;
-	return 0;
+	memcpy(text, g_frontDialogText0, maxChars);
+	text[maxChars] = '\0';
+	FrontendText_SetGlyphGradientBg(savedGlyphGradientBg);
+	return 1;
 }
+#endif
 
 // FUNCTION: XWA 0x559E10
 int FrontendDialog_EditTextCallback(int frameState) {
@@ -642,6 +425,344 @@ int FrontendDialog_EditTextCallback(int frameState) {
 	}
 
 	return accepted != 0;
+}
+
+#ifndef XWA_MODERN
+// FUNCTION: XWA 0x55A090
+int FrontendDialog_ShowNetworkAbortError(const char* line1, const char* line2, const char* line3,
+										 const char* okayLabel, const char* cancelLabel) {
+	int overlayTextWasEnabled;
+	FrontendRect rc;
+
+	FrontendText_PushGlyphGradientBg(FrontendDisplay_PackRGB(0x10, 0x10, 0x40));
+	overlayTextWasEnabled = FrontendButton_IsOverlayTextEnabled();
+	FrontendButton_DisableOverlayText();
+	if (g_gameConfig.sfxDatapadEnabled) {
+		FrontendSound_PlayUISound("warningsound", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
+	}
+
+	FrontendDraw_RectAssign(&rc, 0, 0, 640, 480);
+	FrontendCursor_GetPos(&g_frontDialogSavedMouseX, &g_frontDialogSavedMouseY);
+	if (line1) {
+		strcpy(g_frontDialogText0, line1);
+	} else {
+		g_frontDialogText0[0] = '\0';
+	}
+	if (line2) {
+		strcpy(g_frontDialogText1, line2);
+	} else {
+		g_frontDialogText1[0] = '\0';
+	}
+	if (line3) {
+		strcpy(g_frontDialogText2OrEdit, line3);
+	} else {
+		g_frontDialogText2OrEdit[0] = '\0';
+	}
+	if (okayLabel) {
+		strcpy(g_frontDialogOkayLabel, okayLabel);
+	} else {
+		g_frontDialogOkayLabel[0] = '\0';
+	}
+	if (cancelLabel) {
+		strcpy(g_frontDialogCancelLabel, cancelLabel);
+	} else {
+		g_frontDialogCancelLabel[0] = '\0';
+	}
+
+	FrontendScreen_RunModal(FrontendDialog_NetworkAbortErrorCallback, &rc);
+	FrontendCursor_SetPos(g_frontDialogSavedMouseX, g_frontDialogSavedMouseY);
+	FrontendText_ResetGlyphScratch();
+	if (overlayTextWasEnabled) {
+		FrontendButton_EnableOverlayText();
+	}
+	FrontendText_PopGlyphGradientBg();
+	return g_dialogResult;
+}
+#endif
+
+// FUNCTION: XWA 0x55A250
+int FrontendDialog_NetworkAbortErrorCallback(int frameState) {
+	FrontendRect out;
+	int done;
+	int pressed;
+
+	done = 0;
+	if (!frameState) {
+		Keyboard_FlushCharBuffer();
+		if (g_frontDialogOkayLabel[0] || !g_frontDialogCancelLabel[0]) {
+			FrontendCursor_SetPos(90, 236);
+		} else {
+			FrontendCursor_SetPos(526, 236);
+		}
+		FrontendDisplay_LockOffscreenSurface();
+		FrontImage_DrawSprite("dialogbox", 0, 0);
+		FrontendDisplay_UnlockOffscreenSurface(1);
+		FrontendText_ResetGlyphScratchBuffer(20);
+		return 0;
+	}
+
+	FrontendDraw_RectAssign(&out, 116, 225, 568, 245);
+	out.bottom = out.top + 20;
+	FrontendText_DrawCentered(15, g_frontDialogText0, &out, 0xffff);
+	FrontendDraw_RectOffsetXY(&out, 0, 20);
+	FrontendText_DrawCentered(15, g_frontDialogText1, &out, 0xffff);
+	FrontendDraw_RectOffsetXY(&out, 0, 20);
+	FrontendText_DrawCentered(15, g_frontDialogText2OrEdit, &out, 0xffff);
+
+	if (!g_frontDialogOkayLabel[0] && !g_frontDialogCancelLabel[0]) {
+		FrontImage_GetResourceRect("yesbutton", &out);
+		FrontendDraw_RectOffsetXY(&out, 62, 236 - ((out.bottom - out.top + 1) >> 1));
+		pressed = FrontendButton_DrawSpriteHitTest(
+			&out, "yesbutton", "yesbutton", FrontendString_Get(STR_OKAY), 12, 0xffff, 20, "buttonsound");
+		if (Keyboard_DequeueChar() == '\r') {
+			pressed = 1;
+		}
+		if (pressed) {
+			g_dialogResult = 1;
+			done = 1;
+		}
+	} else if (!g_frontDialogOkayLabel[0]) {
+		FrontImage_GetResourceRect("nobutton", &out);
+		FrontendDraw_RectOffsetXY(&out, 528, 236 - ((out.bottom - out.top + 1) >> 1));
+		pressed = FrontendButton_DrawSpriteHitTest(&out, "nobutton", "nobutton", g_frontDialogCancelLabel, 12,
+												   0xffff, 21, "buttonsound");
+		if (Keyboard_DequeueChar() == 27) {
+			pressed = 1;
+		}
+		if (pressed) {
+			g_dialogResult = 0;
+			done = 1;
+		}
+	} else if (!g_frontDialogCancelLabel[0]) {
+		FrontImage_GetResourceRect("yesbutton", &out);
+		FrontendDraw_RectOffsetXY(&out, 62, 236 - ((out.bottom - out.top + 1) >> 1));
+		pressed = FrontendButton_DrawSpriteHitTest(&out, "yesbutton", "yesbutton", g_frontDialogOkayLabel, 12,
+												   0xffff, 20, "buttonsound");
+		if (Keyboard_DequeueChar() == '\r') {
+			pressed = 1;
+		}
+		if (pressed) {
+			g_dialogResult = 1;
+			done = 1;
+		}
+	} else {
+		FrontImage_GetResourceRect("yesbutton", &out);
+		FrontendDraw_RectOffsetXY(&out, 62, 236 - ((out.bottom - out.top + 1) >> 1));
+		pressed = FrontendButton_DrawSpriteHitTest(&out, "yesbutton", "yesbutton", g_frontDialogOkayLabel, 12,
+												   0xffff, 20, "buttonsound");
+		if (Keyboard_PeekChar() == '\r') {
+			Keyboard_DequeueChar();
+			pressed = 1;
+		}
+		if (pressed) {
+			g_dialogResult = 1;
+			done = 1;
+		}
+
+		FrontImage_GetResourceRect("nobutton", &out);
+		FrontendDraw_RectOffsetXY(&out, 528, 236 - ((out.bottom - out.top + 1) >> 1));
+		pressed = FrontendButton_DrawSpriteHitTest(&out, "nobutton", "nobutton", g_frontDialogCancelLabel, 12,
+												   0xffff, 21, "buttonsound");
+		if (Keyboard_DequeueChar() == 27) {
+			Keyboard_DiscardChar();
+			pressed = 1;
+		}
+		if (pressed) {
+			g_dialogResult = 0;
+			done = 1;
+		}
+	}
+	return done != 0;
+}
+
+// FUNCTION: XWA 0x55A810
+int FrontendDialog_EditLabeledText(const char* titleText, char* inOutText, int maxChars,
+								   const char* promptText, const char* okayLabel, const char* cancelLabel) {
+#ifdef XWA_MODERN
+	/* The port can't wait for the answer inside this call. It uses
+	   XwaModalDialog_BeginLabeledText (modal_dialogs.h). */
+	(void)titleText;
+	(void)inOutText;
+	(void)maxChars;
+	(void)promptText;
+	(void)okayLabel;
+	(void)cancelLabel;
+	return 0;
+#else
+	int cursorWasVisible;
+	int overlayTextWasEnabled;
+	int savedActiveTextFieldId;
+	FrontendRect rc;
+
+	FrontendText_PushGlyphGradientBg(FrontendDisplay_PackRGB(0x10, 0x10, 0x40));
+	overlayTextWasEnabled = FrontendButton_IsOverlayTextEnabled();
+	cursorWasVisible = FrontendCursor_IsVisible();
+	savedActiveTextFieldId = g_activeTextFieldId;
+	g_frontDialogLabeledEditMaxChars = maxChars;
+	if (promptText && promptText[0]) {
+		strcpy(g_frontDialogText1, promptText);
+	} else {
+		g_frontDialogText1[0] = '\0';
+	}
+	strcpy(g_frontDialogText2OrEdit, inOutText);
+	FrontendButton_DisableOverlayText();
+	FrontendCursor_Show();
+	FrontendDraw_RectAssign(&rc, 0, 0, 640, 480);
+	FrontendCursor_GetPos(&g_frontDialogSavedMouseX, &g_frontDialogSavedMouseY);
+	if (titleText) {
+		strcpy(g_frontDialogText0, titleText);
+	} else {
+		g_frontDialogText0[0] = '\0';
+	}
+	if (okayLabel) {
+		strcpy(g_frontDialogOkayLabel, okayLabel);
+	} else {
+		g_frontDialogOkayLabel[0] = '\0';
+	}
+	if (cancelLabel) {
+		strcpy(g_frontDialogCancelLabel, cancelLabel);
+	} else {
+		g_frontDialogCancelLabel[0] = '\0';
+	}
+
+	FrontendScreen_RunModal(FrontendDialog_EditLabeledTextCallback, &rc);
+	FrontendText_ResetGlyphScratch();
+	if (!cursorWasVisible) {
+		FrontendCursor_Hide();
+	}
+	if (overlayTextWasEnabled) {
+		FrontendButton_EnableOverlayText();
+	}
+	g_activeTextFieldId = savedActiveTextFieldId;
+	FrontendText_PopGlyphGradientBg();
+	if (g_dialogResult) {
+		strcpy(inOutText, g_frontDialogText2OrEdit);
+	}
+	return g_dialogResult;
+#endif
+}
+
+// FUNCTION: XWA 0x55A9F0
+int FrontendDialog_EditLabeledTextCallback(int frameState) {
+	FrontendRect out;
+	int done;
+	int pressed;
+	int accepted;
+
+	done = 0;
+	if (!frameState) {
+		Keyboard_FlushCharBuffer();
+		if (g_frontDialogOkayLabel[0] || !g_frontDialogCancelLabel[0]) {
+			FrontendCursor_SetPos(90, 236);
+		} else {
+			FrontendCursor_SetPos(526, 236);
+		}
+		FrontendDisplay_LockOffscreenSurface();
+		FrontImage_DrawSprite("dialogbox", 0, 0);
+		FrontendDraw_RectAssign(&out, 102, 206, 538, 287);
+		out.bottom = out.top + 20;
+		FrontendDraw_RectOffsetXY(&out, 0, 30);
+		out.left += 60;
+		out.right -= 60;
+		FrontendDraw_FillRectTranslucent(&out, 0, 0, (unsigned int)g_colorSlateBlue);
+		FrontendDisplay_UnlockOffscreenSurface(1);
+		FrontendText_ResetGlyphScratchBuffer(20);
+		return 0;
+	}
+
+	if (FrontendDialog_HasNetworkDismissPacket()) {
+		g_dialogResult = 0;
+		done = 1;
+	}
+
+	FrontendDraw_RectAssign(&out, 102, 206, 538, 287);
+	out.bottom = out.top + 20;
+	FrontendText_DrawCentered(15, g_frontDialogText0, &out, 0xffff);
+	FrontendDraw_RectOffsetXY(&out, 0, 30);
+	out.left += 65;
+	out.right -= 65;
+	g_activeTextFieldId = 10;
+#ifdef XWA_MODERN
+	XwaVrKeyboard_NoteTextField();
+#endif
+	if (!g_frontDialogText1[0]) {
+		accepted = FrontendText_DrawEditableField(&out, g_frontDialogText2OrEdit,
+												  g_frontDialogLabeledEditMaxChars - 1, 10, 15, NULL);
+	} else {
+		accepted = FrontendText_DrawEditableField(
+			&out, g_frontDialogText2OrEdit, g_frontDialogLabeledEditMaxChars - 1, 10, 15, g_frontDialogText1);
+	}
+	if (accepted) {
+		g_dialogResult = 1;
+		FrontendCursor_SetPos(g_frontDialogSavedMouseX, g_frontDialogSavedMouseY);
+		done = 1;
+	}
+
+	if (!g_frontDialogOkayLabel[0] && !g_frontDialogCancelLabel[0]) {
+		FrontImage_GetResourceRect("yesbutton", &out);
+		FrontendDraw_RectOffsetXY(&out, 62, 236 - ((out.bottom - out.top + 1) >> 1));
+		pressed = FrontendButton_DrawSpriteHitTest(
+			&out, "yesbutton", "yesbutton", FrontendString_Get(STR_OKAY), 12, 0xffff, 20, "buttonsound");
+		if (Keyboard_DequeueChar() == '\r') {
+			pressed = 1;
+		}
+		if (pressed) {
+			g_dialogResult = 1;
+			FrontendCursor_SetPos(g_frontDialogSavedMouseX, g_frontDialogSavedMouseY);
+			done = 1;
+		}
+	} else if (!g_frontDialogOkayLabel[0]) {
+		FrontImage_GetResourceRect("nobutton", &out);
+		FrontendDraw_RectOffsetXY(&out, 528, 236 - ((out.bottom - out.top + 1) >> 1));
+		pressed = FrontendButton_DrawSpriteHitTest(&out, "nobutton", "nobutton", g_frontDialogCancelLabel, 12,
+												   0xffff, 21, "buttonsound");
+		if (Keyboard_DequeueChar() == 27) {
+			pressed = 1;
+		}
+		if (pressed) {
+			g_dialogResult = 0;
+			done = 1;
+		}
+	} else if (!g_frontDialogCancelLabel[0]) {
+		FrontImage_GetResourceRect("yesbutton", &out);
+		FrontendDraw_RectOffsetXY(&out, 62, 236 - ((out.bottom - out.top + 1) >> 1));
+		pressed = FrontendButton_DrawSpriteHitTest(&out, "yesbutton", "yesbutton", g_frontDialogOkayLabel, 12,
+												   0xffff, 20, "buttonsound");
+		if (Keyboard_DequeueChar() == '\r') {
+			pressed = 1;
+		}
+		if (pressed) {
+			g_dialogResult = 1;
+			done = 1;
+		}
+	} else {
+		FrontImage_GetResourceRect("yesbutton", &out);
+		FrontendDraw_RectOffsetXY(&out, 62, 236 - ((out.bottom - out.top + 1) >> 1));
+		pressed = FrontendButton_DrawSpriteHitTest(&out, "yesbutton", "yesbutton", g_frontDialogOkayLabel, 12,
+												   0xffff, 20, "buttonsound");
+		if (Keyboard_PeekChar() == '\r') {
+			Keyboard_DequeueChar();
+			pressed = 1;
+		}
+		if (pressed) {
+			g_dialogResult = 1;
+			done = 1;
+		}
+
+		FrontImage_GetResourceRect("nobutton", &out);
+		FrontendDraw_RectOffsetXY(&out, 528, 236 - ((out.bottom - out.top + 1) >> 1));
+		pressed = FrontendButton_DrawSpriteHitTest(&out, "nobutton", "nobutton", g_frontDialogCancelLabel, 12,
+												   0xffff, 21, "buttonsound");
+		if (Keyboard_DequeueChar() == 27) {
+			Keyboard_DiscardChar();
+			pressed = 1;
+		}
+		if (pressed) {
+			g_dialogResult = 0;
+			done = 1;
+		}
+	}
+	return done != 0;
 }
 
 // FUNCTION: XWA 0x55AF90
@@ -771,60 +892,13 @@ int FrontendDialog_DeathStarTourOutcomeCallback(int frameState) {
 	return done;
 }
 
+#ifndef XWA_MODERN
 // FUNCTION: XWA 0x55AEB0
 int FrontendDialog_ShowDeathStarTourOutcome(void) {
 	FrontendRect screenRect;
 	int overlayTextWasEnabled;
 	int cursorWasVisible;
 
-#ifdef XWA_MODERN
-	FrontendScreenModalStatus modalStatus;
-
-	if (g_frontDialogDeathStarTourActive) {
-		modalStatus = FrontendScreen_GetModalStatus();
-		if (modalStatus != FRONTEND_SCREEN_MODAL_INACTIVE && modalStatus != FRONTEND_SCREEN_MODAL_DONE) {
-			return -1;
-		}
-
-		FrontImage_FreeResourceByName("deathback");
-		FrontendText_ResetGlyphScratch();
-		if (!g_frontDialogDeathStarTourCursorWasVisible) {
-			FrontendCursor_Hide();
-		}
-		if (g_frontDialogDeathStarTourOverlayTextWasEnabled) {
-			FrontendButton_EnableOverlayText();
-		}
-		FrontendText_PopGlyphGradientBg();
-		g_frontDialogDeathStarTourActive = 0;
-		return g_dialogResult;
-	}
-
-	FrontendText_PushGlyphGradientBg(FrontendDisplay_PackRGB(0x40, 0x40, 0x40));
-	g_frontDialogDeathStarTourOverlayTextWasEnabled = FrontendButton_IsOverlayTextEnabled();
-	g_frontDialogDeathStarTourCursorWasVisible = FrontendCursor_IsVisible();
-	FrontendButton_DisableOverlayText();
-	FrontendCursor_Show();
-	FrontendDraw_RectAssign(&screenRect, 0, 0, 640, 480);
-	FrontendCursor_GetPos(&g_frontDialogSavedMouseX, &g_frontDialogSavedMouseY);
-
-	sprintf(g_frontDialogText0, "frontres\\tour\\deathstar%d.bmp", g_selectedMissionListIndex - 48);
-	FrontImage_RegisterResourceDefault(g_frontDialogText0, "deathback");
-	if (!FrontendScreen_BeginModal(FrontendDialog_DeathStarTourOutcomeCallback, &screenRect)) {
-		FrontImage_FreeResourceByName("deathback");
-		FrontendText_ResetGlyphScratch();
-		if (!g_frontDialogDeathStarTourCursorWasVisible) {
-			FrontendCursor_Hide();
-		}
-		if (g_frontDialogDeathStarTourOverlayTextWasEnabled) {
-			FrontendButton_EnableOverlayText();
-		}
-		FrontendText_PopGlyphGradientBg();
-		return 0;
-	}
-
-	g_frontDialogDeathStarTourActive = 1;
-	return -1;
-#else
 	FrontendText_PushGlyphGradientBg(FrontendDisplay_PackRGB(0x40, 0x40, 0x40));
 	overlayTextWasEnabled = FrontendButton_IsOverlayTextEnabled();
 	cursorWasVisible = FrontendCursor_IsVisible();
@@ -846,5 +920,5 @@ int FrontendDialog_ShowDeathStarTourOutcome(void) {
 	}
 	FrontendText_PopGlyphGradientBg();
 	return g_dialogResult;
-#endif
 }
+#endif

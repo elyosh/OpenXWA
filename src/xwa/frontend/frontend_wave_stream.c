@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_wave_stream.h"
 
 #include "aeron/log.h"
@@ -53,15 +55,6 @@ enum {
 	WAVE_STREAM_MIN_READ_BYTES = 1000,
 };
 
-static __inline void FrontendWaveStream_CopyToLockedRegion(void* dst, const void* src, uint32_t byteCount) {
-	memcpy(dst, src, byteCount);
-}
-
-static __inline void FrontendWaveStream_FillSilence(void* dst, uint32_t byteCount) {
-	memset(dst, 0x80, byteCount);
-}
-
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x558B60
 static unsigned int FrontendWaveStream_EnsureBuffer(void) {
 	unsigned int initialWriteOffset = 0xFFFFFFFFu;
@@ -112,10 +105,10 @@ static int FrontendWaveStream_StartFile(const char* path) {
 										   (uint32_t)bufferBytes - initialWriteOffset, &audioPtr1,
 										   &audioBytes1, &audioPtr2, &audioBytes2)) {
 					if (audioPtr1) {
-						FrontendWaveStream_FillSilence(audioPtr1, audioBytes1);
+						memset(audioPtr1, 0x80, audioBytes1);
 					}
 					if (audioPtr2) {
-						FrontendWaveStream_FillSilence(audioPtr2, audioBytes2);
+						memset(audioPtr2, 0x80, audioBytes2);
 					}
 					DirectSound_UnlockBuffer(g_waveStreamBuffer, audioPtr1, audioBytes1, audioPtr2,
 											 audioBytes2);
@@ -344,15 +337,14 @@ void FrontendWaveStream_RefillBuffer(uint32_t bytesAvailableBeforePlayCursor) {
 				char* secondReadBuffer = (char*)g_waveStreamReadBuffer;
 
 				if (audioPtr1 != NULL && firstReadBuffer != NULL) {
-					FrontendWaveStream_CopyToLockedRegion(audioPtr1, firstReadBuffer, audioBytes1);
+					memcpy(audioPtr1, firstReadBuffer, audioBytes1);
 					g_waveStreamWriteOffset += (int)audioBytes1;
 					if (g_waveStreamWriteOffset >= WAVE_STREAM_BUFFER_BYTES) {
 						g_waveStreamWriteOffset -= WAVE_STREAM_BUFFER_BYTES;
 					}
 				}
 				if (audioPtr2 != NULL && secondReadBuffer != NULL) {
-					FrontendWaveStream_CopyToLockedRegion(audioPtr2, secondReadBuffer + audioBytes1,
-														  audioBytes2);
+					memcpy(audioPtr2, secondReadBuffer + audioBytes1, audioBytes2);
 					g_waveStreamWriteOffset = (int)audioBytes2;
 				}
 				DirectSound_UnlockBuffer(g_waveStreamBuffer, audioPtr1, audioBytes1, audioPtr2, audioBytes2);
@@ -369,10 +361,10 @@ void FrontendWaveStream_RefillBuffer(uint32_t bytesAvailableBeforePlayCursor) {
 											&audioPtr2, &audioBytes2);
 			if (result) {
 				if (audioPtr1 != NULL) {
-					FrontendWaveStream_FillSilence(audioPtr1, audioBytes1);
+					memset(audioPtr1, 0x80, audioBytes1);
 				}
 				if (audioPtr2 != NULL) {
-					FrontendWaveStream_FillSilence(audioPtr2, audioBytes2);
+					memset(audioPtr2, 0x80, audioBytes2);
 				}
 				DirectSound_UnlockBuffer(g_waveStreamBuffer, audioPtr1, audioBytes1, audioPtr2, audioBytes2);
 			}

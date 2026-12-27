@@ -12,6 +12,12 @@ extern "C" {
 
 enum {
 	FRONT_IMAGE_MAX_RESOURCES = 1024,
+#ifndef XWA_MODERN
+	FRONT_IMAGE_RLE_ROW_BUFFER_SIZE = 1281,
+#else
+	/* Images from mods can be wider than the original 640 pixels. */
+	FRONT_IMAGE_RLE_ROW_BUFFER_SIZE = 0x10004,
+#endif
 };
 
 typedef struct ImageResource {
@@ -43,18 +49,15 @@ typedef struct ResourceEntry {
 } ResourceEntry;
 
 typedef struct FrontImageBmpFileHeader FrontImageBmpFileHeader;
+typedef struct FrontImageBmpInfoHeader FrontImageBmpInfoHeader;
 
-extern ResourceEntry* g_resourceTable;
-extern int g_resourceCount;
-extern int g_displayBpp;
-extern unsigned char g_pixelFormat555;
+/* The file only holds the first 6 bytes. */
+typedef struct FlicChunkHeader {
+	uint32_t size;
+	uint16_t type;
+} FlicChunkHeader;
+
 extern unsigned char* g_drawSurfacePtr;
-extern int g_drawSurfacePitch;
-extern unsigned char g_rleRowBuffer[0x10004];
-extern int g_clipMinX;
-extern int g_clipMaxX;
-extern int g_clipMinY;
-extern int g_clipMaxY;
 extern int g_bmpSaveEnabled;
 
 int FrontImage_RegisterResourceDefault(const char* fileName, const char* name);
@@ -80,13 +83,14 @@ int FrontImage_FindResourceByName(const char* name);
 int FrontImage_BSearchResource(ResourceEntry* table, int hi, const char* key);
 
 int FrontImage_RegisterFlicResource(char* fileName, char* name, int remapPalette, int compress);
-int FlicChunk_Color(XwaFile* stream, unsigned char* paletteRgbx);
-int FlicChunk_DeltaFlc(XwaFile* stream, const unsigned char* chunkHeader, ImageResource* image);
-int FlicChunk_ByteRun(XwaFile* stream, const unsigned char* chunkHeader, ImageResource* image);
+int FrontImage_FlicChunkColor(XwaFile* stream, unsigned char* paletteRgbx);
+int FrontImage_FlicChunkDeltaFlc(XwaFile* stream, const FlicChunkHeader* chunkHeader, ImageResource* image);
+int FrontImage_FlicChunkByteRun(XwaFile* stream, const FlicChunkHeader* chunkHeader, ImageResource* image);
 void FrontImage_ReadBmpPalette(XwaFile* stream, char* dest, int count);
 int FrontImage_DecodeBmp4bpp(XwaFile* stream, void* dstPixels, const FrontImageBmpFileHeader* fileHeader,
-							 int* infoHeader);
-int FrontImage_DecodeBmp8bpp(XwaFile* stream, void* dstPixels, void* fileHeader, int* infoHeader);
+							 const FrontImageBmpInfoHeader* infoHeader);
+int FrontImage_DecodeBmp8bpp(XwaFile* stream, void* dstPixels, const FrontImageBmpFileHeader* fileHeader,
+							 const FrontImageBmpInfoHeader* infoHeader);
 int FrontImage_LoadBmpFile(char* fileName, ImageResource* image, int makePalette, int upload);
 int FrontImage_ComputeImageBounds(ImageResource* image, int* outBounds);
 int FrontImage_CompressRLE(ImageResource* image);

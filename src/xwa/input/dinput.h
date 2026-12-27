@@ -1,9 +1,9 @@
 #ifndef XWA_INPUT_DINPUT_H
 #define XWA_INPUT_DINPUT_H
 
-#include <stdint.h>
-
 #include "aeron/compat/dinput.h"
+
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -19,7 +19,10 @@ extern unsigned char g_dinputKeyboardState[256];
 extern int g_dinputShiftDown;
 extern int g_dinputCtrlDown;
 extern int g_dinputAltDown;
+/* Window and instance handles of the original. The port leaves them NULL, because the DirectInput
+ * shim ignores them. */
 extern void* hwnd;
+extern void* g_hInstance;
 extern IDirectInputDeviceA* g_dinputKeyboardDevice;
 
 /* Immediate mouse state, filled by DInput_PollMouseState via GetDeviceState. */

@@ -40,22 +40,6 @@ uint32_t g_rubbleSpawnVolumeBudget;
 // GLOBAL: XWA 0x60E804
 uint32_t g_rubbleSpawnRemainingCount;
 
-static __inline int Debris_RandomScatterOffset(void) {
-	int offset;
-
-	offset = (int16_t)GameRand();
-	offset &= 0x80ff;
-	if (offset & 0x8000) {
-		offset = -(offset & 0x7fff);
-	}
-
-	return offset;
-}
-
-static __inline void Debris_ResetRubbleUsedInSpawn(void) {
-	memset(g_rubbleModelUsedInSpawn, 0, sizeof(g_rubbleModelUsedInSpawn));
-}
-
 // FUNCTION: XWA 0x4051B0
 bool Debris_InitRubbleModelTables(void) {
 	bool allRubbleModelsAvailable;
@@ -83,7 +67,7 @@ bool Debris_InitRubbleModelTables(void) {
 		uint32_t volume;
 
 		objectType = OBJ_Rubble01 + rubbleIdx;
-		if (g_loadedModels.byObjectType[objectType] == 0) {
+		if (g_loadedModels[objectType] == 0) {
 			g_rubbleModelBoundsSize[rubbleIdx].x = 0;
 			g_rubbleModelBoundsSize[rubbleIdx].y = 0;
 			g_rubbleModelBoundsSize[rubbleIdx].z = 0;
@@ -172,9 +156,18 @@ void Debris_PositionFragment(int fragmentObjIdx, int sourceObjIdx, int meshIndex
 	centerY = ModelMesh_GetCenterY(g_objectTable[sourceObjIdx].objectType, meshIndex);
 	centerZ = ModelMesh_GetCenterZ(g_objectTable[sourceObjIdx].objectType, meshIndex);
 	if ((centerX | centerY | centerZ) == 0) {
-		centerX = Debris_RandomScatterOffset();
-		centerY = Debris_RandomScatterOffset();
-		centerZ = Debris_RandomScatterOffset();
+		centerX = GameRand() & 0x80ff;
+		if (centerX & 0x8000) {
+			centerX = -(centerX & 0x7fff);
+		}
+		centerY = GameRand() & 0x80ff;
+		if (centerY & 0x8000) {
+			centerY = -(centerY & 0x7fff);
+		}
+		centerZ = GameRand() & 0x80ff;
+		if (centerZ & 0x8000) {
+			centerZ = -(centerZ & 0x7fff);
+		}
 	}
 
 	pai_RotateLocalVectorToWorldScratch(&g_objectTable[sourceObjIdx], centerX, centerZ, -centerY);
@@ -185,9 +178,18 @@ void Debris_PositionFragment(int fragmentObjIdx, int sourceObjIdx, int meshIndex
 	g_objectTable[fragmentObjIdx].world_y += rotatedY;
 	g_objectTable[fragmentObjIdx].world_z += rotatedZ;
 
-	scatterX = Debris_RandomScatterOffset();
-	scatterY = Debris_RandomScatterOffset();
-	scatterZ = Debris_RandomScatterOffset();
+	scatterX = GameRand() & 0x80ff;
+	if (scatterX & 0x8000) {
+		scatterX = -(scatterX & 0x7fff);
+	}
+	scatterY = GameRand() & 0x80ff;
+	if (scatterY & 0x8000) {
+		scatterY = -(scatterY & 0x7fff);
+	}
+	scatterZ = GameRand() & 0x80ff;
+	if (scatterZ & 0x8000) {
+		scatterZ = -(scatterZ & 0x7fff);
+	}
 	g_objectTable[fragmentObjIdx].world_x += scatterX;
 	g_objectTable[fragmentObjIdx].world_y += scatterY;
 	g_objectTable[fragmentObjIdx].world_z += scatterZ;
@@ -230,7 +232,7 @@ void Debris_SpawnObjectFragments(int sourceObjIdx, int sourceMeshIdx) {
 			}
 			g_rubbleSpawnVolumeBudget = spawnVolume;
 			g_rubbleSpawnRemainingCount = (uint32_t)fragmentsForRubble;
-			Debris_ResetRubbleUsedInSpawn();
+			memset(g_rubbleModelUsedInSpawn, 0, sizeof(g_rubbleModelUsedInSpawn));
 
 			fragmentObjIdx = (uint16_t)Debris_AllocFragmentFromVolumeBudget(sourceObjIdx, -1);
 			while (fragmentObjIdx != 0xffffu) {
@@ -307,7 +309,7 @@ void Debris_SpawnObjectFragments(int sourceObjIdx, int sourceMeshIdx) {
 					}
 
 					g_rubbleSpawnVolumeBudget = ModelMesh_GetBoundsVolume(objectType, (int)meshIdx);
-					Debris_ResetRubbleUsedInSpawn();
+					memset(g_rubbleModelUsedInSpawn, 0, sizeof(g_rubbleModelUsedInSpawn));
 					g_rubbleSpawnRemainingCount = fragmentsForMesh;
 
 					fragmentObjIdx =

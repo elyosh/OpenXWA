@@ -3,6 +3,10 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* The game describes a craft at three levels, each a fixed table:
  *   - the craft type (craftTypeToObjectType, 0x5B0F70, 232 entries): the
  *     number that missions, pilot files, SHIPLIST.TXT and SPECDESC.TXT use.
@@ -664,7 +668,6 @@ typedef int32_t ModelHardpointCoord;
 typedef int16_t ModelHardpointCoord;
 #endif
 
-#pragma pack(push, 1)
 typedef struct ObjectTypeBackdropDescriptor {
 	uint16_t objectType;
 	uint8_t flags;
@@ -677,10 +680,12 @@ typedef struct ObjectTypeTables {
 	// No direct xrefs found; retained to preserve the original data layout.
 	uint16_t unknownObjectTypeWords[XWA_OBJECT_TYPE_TABLE_TAIL_WORD_COUNT];
 } ObjectTypeTables;
-#pragma pack(pop)
 
 extern ObjectTypeTables g_objectTypeTables;
 
-int ObjectType_GetWarheadKindIndex(uint16_t objectType);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

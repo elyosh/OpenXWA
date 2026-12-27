@@ -17,6 +17,8 @@
 #include <stdint.h>
 
 #include "aeron/scene/font_face.h"
+#include "xwa/assets/file_io.h"
+#include "xwa/frontend/frontend_text.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -71,6 +73,14 @@ float XwaFlightFonts_Advance(int font_size, unsigned char ch);
    g_font2Widths, for the sizes that use `metrics: font`. Call it after
    FlightText_BuildWidthTables. */
 void XwaFlightFonts_WriteWidthTables(void);
+
+/* The header of the original bitmap fonts (.abp). The original reads and writes its BitmapFont struct
+ * directly, and the first field holds the size of the glyph data. The pointer in that field is larger
+ * in a 64-bit build, so the fields are read and written one by one here.
+ *
+ * XwaFrontendFonts_ReadBitmapFontHeader returns the size of the glyph data. */
+size_t XwaFrontendFonts_ReadBitmapFontHeader(XwaFile* stream, BitmapFont* font);
+void XwaFrontendFonts_WriteBitmapFontHeader(XwaFile* stream, const BitmapFont* font, size_t glyphBlobSize);
 
 /* Frees the frontend and flight fonts. */
 void XwaFrontendFonts_Shutdown(void);

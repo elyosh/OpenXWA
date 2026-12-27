@@ -1,15 +1,14 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/flight_loading.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/concourse_layout.h"
 #endif
 
-#include "xwa/assets/string_table.h"
 #include "xwa/assets/ui_string.h"
 #include "xwa/audio/music.h"
 #include "xwa/config/game_config.h"
 #include "xwa/flight/flight_display.h"
-#include "xwa/flight/flight_net.h"
-#include "xwa/flight/net_session.h"
 #include "xwa/frontend/briefing_script.h"
 #include "xwa/frontend/frontend_color.h"
 #include "xwa/frontend/frontend_cursor.h"
@@ -19,13 +18,16 @@
 #include "xwa/frontend/frontend_image.h"
 #include "xwa/frontend/frontend_mission.h"
 #include "xwa/frontend/frontend_mission_session.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_scratch.h"
 #include "xwa/frontend/frontend_screen.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_briefing.h"
 #include "xwa/frontend/mission_setup.h"
-#include "xwa/frontend/net_transport.h"
+#include "xwa/net/flight_net.h"
+#include "xwa/net/frontend_net.h"
+#include "xwa/net/net.h"
+#include "xwa/net/net_session.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/time.h"
 
@@ -254,7 +256,6 @@ int FlightLoading_ShowInitialProgressScreen(int attachFrontendSurfaces) {
 	return FlightLoading_DrawProgressScreen(-1 - attachFrontendSurfaces);
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x5316B0
 int FlightLoading_GetReadyScreen(int frameCounter) {
 	int readyPlayerCount;
@@ -263,9 +264,9 @@ int FlightLoading_GetReadyScreen(int frameCounter) {
 	if (!frameCounter) {
 		FrontendCursor_Hide();
 		g_unusedFlightLoadingReadyScreenFlag = 1;
-		isHost = Net_IsHost();
+		g_missionSetupIsHost = Net_IsHost();
 		if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-			isHost = 1;
+			g_missionSetupIsHost = 1;
 			readyPlayerCount = 1;
 		} else {
 			readyPlayerCount = Net_CountReadyPlayers();
@@ -297,25 +298,31 @@ int FlightLoading_GetReadyScreen(int frameCounter) {
 			FrontendDraw_RectAssign(&rect, 65, 60, 575, 75);
 			FrontendText_DrawCentered(15, FrontendString_Get(STR_LETS_GET_READY), &rect, g_colorPaleBlue);
 		}
-		if (isHost) {
+		if (g_missionSetupIsHost) {
 			g_flightLoadingReadyScreenCurrentTick = (int)GetTickCount();
-			if (g_flightLoadingReadyScreenCurrentTick <= g_flightLoadingReadyScreenStartTick + 2000) {
-				goto wait_for_timeout;
-			}
-
-			MissionSetup_BroadcastStatePacket(0);
-		} else {
-		wait_for_timeout:
-			g_flightLoadingReadyScreenCurrentTick = (int)GetTickCount();
-			if (g_flightLoadingReadyScreenCurrentTick <= g_flightLoadingReadyScreenStartTick + 4000) {
+			if (g_flightLoadingReadyScreenCurrentTick > g_flightLoadingReadyScreenStartTick + 2000) {
+				MissionSetup_BroadcastStatePacket(0);
+				g_unusedFlightLoadingReadyScreenFlag = 1;
+				FrontImage_FreeResourceByName("background");
+				FrontendScreen_SetCallbacks(FrontendFlight_LaunchSession,
+											(FrontendScreenExitFn)NetSession_ExitStub);
 				return 0;
 			}
 		}
+
+		g_flightLoadingReadyScreenCurrentTick = (int)GetTickCount();
+		if (g_flightLoadingReadyScreenCurrentTick > g_flightLoadingReadyScreenStartTick + 4000) {
+			g_unusedFlightLoadingReadyScreenFlag = 1;
+			FrontImage_FreeResourceByName("background");
+			FrontendScreen_SetCallbacks(FrontendFlight_LaunchSession,
+										(FrontendScreenExitFn)NetSession_ExitStub);
+		}
+	} else {
+		g_unusedFlightLoadingReadyScreenFlag = 1;
+		FrontImage_FreeResourceByName("background");
+		FrontendScreen_SetCallbacks(FrontendFlight_LaunchSession, (FrontendScreenExitFn)NetSession_ExitStub);
 	}
 
-	g_unusedFlightLoadingReadyScreenFlag = 1;
-	FrontImage_FreeResourceByName("background");
-	FrontendScreen_SetCallbacks(FrontendFlight_LaunchSession, (FrontendScreenExitFn)NetSession_ExitStub);
 	return 0;
 }
 
@@ -419,10 +426,4 @@ int FlightLoading_DetachFrontendSurfaces(void) {
 		g_flightOverlayOffscreenSurface = NULL;
 	}
 	return 1;
-}
-
-/* Port task-shell glue (no original counterpart): the tick shell queries
- * whether the in-flight frontend overlay surfaces are currently attached. */
-int FlightLoading_AreFrontendSurfacesAttached(void) {
-	return g_flightOverlayBackBufferSurface != 0 || g_flightOverlayOffscreenSurface != 0;
 }

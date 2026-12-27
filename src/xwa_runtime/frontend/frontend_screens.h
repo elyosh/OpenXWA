@@ -3,7 +3,7 @@
 
 /* The frontend's screens and their layouts.
  *
- * Each screen is an update function on the screen stack (g_screenStates).
+ * Each screen is an update function on the screen stack (g_frontState.screenStates).
  * Each screen has a name, such as "concourse". A view inside a screen has a
  * dotted name, such as "family_room.rank". The mod's layout table sets the
  * layout of each screen to classic, wide or fill.
@@ -19,9 +19,9 @@
 extern "C" {
 #endif
 
-/* Called by FrontendScreen_RunFrame before it runs the top screen. */
+/* Called by XwaModalScreen_RunTopScreen before it runs the top screen. */
 void XwaFrontendScreens_NoteRun(void);
-/* Called by FrontendScreen_RunFrame after the screen's update and before
+/* Called by XwaModalScreen_RunTopScreen after the screen's update and before
  * the exit function of a screen that it leaves. The update can switch to the
  * next screen, and the exit frees the background, but what the update drew
  * keeps the layout of the screen that drew it. */

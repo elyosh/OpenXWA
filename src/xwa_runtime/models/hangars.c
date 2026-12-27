@@ -1618,7 +1618,7 @@ void XwaHangars_ModelLoaded(uint16_t objectType, uint16_t handle) {
 }
 
 void XwaHangars_ReleaseStaleModel(uint16_t objectType) {
-	const uint16_t handle = objectType < XWA_LOADED_MODEL_COUNT ? g_loadedModels.byObjectType[objectType] : 0;
+	const uint16_t handle = objectType < XWA_LOADED_MODEL_COUNT ? g_loadedModels[objectType] : 0;
 	HangarsKey desired;
 	const char* loaded;
 
@@ -1634,7 +1634,7 @@ void XwaHangars_ReleaseStaleModel(uint16_t objectType) {
 	Aeron_LogInfo("xwa.models", "hangar: type %u reloads '%s' instead of '%s'", (unsigned int)objectType,
 				  desired[0] != '\0' ? desired : "stock", loaded[0] != '\0' ? loaded : "stock");
 	OptModel_FreeHandle(handle);
-	g_loadedModels.byObjectType[objectType] = 0;
+	g_loadedModels[objectType] = 0;
 	g_objectTypes[objectType].curTexLevel = NULL;
 	g_modelBoundsCached[objectType] = 0;
 	s_loaded[objectType].handle = 0;
@@ -1668,11 +1668,11 @@ static void Hangars_ReloadModelsInUse(int hangar) {
 		}
 	}
 	for (objectType = 0; objectType < XWA_LOADED_MODEL_COUNT; ++objectType) {
-		if (!used[objectType] || g_loadedModels.byObjectType[objectType] == 0) {
+		if (!used[objectType] || g_loadedModels[objectType] == 0) {
 			continue;
 		}
 		XwaHangars_ReleaseStaleModel((uint16_t)objectType);
-		if (g_loadedModels.byObjectType[objectType] == 0) {
+		if (g_loadedModels[objectType] == 0) {
 			Hangar_LoadCraftModelByType((uint16_t)objectType);
 			Math_SetFpuSinglePrecisionMode();
 		}

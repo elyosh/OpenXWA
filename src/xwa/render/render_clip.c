@@ -6,374 +6,968 @@ extern const float g_renderUnitFloat;
 // GLOBAL: XWA 0x5A94F8
 const float g_renderNegUnitFloat = -1.0f;
 
-static float RenderClip_AbsFloat(float value) {
-	if (value < g_renderZeroFloat) {
-		return -value;
-	}
-	return value;
-}
-
-static __inline void RenderClip_WriteIntersection(ProjVertex* dst, const ProjVertex* prev,
-												  const ProjVertex* cur, float t, int baseIsCur,
-												  int subtractDelta) {
-	float deltaSx;
-	float deltaSy;
-	float deltaW;
-	float deltaColor0;
-	float deltaColor1;
-	float deltaColor2;
-	float deltaColor3;
-	float deltaTu;
-	float deltaTv;
-	float wDeltaAbs;
-	int attrIdx;
-
-	deltaSx = cur->sx - prev->sx;
-	deltaSy = cur->sy - prev->sy;
-	deltaW = cur->w - prev->w;
-	deltaColor0 = cur->litColor[0] - prev->litColor[0];
-	deltaColor1 = cur->litColor[1] - prev->litColor[1];
-	deltaColor2 = cur->litColor[2] - prev->litColor[2];
-	deltaColor3 = cur->litColor[3] - prev->litColor[3];
-	deltaTu = cur->tu - prev->tu;
-	deltaTv = cur->tv - prev->tv;
-
-	if (baseIsCur) {
-		if (subtractDelta) {
-			dst->sx = cur->sx - deltaSx * t;
-			dst->sy = cur->sy - deltaSy * t;
-			dst->w = cur->w - deltaW * t;
-			dst->litColor[0] = cur->litColor[0] - deltaColor0 * t;
-			dst->litColor[1] = cur->litColor[1] - deltaColor1 * t;
-			dst->litColor[2] = cur->litColor[2] - deltaColor2 * t;
-			dst->litColor[3] = cur->litColor[3] - deltaColor3 * t;
-		} else {
-			dst->sx = deltaSx * t + cur->sx;
-			dst->sy = deltaSy * t + cur->sy;
-			dst->w = deltaW * t + cur->w;
-			dst->litColor[0] = deltaColor0 * t + cur->litColor[0];
-			dst->litColor[1] = deltaColor1 * t + cur->litColor[1];
-			dst->litColor[2] = deltaColor2 * t + cur->litColor[2];
-			dst->litColor[3] = deltaColor3 * t + cur->litColor[3];
-		}
-	} else {
-		if (subtractDelta) {
-			dst->sx = prev->sx - deltaSx * t;
-			dst->sy = prev->sy - deltaSy * t;
-			dst->w = prev->w - deltaW * t;
-			dst->litColor[0] = prev->litColor[0] - deltaColor0 * t;
-			dst->litColor[1] = prev->litColor[1] - deltaColor1 * t;
-			dst->litColor[2] = prev->litColor[2] - deltaColor2 * t;
-			dst->litColor[3] = prev->litColor[3] - deltaColor3 * t;
-		} else {
-			dst->sx = deltaSx * t + prev->sx;
-			dst->sy = deltaSy * t + prev->sy;
-			dst->w = deltaW * t + prev->w;
-			dst->litColor[0] = deltaColor0 * t + prev->litColor[0];
-			dst->litColor[1] = deltaColor1 * t + prev->litColor[1];
-			dst->litColor[2] = deltaColor2 * t + prev->litColor[2];
-			dst->litColor[3] = deltaColor3 * t + prev->litColor[3];
-		}
-	}
-
-	dst->extraLayerUVCount = prev->extraLayerUVCount;
-	wDeltaAbs = RenderClip_AbsFloat(deltaW);
-
-	if (wDeltaAbs < 0.0000099999997f) {
-		if (baseIsCur) {
-			if (subtractDelta) {
-				dst->tu = cur->tu - deltaTu * t;
-				dst->tv = cur->tv - deltaTv * t;
-				for (attrIdx = 0; attrIdx < dst->extraLayerUVCount; ++attrIdx) {
-					dst->extraLayerUVs[attrIdx].u =
-						cur->extraLayerUVs[attrIdx].u -
-						(cur->extraLayerUVs[attrIdx].u - prev->extraLayerUVs[attrIdx].u) * t;
-					dst->extraLayerUVs[attrIdx].v =
-						cur->extraLayerUVs[attrIdx].v -
-						(cur->extraLayerUVs[attrIdx].v - prev->extraLayerUVs[attrIdx].v) * t;
-				}
-			} else {
-				dst->tu = deltaTu * t + cur->tu;
-				dst->tv = deltaTv * t + cur->tv;
-				for (attrIdx = 0; attrIdx < dst->extraLayerUVCount; ++attrIdx) {
-					dst->extraLayerUVs[attrIdx].u =
-						(cur->extraLayerUVs[attrIdx].u - prev->extraLayerUVs[attrIdx].u) * t +
-						cur->extraLayerUVs[attrIdx].u;
-					dst->extraLayerUVs[attrIdx].v =
-						(cur->extraLayerUVs[attrIdx].v - prev->extraLayerUVs[attrIdx].v) * t +
-						cur->extraLayerUVs[attrIdx].v;
-				}
-			}
-		} else {
-			if (subtractDelta) {
-				dst->tu = prev->tu - deltaTu * t;
-				dst->tv = prev->tv - deltaTv * t;
-				for (attrIdx = 0; attrIdx < dst->extraLayerUVCount; ++attrIdx) {
-					dst->extraLayerUVs[attrIdx].u =
-						prev->extraLayerUVs[attrIdx].u -
-						(cur->extraLayerUVs[attrIdx].u - prev->extraLayerUVs[attrIdx].u) * t;
-					dst->extraLayerUVs[attrIdx].v =
-						prev->extraLayerUVs[attrIdx].v -
-						(cur->extraLayerUVs[attrIdx].v - prev->extraLayerUVs[attrIdx].v) * t;
-				}
-			} else {
-				dst->tu = deltaTu * t + prev->tu;
-				dst->tv = deltaTv * t + prev->tv;
-				for (attrIdx = 0; attrIdx < dst->extraLayerUVCount; ++attrIdx) {
-					dst->extraLayerUVs[attrIdx].u =
-						(cur->extraLayerUVs[attrIdx].u - prev->extraLayerUVs[attrIdx].u) * t +
-						prev->extraLayerUVs[attrIdx].u;
-					dst->extraLayerUVs[attrIdx].v =
-						(cur->extraLayerUVs[attrIdx].v - prev->extraLayerUVs[attrIdx].v) * t +
-						prev->extraLayerUVs[attrIdx].v;
-				}
-			}
-		}
-	} else if (baseIsCur) {
-		float prevInvW;
-		float curInvW;
-		float uvT;
-
-		prevInvW = g_projScale / prev->w;
-		curInvW = g_projScale / cur->w;
-		uvT = (g_projScale / dst->w - curInvW) / (prevInvW - curInvW);
-		dst->tu = cur->tu - deltaTu * uvT;
-		dst->tv = cur->tv - deltaTv * uvT;
-		for (attrIdx = 0; attrIdx < dst->extraLayerUVCount; ++attrIdx) {
-			dst->extraLayerUVs[attrIdx].u =
-				cur->extraLayerUVs[attrIdx].u -
-				(cur->extraLayerUVs[attrIdx].u - prev->extraLayerUVs[attrIdx].u) * uvT;
-			dst->extraLayerUVs[attrIdx].v =
-				cur->extraLayerUVs[attrIdx].v -
-				(cur->extraLayerUVs[attrIdx].v - prev->extraLayerUVs[attrIdx].v) * uvT;
-		}
-	} else {
-		float prevInvW;
-		float curInvW;
-		float uvT;
-
-		curInvW = g_projScale / cur->w;
-		prevInvW = g_projScale / prev->w;
-		uvT = (g_projScale / dst->w - prevInvW) / (curInvW - prevInvW);
-		dst->tu = deltaTu * uvT + prev->tu;
-		dst->tv = deltaTv * uvT + prev->tv;
-		for (attrIdx = 0; attrIdx < dst->extraLayerUVCount; ++attrIdx) {
-			dst->extraLayerUVs[attrIdx].u =
-				(cur->extraLayerUVs[attrIdx].u - prev->extraLayerUVs[attrIdx].u) * uvT +
-				prev->extraLayerUVs[attrIdx].u;
-			dst->extraLayerUVs[attrIdx].v =
-				(cur->extraLayerUVs[attrIdx].v - prev->extraLayerUVs[attrIdx].v) * uvT +
-				prev->extraLayerUVs[attrIdx].v;
-		}
-	}
-}
-
 // FUNCTION: XWA 0x444030
 void RenderClip_ClipPolyTop(int prevVert, int curVert, ProjVertex* vertBuf) {
 	ProjVertex* prev;
 	ProjVertex* cur;
-	float prevSy;
-	float curSy;
-	float deltaSy;
+	int attrCount;
+	int attrIdx;
 	int outIdx;
 
 	prev = &vertBuf[prevVert];
 	cur = &vertBuf[curVert];
-	prevSy = prev->sy;
-	curSy = cur->sy;
-	deltaSy = curSy - prevSy;
-
-	if (prevSy < 0.0f) {
-		if (curSy < 0.0f) {
+	attrCount = prev->extraLayerUVCount;
+	g_clipPrevSy = prev->sy;
+	g_clipCurSy = cur->sy;
+	if (g_clipPrevSy < g_renderZeroFloat) {
+		if (g_clipCurSy < g_renderZeroFloat) {
 			return;
 		}
 
 		g_clipOccurred = 1;
 		outIdx = g_clipVertCursor++;
-		if (-prevSy >= curSy) {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, curSy / deltaSy, 1, 1);
-		} else {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, -prevSy / deltaSy, 0, 0);
+		g_clipPrevSx = prev->sx;
+		g_clipCurSx = cur->sx;
+		g_clipPrevTu = prev->tu;
+		g_clipCurTu = cur->tu;
+		g_clipPrevTv = prev->tv;
+		g_clipCurTv = cur->tv;
+		g_clipPrevW = prev->w;
+		g_clipCurW = cur->w;
+		g_clipPrevColor0 = prev->litColor[0];
+		g_clipCurColor0 = cur->litColor[0];
+		g_clipPrevColor1 = prev->litColor[1];
+		g_clipCurColor1 = cur->litColor[1];
+		g_clipPrevColor2 = prev->litColor[2];
+		g_clipCurColor2 = cur->litColor[2];
+		g_clipPrevColor3 = prev->litColor[3];
+		g_clipCurColor3 = cur->litColor[3];
+		g_clipDeltaSx = g_clipCurSx - g_clipPrevSx;
+		g_clipDeltaSy = g_clipCurSy - g_clipPrevSy;
+		g_clipDeltaColor0 = g_clipCurColor0 - g_clipPrevColor0;
+		g_clipDeltaColor1 = g_clipCurColor1 - g_clipPrevColor1;
+		g_clipDeltaColor2 = g_clipCurColor2 - g_clipPrevColor2;
+		g_clipDeltaColor3 = g_clipCurColor3 - g_clipPrevColor3;
+		g_clipDeltaTu = g_clipCurTu - g_clipPrevTu;
+		g_clipDeltaTv = g_clipCurTv - g_clipPrevTv;
+		g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+		g_clipPrevSy = -g_clipPrevSy;
+		for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+			g_clipAttrPrev0[attrIdx] = prev->extraLayerUVs[attrIdx].u;
+			g_clipAttrCur0[attrIdx] = cur->extraLayerUVs[attrIdx].u;
+			g_clipAttrDelta0[attrIdx] = g_clipAttrCur0[attrIdx] - g_clipAttrPrev0[attrIdx];
+			g_clipAttrPrev1[attrIdx] = prev->extraLayerUVs[attrIdx].v;
+			g_clipAttrCur1[attrIdx] = cur->extraLayerUVs[attrIdx].v;
+			g_clipAttrDelta1[attrIdx] = g_clipAttrCur1[attrIdx] - g_clipAttrPrev1[attrIdx];
 		}
-
+		if (g_clipPrevSy < g_clipCurSy) {
+			g_clipPrevSy = g_clipPrevSy / g_clipDeltaSy;
+			vertBuf[outIdx].sx = g_clipDeltaSx * g_clipPrevSy + g_clipPrevSx;
+			vertBuf[outIdx].litColor[0] = g_clipDeltaColor0 * g_clipPrevSy + g_clipPrevColor0;
+			vertBuf[outIdx].litColor[1] = g_clipDeltaColor1 * g_clipPrevSy + g_clipPrevColor1;
+			vertBuf[outIdx].litColor[2] = g_clipDeltaColor2 * g_clipPrevSy + g_clipPrevColor2;
+			vertBuf[outIdx].litColor[3] = g_clipDeltaColor3 * g_clipPrevSy + g_clipPrevColor3;
+			vertBuf[outIdx].w = g_clipScreenDenom * g_clipPrevSy + g_clipPrevW;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+				g_clipCurW = (g_projScale / vertBuf[outIdx].w - g_clipPrevW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipCurW + g_clipPrevTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipCurW + g_clipPrevTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipCurW + g_clipAttrPrev0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipCurW + g_clipAttrPrev1[attrIdx];
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipPrevSy + g_clipPrevTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipPrevSy + g_clipPrevTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipPrevSy + g_clipAttrPrev0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipPrevSy + g_clipAttrPrev1[attrIdx];
+				}
+			}
+		} else {
+			g_clipCurSy = g_clipCurSy / g_clipDeltaSy;
+			vertBuf[outIdx].sx = g_clipCurSx - g_clipDeltaSx * g_clipCurSy;
+			vertBuf[outIdx].litColor[0] = g_clipCurColor0 - g_clipDeltaColor0 * g_clipCurSy;
+			vertBuf[outIdx].litColor[1] = g_clipCurColor1 - g_clipDeltaColor1 * g_clipCurSy;
+			vertBuf[outIdx].litColor[2] = g_clipCurColor2 - g_clipDeltaColor2 * g_clipCurSy;
+			vertBuf[outIdx].litColor[3] = g_clipCurColor3 - g_clipDeltaColor3 * g_clipCurSy;
+			vertBuf[outIdx].w = g_clipCurW - g_clipScreenDenom * g_clipCurSy;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipScreenDenom = g_clipPrevW - g_clipCurW;
+				g_clipPrevW = (g_projScale / vertBuf[outIdx].w - g_clipCurW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipCurTu - g_clipDeltaTu * g_clipPrevW;
+				vertBuf[outIdx].tv = g_clipCurTv - g_clipDeltaTv * g_clipPrevW;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrCur0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipPrevW;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrCur1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipPrevW;
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipCurTu - g_clipDeltaTu * g_clipCurSy;
+				vertBuf[outIdx].tv = g_clipCurTv - g_clipDeltaTv * g_clipCurSy;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrCur0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipCurSy;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrCur1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipCurSy;
+				}
+			}
+		}
 		vertBuf[outIdx].sy = 0.0f;
-		g_clipIdxB[g_clipCountB++] = outIdx;
-		g_clipIdxB[g_clipCountB++] = curVert;
-		return;
-	}
-
-	if (curSy < 0.0f) {
+		g_clipIdxB[g_clipCountB] = outIdx;
+		g_clipCountB++;
+		g_clipIdxB[g_clipCountB] = curVert;
+		g_clipCountB++;
+	} else if (g_clipCurSy < g_renderZeroFloat) {
 		g_clipOccurred = 1;
 		outIdx = g_clipVertCursor++;
-		if (prevSy >= -curSy) {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, -curSy / deltaSy, 1, 0);
-		} else {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, prevSy / deltaSy, 0, 1);
+		g_clipPrevSx = prev->sx;
+		g_clipCurSx = cur->sx;
+		g_clipPrevColor0 = prev->litColor[0];
+		g_clipCurColor0 = cur->litColor[0];
+		g_clipPrevColor1 = prev->litColor[1];
+		g_clipCurColor1 = cur->litColor[1];
+		g_clipPrevColor2 = prev->litColor[2];
+		g_clipCurColor2 = cur->litColor[2];
+		g_clipPrevColor3 = prev->litColor[3];
+		g_clipCurColor3 = cur->litColor[3];
+		g_clipPrevTu = prev->tu;
+		g_clipCurTu = cur->tu;
+		g_clipPrevTv = prev->tv;
+		g_clipCurTv = cur->tv;
+		g_clipPrevW = prev->w;
+		g_clipCurW = cur->w;
+		g_clipDeltaSx = g_clipCurSx - g_clipPrevSx;
+		g_clipDeltaSy = g_clipCurSy - g_clipPrevSy;
+		g_clipDeltaColor0 = g_clipCurColor0 - g_clipPrevColor0;
+		g_clipDeltaColor1 = g_clipCurColor1 - g_clipPrevColor1;
+		g_clipDeltaColor2 = g_clipCurColor2 - g_clipPrevColor2;
+		g_clipDeltaColor3 = g_clipCurColor3 - g_clipPrevColor3;
+		g_clipDeltaTu = g_clipCurTu - g_clipPrevTu;
+		g_clipDeltaTv = g_clipCurTv - g_clipPrevTv;
+		g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+		g_clipCurSy = -g_clipCurSy;
+		for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+			g_clipAttrPrev0[attrIdx] = prev->extraLayerUVs[attrIdx].u;
+			g_clipAttrCur0[attrIdx] = cur->extraLayerUVs[attrIdx].u;
+			g_clipAttrDelta0[attrIdx] = g_clipAttrCur0[attrIdx] - g_clipAttrPrev0[attrIdx];
+			g_clipAttrPrev1[attrIdx] = prev->extraLayerUVs[attrIdx].v;
+			g_clipAttrCur1[attrIdx] = cur->extraLayerUVs[attrIdx].v;
+			g_clipAttrDelta1[attrIdx] = g_clipAttrCur1[attrIdx] - g_clipAttrPrev1[attrIdx];
 		}
-
+		if (g_clipPrevSy < g_clipCurSy) {
+			g_clipPrevSy = g_clipPrevSy / g_clipDeltaSy;
+			vertBuf[outIdx].sx = g_clipPrevSx - g_clipDeltaSx * g_clipPrevSy;
+			vertBuf[outIdx].litColor[0] = g_clipPrevColor0 - g_clipDeltaColor0 * g_clipPrevSy;
+			vertBuf[outIdx].litColor[1] = g_clipPrevColor1 - g_clipDeltaColor1 * g_clipPrevSy;
+			vertBuf[outIdx].litColor[2] = g_clipPrevColor2 - g_clipDeltaColor2 * g_clipPrevSy;
+			vertBuf[outIdx].litColor[3] = g_clipPrevColor3 - g_clipDeltaColor3 * g_clipPrevSy;
+			vertBuf[outIdx].w = g_clipPrevW - g_clipScreenDenom * g_clipPrevSy;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+				g_clipCurW = (g_projScale / vertBuf[outIdx].w - g_clipPrevW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipCurW + g_clipPrevTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipCurW + g_clipPrevTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipCurW + g_clipAttrPrev0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipCurW + g_clipAttrPrev1[attrIdx];
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipPrevTu - g_clipDeltaTu * g_clipPrevSy;
+				vertBuf[outIdx].tv = g_clipPrevTv - g_clipDeltaTv * g_clipPrevSy;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrPrev0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipPrevSy;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrPrev1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipPrevSy;
+				}
+			}
+		} else {
+			g_clipCurSy = g_clipCurSy / g_clipDeltaSy;
+			vertBuf[outIdx].sx = g_clipDeltaSx * g_clipCurSy + g_clipCurSx;
+			vertBuf[outIdx].litColor[0] = g_clipDeltaColor0 * g_clipCurSy + g_clipCurColor0;
+			vertBuf[outIdx].litColor[1] = g_clipDeltaColor1 * g_clipCurSy + g_clipCurColor1;
+			vertBuf[outIdx].litColor[2] = g_clipDeltaColor2 * g_clipCurSy + g_clipCurColor2;
+			vertBuf[outIdx].litColor[3] = g_clipDeltaColor3 * g_clipCurSy + g_clipCurColor3;
+			vertBuf[outIdx].w = g_clipScreenDenom * g_clipCurSy + g_clipCurW;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipScreenDenom = g_clipPrevW - g_clipCurW;
+				g_clipPrevW = (g_projScale / vertBuf[outIdx].w - g_clipCurW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipCurTu - g_clipDeltaTu * g_clipPrevW;
+				vertBuf[outIdx].tv = g_clipCurTv - g_clipDeltaTv * g_clipPrevW;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrCur0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipPrevW;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrCur1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipPrevW;
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipCurSy + g_clipCurTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipCurSy + g_clipCurTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipCurSy + g_clipAttrCur0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipCurSy + g_clipAttrCur1[attrIdx];
+				}
+			}
+		}
 		vertBuf[outIdx].sy = 0.0f;
-		g_clipIdxB[g_clipCountB++] = outIdx;
-		return;
+		g_clipIdxB[g_clipCountB] = outIdx;
+		g_clipCountB++;
+	} else {
+		g_clipIdxB[g_clipCountB] = curVert;
+		g_clipCountB++;
 	}
-
-	g_clipIdxB[g_clipCountB++] = curVert;
 }
 
 // FUNCTION: XWA 0x444DF0
 void RenderClip_ClipPolyBottom(int prevVert, int curVert, ProjVertex* vertBuf) {
 	ProjVertex* prev;
 	ProjVertex* cur;
-	float prevSy;
-	float curSy;
-	float maxY;
-	float deltaSy;
+	int attrCount;
+	int attrIdx;
 	int outIdx;
+	float maxY;
 
 	prev = &vertBuf[prevVert];
 	cur = &vertBuf[curVert];
-	prevSy = prev->sy;
-	curSy = cur->sy;
+	attrCount = prev->extraLayerUVCount;
+	g_clipPrevSy = prev->sy;
+	g_clipCurSy = cur->sy;
 	maxY = (float)g_flightVpMaxY;
-	deltaSy = curSy - prevSy;
-
-	if (prevSy > maxY) {
-		if (curSy > maxY) {
+	if (g_clipPrevSy > maxY) {
+		if (g_clipCurSy > maxY) {
 			return;
 		}
 
 		g_clipOccurred = 1;
 		outIdx = g_clipVertCursor++;
-		if (prevSy - maxY >= maxY - curSy) {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, (maxY - curSy) / deltaSy, 1, 0);
-		} else {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, (prevSy - maxY) / deltaSy, 0, 1);
+		g_clipPrevSx = prev->sx;
+		g_clipCurSx = cur->sx;
+		g_clipPrevTu = prev->tu;
+		g_clipCurTu = cur->tu;
+		g_clipPrevTv = prev->tv;
+		g_clipCurTv = cur->tv;
+		g_clipPrevW = prev->w;
+		g_clipCurW = cur->w;
+		g_clipPrevColor0 = prev->litColor[0];
+		g_clipCurColor0 = cur->litColor[0];
+		g_clipPrevColor1 = prev->litColor[1];
+		g_clipCurColor1 = cur->litColor[1];
+		g_clipPrevColor2 = prev->litColor[2];
+		g_clipCurColor2 = cur->litColor[2];
+		g_clipPrevColor3 = prev->litColor[3];
+		g_clipCurColor3 = cur->litColor[3];
+		g_clipDeltaSx = g_clipCurSx - g_clipPrevSx;
+		g_clipDeltaSy = g_clipCurSy - g_clipPrevSy;
+		g_clipDeltaColor0 = g_clipCurColor0 - g_clipPrevColor0;
+		g_clipDeltaColor1 = g_clipCurColor1 - g_clipPrevColor1;
+		g_clipDeltaColor2 = g_clipCurColor2 - g_clipPrevColor2;
+		g_clipDeltaColor3 = g_clipCurColor3 - g_clipPrevColor3;
+		g_clipDeltaTu = g_clipCurTu - g_clipPrevTu;
+		g_clipDeltaTv = g_clipCurTv - g_clipPrevTv;
+		g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+		g_clipPrevSy = g_clipPrevSy - maxY;
+		g_clipCurSy = maxY - g_clipCurSy;
+		for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+			g_clipAttrPrev0[attrIdx] = prev->extraLayerUVs[attrIdx].u;
+			g_clipAttrCur0[attrIdx] = cur->extraLayerUVs[attrIdx].u;
+			g_clipAttrDelta0[attrIdx] = g_clipAttrCur0[attrIdx] - g_clipAttrPrev0[attrIdx];
+			g_clipAttrPrev1[attrIdx] = prev->extraLayerUVs[attrIdx].v;
+			g_clipAttrCur1[attrIdx] = cur->extraLayerUVs[attrIdx].v;
+			g_clipAttrDelta1[attrIdx] = g_clipAttrCur1[attrIdx] - g_clipAttrPrev1[attrIdx];
 		}
-
-		vertBuf[outIdx].sy = maxY;
-		g_clipIdxA[g_clipCountA++] = outIdx;
-		g_clipIdxA[g_clipCountA++] = curVert;
-		return;
-	}
-
-	if (curSy > maxY) {
+		if (g_clipPrevSy < g_clipCurSy) {
+			g_clipPrevSy = g_clipPrevSy / g_clipDeltaSy;
+			vertBuf[outIdx].sx = g_clipPrevSx - g_clipDeltaSx * g_clipPrevSy;
+			vertBuf[outIdx].litColor[0] = g_clipPrevColor0 - g_clipDeltaColor0 * g_clipPrevSy;
+			vertBuf[outIdx].litColor[1] = g_clipPrevColor1 - g_clipDeltaColor1 * g_clipPrevSy;
+			vertBuf[outIdx].litColor[2] = g_clipPrevColor2 - g_clipDeltaColor2 * g_clipPrevSy;
+			vertBuf[outIdx].litColor[3] = g_clipPrevColor3 - g_clipDeltaColor3 * g_clipPrevSy;
+			vertBuf[outIdx].w = g_clipPrevW - g_clipScreenDenom * g_clipPrevSy;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+				g_clipCurW = (g_projScale / vertBuf[outIdx].w - g_clipPrevW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipCurW + g_clipPrevTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipCurW + g_clipPrevTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipCurW + g_clipAttrPrev0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipCurW + g_clipAttrPrev1[attrIdx];
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipPrevTu - g_clipDeltaTu * g_clipPrevSy;
+				vertBuf[outIdx].tv = g_clipPrevTv - g_clipDeltaTv * g_clipPrevSy;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrPrev0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipPrevSy;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrPrev1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipPrevSy;
+				}
+			}
+		} else {
+			g_clipCurSy = g_clipCurSy / g_clipDeltaSy;
+			vertBuf[outIdx].sx = g_clipDeltaSx * g_clipCurSy + g_clipCurSx;
+			vertBuf[outIdx].litColor[0] = g_clipDeltaColor0 * g_clipCurSy + g_clipCurColor0;
+			vertBuf[outIdx].litColor[1] = g_clipDeltaColor1 * g_clipCurSy + g_clipCurColor1;
+			vertBuf[outIdx].litColor[2] = g_clipDeltaColor2 * g_clipCurSy + g_clipCurColor2;
+			vertBuf[outIdx].litColor[3] = g_clipDeltaColor3 * g_clipCurSy + g_clipCurColor3;
+			vertBuf[outIdx].w = g_clipScreenDenom * g_clipCurSy + g_clipCurW;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipScreenDenom = g_clipPrevW - g_clipCurW;
+				g_clipPrevW = (g_projScale / vertBuf[outIdx].w - g_clipCurW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipCurTu - g_clipDeltaTu * g_clipPrevW;
+				vertBuf[outIdx].tv = g_clipCurTv - g_clipDeltaTv * g_clipPrevW;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrCur0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipPrevW;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrCur1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipPrevW;
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipCurSy + g_clipCurTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipCurSy + g_clipCurTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipCurSy + g_clipAttrCur0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipCurSy + g_clipAttrCur1[attrIdx];
+				}
+			}
+		}
+		vertBuf[outIdx].sy = (float)g_flightVpMaxY;
+		g_clipIdxA[g_clipCountA] = outIdx;
+		g_clipCountA++;
+		g_clipIdxA[g_clipCountA] = curVert;
+		g_clipCountA++;
+	} else if (g_clipCurSy > maxY) {
 		g_clipOccurred = 1;
 		outIdx = g_clipVertCursor++;
-		if (maxY - prevSy >= curSy - maxY) {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, (curSy - maxY) / deltaSy, 1, 1);
-		} else {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, (maxY - prevSy) / deltaSy, 0, 0);
+		g_clipPrevSx = prev->sx;
+		g_clipCurSx = cur->sx;
+		g_clipPrevTu = prev->tu;
+		g_clipCurTu = cur->tu;
+		g_clipPrevTv = prev->tv;
+		g_clipCurTv = cur->tv;
+		g_clipPrevW = prev->w;
+		g_clipCurW = cur->w;
+		g_clipPrevColor0 = prev->litColor[0];
+		g_clipCurColor0 = cur->litColor[0];
+		g_clipPrevColor1 = prev->litColor[1];
+		g_clipCurColor1 = cur->litColor[1];
+		g_clipPrevColor2 = prev->litColor[2];
+		g_clipCurColor2 = cur->litColor[2];
+		g_clipPrevColor3 = prev->litColor[3];
+		g_clipCurColor3 = cur->litColor[3];
+		g_clipDeltaSx = g_clipCurSx - g_clipPrevSx;
+		g_clipDeltaSy = g_clipCurSy - g_clipPrevSy;
+		g_clipDeltaColor0 = g_clipCurColor0 - g_clipPrevColor0;
+		g_clipDeltaColor1 = g_clipCurColor1 - g_clipPrevColor1;
+		g_clipDeltaColor2 = g_clipCurColor2 - g_clipPrevColor2;
+		g_clipDeltaColor3 = g_clipCurColor3 - g_clipPrevColor3;
+		g_clipDeltaTu = g_clipCurTu - g_clipPrevTu;
+		g_clipDeltaTv = g_clipCurTv - g_clipPrevTv;
+		g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+		g_clipPrevSy = maxY - g_clipPrevSy;
+		g_clipCurSy = g_clipCurSy - maxY;
+		for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+			g_clipAttrPrev0[attrIdx] = prev->extraLayerUVs[attrIdx].u;
+			g_clipAttrCur0[attrIdx] = cur->extraLayerUVs[attrIdx].u;
+			g_clipAttrDelta0[attrIdx] = g_clipAttrCur0[attrIdx] - g_clipAttrPrev0[attrIdx];
+			g_clipAttrPrev1[attrIdx] = prev->extraLayerUVs[attrIdx].v;
+			g_clipAttrCur1[attrIdx] = cur->extraLayerUVs[attrIdx].v;
+			g_clipAttrDelta1[attrIdx] = g_clipAttrCur1[attrIdx] - g_clipAttrPrev1[attrIdx];
 		}
-
-		vertBuf[outIdx].sy = maxY;
-		g_clipIdxA[g_clipCountA++] = outIdx;
-		return;
+		if (g_clipPrevSy < g_clipCurSy) {
+			g_clipPrevSy = g_clipPrevSy / g_clipDeltaSy;
+			vertBuf[outIdx].sx = g_clipDeltaSx * g_clipPrevSy + g_clipPrevSx;
+			vertBuf[outIdx].litColor[0] = g_clipDeltaColor0 * g_clipPrevSy + g_clipPrevColor0;
+			vertBuf[outIdx].litColor[1] = g_clipDeltaColor1 * g_clipPrevSy + g_clipPrevColor1;
+			vertBuf[outIdx].litColor[2] = g_clipDeltaColor2 * g_clipPrevSy + g_clipPrevColor2;
+			vertBuf[outIdx].litColor[3] = g_clipDeltaColor3 * g_clipPrevSy + g_clipPrevColor3;
+			vertBuf[outIdx].w = g_clipScreenDenom * g_clipPrevSy + g_clipPrevW;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+				g_clipCurW = (g_projScale / vertBuf[outIdx].w - g_clipPrevW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipCurW + g_clipPrevTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipCurW + g_clipPrevTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipCurW + g_clipAttrPrev0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipCurW + g_clipAttrPrev1[attrIdx];
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipPrevSy + g_clipPrevTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipPrevSy + g_clipPrevTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipPrevSy + g_clipAttrPrev0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipPrevSy + g_clipAttrPrev1[attrIdx];
+				}
+			}
+		} else {
+			g_clipCurSy = g_clipCurSy / g_clipDeltaSy;
+			vertBuf[outIdx].sx = g_clipCurSx - g_clipDeltaSx * g_clipCurSy;
+			vertBuf[outIdx].litColor[0] = g_clipCurColor0 - g_clipDeltaColor0 * g_clipCurSy;
+			vertBuf[outIdx].litColor[1] = g_clipCurColor1 - g_clipDeltaColor1 * g_clipCurSy;
+			vertBuf[outIdx].litColor[2] = g_clipCurColor2 - g_clipDeltaColor2 * g_clipCurSy;
+			vertBuf[outIdx].litColor[3] = g_clipCurColor3 - g_clipDeltaColor3 * g_clipCurSy;
+			vertBuf[outIdx].w = g_clipCurW - g_clipScreenDenom * g_clipCurSy;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipScreenDenom = g_clipPrevW - g_clipCurW;
+				g_clipPrevW = (g_projScale / vertBuf[outIdx].w - g_clipCurW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipCurTu - g_clipDeltaTu * g_clipPrevW;
+				vertBuf[outIdx].tv = g_clipCurTv - g_clipDeltaTv * g_clipPrevW;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrCur0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipPrevW;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrCur1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipPrevW;
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipCurTu - g_clipDeltaTu * g_clipCurSy;
+				vertBuf[outIdx].tv = g_clipCurTv - g_clipDeltaTv * g_clipCurSy;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrCur0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipCurSy;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrCur1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipCurSy;
+				}
+			}
+		}
+		vertBuf[outIdx].sy = (float)g_flightVpMaxY;
+		g_clipIdxA[g_clipCountA] = outIdx;
+		g_clipCountA++;
+	} else {
+		g_clipIdxA[g_clipCountA] = curVert;
+		g_clipCountA++;
 	}
-
-	g_clipIdxA[g_clipCountA++] = curVert;
 }
 
 // FUNCTION: XWA 0x445C00
 void RenderClip_ClipPolyLeft(int prevVert, int curVert, ProjVertex* vertBuf) {
 	ProjVertex* prev;
 	ProjVertex* cur;
-	float prevSx;
-	float curSx;
-	float deltaSx;
+	int attrCount;
+	int attrIdx;
 	int outIdx;
 
 	prev = &vertBuf[prevVert];
 	cur = &vertBuf[curVert];
-	prevSx = prev->sx;
-	curSx = cur->sx;
-	deltaSx = curSx - prevSx;
-
-	if (prevSx < 0.0f) {
-		if (curSx < 0.0f) {
+	attrCount = prev->extraLayerUVCount;
+	g_clipPrevSx = prev->sx;
+	g_clipCurSx = cur->sx;
+	if (g_clipPrevSx < g_renderZeroFloat) {
+		if (g_clipCurSx < g_renderZeroFloat) {
 			return;
 		}
 
 		g_clipOccurred = 1;
 		outIdx = g_clipVertCursor++;
-		if (-prevSx >= curSx) {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, curSx / deltaSx, 1, 1);
-		} else {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, -prevSx / deltaSx, 0, 0);
+		g_clipPrevSy = prev->sy;
+		g_clipCurSy = cur->sy;
+		g_clipPrevTu = prev->tu;
+		g_clipCurTu = cur->tu;
+		g_clipPrevTv = prev->tv;
+		g_clipCurTv = cur->tv;
+		g_clipPrevW = prev->w;
+		g_clipCurW = cur->w;
+		g_clipPrevColor0 = prev->litColor[0];
+		g_clipCurColor0 = cur->litColor[0];
+		g_clipPrevColor1 = prev->litColor[1];
+		g_clipCurColor1 = cur->litColor[1];
+		g_clipPrevColor2 = prev->litColor[2];
+		g_clipCurColor2 = cur->litColor[2];
+		g_clipPrevColor3 = prev->litColor[3];
+		g_clipCurColor3 = cur->litColor[3];
+		g_clipDeltaSx = g_clipCurSx - g_clipPrevSx;
+		g_clipDeltaSy = g_clipCurSy - g_clipPrevSy;
+		g_clipDeltaColor0 = g_clipCurColor0 - g_clipPrevColor0;
+		g_clipDeltaColor1 = g_clipCurColor1 - g_clipPrevColor1;
+		g_clipDeltaColor2 = g_clipCurColor2 - g_clipPrevColor2;
+		g_clipDeltaColor3 = g_clipCurColor3 - g_clipPrevColor3;
+		g_clipDeltaTu = g_clipCurTu - g_clipPrevTu;
+		g_clipDeltaTv = g_clipCurTv - g_clipPrevTv;
+		g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+		g_clipPrevSx = -g_clipPrevSx;
+		for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+			g_clipAttrPrev0[attrIdx] = prev->extraLayerUVs[attrIdx].u;
+			g_clipAttrCur0[attrIdx] = cur->extraLayerUVs[attrIdx].u;
+			g_clipAttrDelta0[attrIdx] = g_clipAttrCur0[attrIdx] - g_clipAttrPrev0[attrIdx];
+			g_clipAttrPrev1[attrIdx] = prev->extraLayerUVs[attrIdx].v;
+			g_clipAttrCur1[attrIdx] = cur->extraLayerUVs[attrIdx].v;
+			g_clipAttrDelta1[attrIdx] = g_clipAttrCur1[attrIdx] - g_clipAttrPrev1[attrIdx];
 		}
-
+		if (g_clipPrevSx < g_clipCurSx) {
+			g_clipPrevSx = g_clipPrevSx / g_clipDeltaSx;
+			vertBuf[outIdx].sy = g_clipDeltaSy * g_clipPrevSx + g_clipPrevSy;
+			vertBuf[outIdx].litColor[0] = g_clipDeltaColor0 * g_clipPrevSx + g_clipPrevColor0;
+			vertBuf[outIdx].litColor[1] = g_clipDeltaColor1 * g_clipPrevSx + g_clipPrevColor1;
+			vertBuf[outIdx].litColor[2] = g_clipDeltaColor2 * g_clipPrevSx + g_clipPrevColor2;
+			vertBuf[outIdx].litColor[3] = g_clipDeltaColor3 * g_clipPrevSx + g_clipPrevColor3;
+			vertBuf[outIdx].w = g_clipScreenDenom * g_clipPrevSx + g_clipPrevW;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+				g_clipCurW = (g_projScale / vertBuf[outIdx].w - g_clipPrevW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipCurW + g_clipPrevTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipCurW + g_clipPrevTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipCurW + g_clipAttrPrev0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipCurW + g_clipAttrPrev1[attrIdx];
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipPrevSx + g_clipPrevTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipPrevSx + g_clipPrevTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipPrevSx + g_clipAttrPrev0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipPrevSx + g_clipAttrPrev1[attrIdx];
+				}
+			}
+		} else {
+			g_clipCurSx = g_clipCurSx / g_clipDeltaSx;
+			vertBuf[outIdx].sy = g_clipCurSy - g_clipDeltaSy * g_clipCurSx;
+			vertBuf[outIdx].litColor[0] = g_clipCurColor0 - g_clipDeltaColor0 * g_clipCurSx;
+			vertBuf[outIdx].litColor[1] = g_clipCurColor1 - g_clipDeltaColor1 * g_clipCurSx;
+			vertBuf[outIdx].litColor[2] = g_clipCurColor2 - g_clipDeltaColor2 * g_clipCurSx;
+			vertBuf[outIdx].litColor[3] = g_clipCurColor3 - g_clipDeltaColor3 * g_clipCurSx;
+			vertBuf[outIdx].w = g_clipCurW - g_clipScreenDenom * g_clipCurSx;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipScreenDenom = g_clipPrevW - g_clipCurW;
+				g_clipPrevW = (g_projScale / vertBuf[outIdx].w - g_clipCurW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipCurTu - g_clipDeltaTu * g_clipPrevW;
+				vertBuf[outIdx].tv = g_clipCurTv - g_clipDeltaTv * g_clipPrevW;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrCur0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipPrevW;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrCur1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipPrevW;
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipCurTu - g_clipDeltaTu * g_clipCurSx;
+				vertBuf[outIdx].tv = g_clipCurTv - g_clipDeltaTv * g_clipCurSx;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrCur0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipCurSx;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrCur1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipCurSx;
+				}
+			}
+		}
 		vertBuf[outIdx].sx = 0.0f;
-		g_clipIdxB[g_clipCountB++] = outIdx;
-		g_clipIdxB[g_clipCountB++] = curVert;
-		return;
-	}
-
-	if (curSx < 0.0f) {
+		g_clipIdxB[g_clipCountB] = outIdx;
+		g_clipCountB++;
+		g_clipIdxB[g_clipCountB] = curVert;
+		g_clipCountB++;
+	} else if (g_clipCurSx < g_renderZeroFloat) {
 		g_clipOccurred = 1;
 		outIdx = g_clipVertCursor++;
-		if (prevSx >= -curSx) {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, -curSx / deltaSx, 1, 0);
-		} else {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, prevSx / deltaSx, 0, 1);
+		g_clipPrevSy = prev->sy;
+		g_clipCurSy = cur->sy;
+		g_clipPrevTu = prev->tu;
+		g_clipCurTu = cur->tu;
+		g_clipPrevTv = prev->tv;
+		g_clipCurTv = cur->tv;
+		g_clipPrevW = prev->w;
+		g_clipCurW = cur->w;
+		g_clipPrevColor0 = prev->litColor[0];
+		g_clipCurColor0 = cur->litColor[0];
+		g_clipPrevColor1 = prev->litColor[1];
+		g_clipCurColor1 = cur->litColor[1];
+		g_clipPrevColor2 = prev->litColor[2];
+		g_clipCurColor2 = cur->litColor[2];
+		g_clipPrevColor3 = prev->litColor[3];
+		g_clipCurColor3 = cur->litColor[3];
+		g_clipDeltaSx = g_clipCurSx - g_clipPrevSx;
+		g_clipDeltaSy = g_clipCurSy - g_clipPrevSy;
+		g_clipDeltaColor0 = g_clipCurColor0 - g_clipPrevColor0;
+		g_clipDeltaColor1 = g_clipCurColor1 - g_clipPrevColor1;
+		g_clipDeltaColor2 = g_clipCurColor2 - g_clipPrevColor2;
+		g_clipDeltaColor3 = g_clipCurColor3 - g_clipPrevColor3;
+		g_clipDeltaTu = g_clipCurTu - g_clipPrevTu;
+		g_clipDeltaTv = g_clipCurTv - g_clipPrevTv;
+		g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+		g_clipCurSx = -g_clipCurSx;
+		for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+			g_clipAttrPrev0[attrIdx] = prev->extraLayerUVs[attrIdx].u;
+			g_clipAttrCur0[attrIdx] = cur->extraLayerUVs[attrIdx].u;
+			g_clipAttrDelta0[attrIdx] = g_clipAttrCur0[attrIdx] - g_clipAttrPrev0[attrIdx];
+			g_clipAttrPrev1[attrIdx] = prev->extraLayerUVs[attrIdx].v;
+			g_clipAttrCur1[attrIdx] = cur->extraLayerUVs[attrIdx].v;
+			g_clipAttrDelta1[attrIdx] = g_clipAttrCur1[attrIdx] - g_clipAttrPrev1[attrIdx];
 		}
-
+		if (g_clipPrevSx < g_clipCurSx) {
+			g_clipPrevSx = g_clipPrevSx / g_clipDeltaSx;
+			vertBuf[outIdx].sy = g_clipPrevSy - g_clipDeltaSy * g_clipPrevSx;
+			vertBuf[outIdx].litColor[0] = g_clipPrevColor0 - g_clipDeltaColor0 * g_clipPrevSx;
+			vertBuf[outIdx].litColor[1] = g_clipPrevColor1 - g_clipDeltaColor1 * g_clipPrevSx;
+			vertBuf[outIdx].litColor[2] = g_clipPrevColor2 - g_clipDeltaColor2 * g_clipPrevSx;
+			vertBuf[outIdx].litColor[3] = g_clipPrevColor3 - g_clipDeltaColor3 * g_clipPrevSx;
+			vertBuf[outIdx].w = g_clipPrevW - g_clipScreenDenom * g_clipPrevSx;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+				g_clipCurW = (g_projScale / vertBuf[outIdx].w - g_clipPrevW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipCurW + g_clipPrevTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipCurW + g_clipPrevTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipCurW + g_clipAttrPrev0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipCurW + g_clipAttrPrev1[attrIdx];
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipPrevTu - g_clipDeltaTu * g_clipPrevSx;
+				vertBuf[outIdx].tv = g_clipPrevTv - g_clipDeltaTv * g_clipPrevSx;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrPrev0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipPrevSx;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrPrev1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipPrevSx;
+				}
+			}
+		} else {
+			g_clipCurSx = g_clipCurSx / g_clipDeltaSx;
+			vertBuf[outIdx].sy = g_clipDeltaSy * g_clipCurSx + g_clipCurSy;
+			vertBuf[outIdx].litColor[0] = g_clipDeltaColor0 * g_clipCurSx + g_clipCurColor0;
+			vertBuf[outIdx].litColor[1] = g_clipDeltaColor1 * g_clipCurSx + g_clipCurColor1;
+			vertBuf[outIdx].litColor[2] = g_clipDeltaColor2 * g_clipCurSx + g_clipCurColor2;
+			vertBuf[outIdx].litColor[3] = g_clipDeltaColor3 * g_clipCurSx + g_clipCurColor3;
+			vertBuf[outIdx].w = g_clipScreenDenom * g_clipCurSx + g_clipCurW;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipScreenDenom = g_clipPrevW - g_clipCurW;
+				g_clipPrevW = (g_projScale / vertBuf[outIdx].w - g_clipCurW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipCurTu - g_clipDeltaTu * g_clipPrevW;
+				vertBuf[outIdx].tv = g_clipCurTv - g_clipDeltaTv * g_clipPrevW;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrCur0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipPrevW;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrCur1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipPrevW;
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipCurSx + g_clipCurTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipCurSx + g_clipCurTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipCurSx + g_clipAttrCur0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipCurSx + g_clipAttrCur1[attrIdx];
+				}
+			}
+		}
 		vertBuf[outIdx].sx = 0.0f;
-		g_clipIdxB[g_clipCountB++] = outIdx;
-		return;
+		g_clipIdxB[g_clipCountB] = outIdx;
+		g_clipCountB++;
+	} else {
+		g_clipIdxB[g_clipCountB] = curVert;
+		g_clipCountB++;
 	}
-
-	g_clipIdxB[g_clipCountB++] = curVert;
 }
 
 // FUNCTION: XWA 0x4469D0
 void RenderClip_ClipPolyRight(int prevVert, int curVert, ProjVertex* vertBuf) {
 	ProjVertex* prev;
 	ProjVertex* cur;
-	float prevSx;
-	float curSx;
-	float maxX;
-	float deltaSx;
+	int attrCount;
+	int attrIdx;
 	int outIdx;
+	float maxX;
 
 	prev = &vertBuf[prevVert];
 	cur = &vertBuf[curVert];
-	prevSx = prev->sx;
-	curSx = cur->sx;
+	attrCount = prev->extraLayerUVCount;
+	g_clipPrevSx = prev->sx;
+	g_clipCurSx = cur->sx;
 	maxX = (float)g_flightVpMaxX;
-	deltaSx = curSx - prevSx;
-
-	if (prevSx > maxX) {
-		if (curSx > maxX) {
+	if (g_clipPrevSx > maxX) {
+		if (g_clipCurSx > maxX) {
 			return;
 		}
 
 		g_clipOccurred = 1;
 		outIdx = g_clipVertCursor++;
-		if (prevSx - maxX >= maxX - curSx) {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, (maxX - curSx) / deltaSx, 1, 0);
-		} else {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, (prevSx - maxX) / deltaSx, 0, 1);
+		g_clipPrevSy = prev->sy;
+		g_clipCurSy = cur->sy;
+		g_clipPrevTu = prev->tu;
+		g_clipCurTu = cur->tu;
+		g_clipPrevTv = prev->tv;
+		g_clipCurTv = cur->tv;
+		g_clipPrevW = prev->w;
+		g_clipCurW = cur->w;
+		g_clipPrevColor0 = prev->litColor[0];
+		g_clipCurColor0 = cur->litColor[0];
+		g_clipPrevColor1 = prev->litColor[1];
+		g_clipCurColor1 = cur->litColor[1];
+		g_clipPrevColor2 = prev->litColor[2];
+		g_clipCurColor2 = cur->litColor[2];
+		g_clipPrevColor3 = prev->litColor[3];
+		g_clipCurColor3 = cur->litColor[3];
+		g_clipDeltaSx = g_clipCurSx - g_clipPrevSx;
+		g_clipDeltaSy = g_clipCurSy - g_clipPrevSy;
+		g_clipDeltaColor0 = g_clipCurColor0 - g_clipPrevColor0;
+		g_clipDeltaColor1 = g_clipCurColor1 - g_clipPrevColor1;
+		g_clipDeltaColor2 = g_clipCurColor2 - g_clipPrevColor2;
+		g_clipDeltaColor3 = g_clipCurColor3 - g_clipPrevColor3;
+		g_clipDeltaTu = g_clipCurTu - g_clipPrevTu;
+		g_clipDeltaTv = g_clipCurTv - g_clipPrevTv;
+		g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+		g_clipPrevSx = g_clipPrevSx - maxX;
+		g_clipCurSx = maxX - g_clipCurSx;
+		for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+			g_clipAttrPrev0[attrIdx] = prev->extraLayerUVs[attrIdx].u;
+			g_clipAttrCur0[attrIdx] = cur->extraLayerUVs[attrIdx].u;
+			g_clipAttrDelta0[attrIdx] = g_clipAttrCur0[attrIdx] - g_clipAttrPrev0[attrIdx];
+			g_clipAttrPrev1[attrIdx] = prev->extraLayerUVs[attrIdx].v;
+			g_clipAttrCur1[attrIdx] = cur->extraLayerUVs[attrIdx].v;
+			g_clipAttrDelta1[attrIdx] = g_clipAttrCur1[attrIdx] - g_clipAttrPrev1[attrIdx];
 		}
-
-		vertBuf[outIdx].sx = maxX;
-		g_clipIdxA[g_clipCountA++] = outIdx;
-		g_clipIdxA[g_clipCountA++] = curVert;
-		return;
-	}
-
-	if (curSx > maxX) {
+		if (g_clipPrevSx < g_clipCurSx) {
+			g_clipPrevSx = g_clipPrevSx / g_clipDeltaSx;
+			vertBuf[outIdx].sy = g_clipPrevSy - g_clipDeltaSy * g_clipPrevSx;
+			vertBuf[outIdx].litColor[0] = g_clipPrevColor0 - g_clipDeltaColor0 * g_clipPrevSx;
+			vertBuf[outIdx].litColor[1] = g_clipPrevColor1 - g_clipDeltaColor1 * g_clipPrevSx;
+			vertBuf[outIdx].litColor[2] = g_clipPrevColor2 - g_clipDeltaColor2 * g_clipPrevSx;
+			vertBuf[outIdx].litColor[3] = g_clipPrevColor3 - g_clipDeltaColor3 * g_clipPrevSx;
+			vertBuf[outIdx].w = g_clipPrevW - g_clipScreenDenom * g_clipPrevSx;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+				g_clipCurW = (g_projScale / vertBuf[outIdx].w - g_clipPrevW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipCurW + g_clipPrevTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipCurW + g_clipPrevTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipCurW + g_clipAttrPrev0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipCurW + g_clipAttrPrev1[attrIdx];
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipPrevTu - g_clipDeltaTu * g_clipPrevSx;
+				vertBuf[outIdx].tv = g_clipPrevTv - g_clipDeltaTv * g_clipPrevSx;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrPrev0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipPrevSx;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrPrev1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipPrevSx;
+				}
+			}
+		} else {
+			g_clipCurSx = g_clipCurSx / g_clipDeltaSx;
+			vertBuf[outIdx].sy = g_clipDeltaSy * g_clipCurSx + g_clipCurSy;
+			vertBuf[outIdx].litColor[0] = g_clipDeltaColor0 * g_clipCurSx + g_clipCurColor0;
+			vertBuf[outIdx].litColor[1] = g_clipDeltaColor1 * g_clipCurSx + g_clipCurColor1;
+			vertBuf[outIdx].litColor[2] = g_clipDeltaColor2 * g_clipCurSx + g_clipCurColor2;
+			vertBuf[outIdx].litColor[3] = g_clipDeltaColor3 * g_clipCurSx + g_clipCurColor3;
+			vertBuf[outIdx].w = g_clipScreenDenom * g_clipCurSx + g_clipCurW;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipScreenDenom = g_clipPrevW - g_clipCurW;
+				g_clipPrevW = (g_projScale / vertBuf[outIdx].w - g_clipCurW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipCurTu - g_clipDeltaTu * g_clipPrevW;
+				vertBuf[outIdx].tv = g_clipCurTv - g_clipDeltaTv * g_clipPrevW;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrCur0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipPrevW;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrCur1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipPrevW;
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipCurSx + g_clipCurTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipCurSx + g_clipCurTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipCurSx + g_clipAttrCur0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipCurSx + g_clipAttrCur1[attrIdx];
+				}
+			}
+		}
+		vertBuf[outIdx].sx = (float)g_flightVpMaxX;
+		g_clipIdxA[g_clipCountA] = outIdx;
+		g_clipCountA++;
+		g_clipIdxA[g_clipCountA] = curVert;
+		g_clipCountA++;
+	} else if (g_clipCurSx > maxX) {
 		g_clipOccurred = 1;
 		outIdx = g_clipVertCursor++;
-		if (maxX - prevSx >= curSx - maxX) {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, (curSx - maxX) / deltaSx, 1, 1);
-		} else {
-			RenderClip_WriteIntersection(&vertBuf[outIdx], prev, cur, (maxX - prevSx) / deltaSx, 0, 0);
+		g_clipPrevSy = prev->sy;
+		g_clipCurSy = cur->sy;
+		g_clipPrevTu = prev->tu;
+		g_clipCurTu = cur->tu;
+		g_clipPrevTv = prev->tv;
+		g_clipCurTv = cur->tv;
+		g_clipPrevW = prev->w;
+		g_clipCurW = cur->w;
+		g_clipPrevColor0 = prev->litColor[0];
+		g_clipCurColor0 = cur->litColor[0];
+		g_clipPrevColor1 = prev->litColor[1];
+		g_clipCurColor1 = cur->litColor[1];
+		g_clipPrevColor2 = prev->litColor[2];
+		g_clipCurColor2 = cur->litColor[2];
+		g_clipPrevColor3 = prev->litColor[3];
+		g_clipCurColor3 = cur->litColor[3];
+		g_clipDeltaSx = g_clipCurSx - g_clipPrevSx;
+		g_clipDeltaSy = g_clipCurSy - g_clipPrevSy;
+		g_clipDeltaColor0 = g_clipCurColor0 - g_clipPrevColor0;
+		g_clipDeltaColor1 = g_clipCurColor1 - g_clipPrevColor1;
+		g_clipDeltaColor2 = g_clipCurColor2 - g_clipPrevColor2;
+		g_clipDeltaColor3 = g_clipCurColor3 - g_clipPrevColor3;
+		g_clipDeltaTu = g_clipCurTu - g_clipPrevTu;
+		g_clipDeltaTv = g_clipCurTv - g_clipPrevTv;
+		g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+		g_clipPrevSx = maxX - g_clipPrevSx;
+		g_clipCurSx = g_clipCurSx - maxX;
+		for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+			g_clipAttrPrev0[attrIdx] = prev->extraLayerUVs[attrIdx].u;
+			g_clipAttrCur0[attrIdx] = cur->extraLayerUVs[attrIdx].u;
+			g_clipAttrDelta0[attrIdx] = g_clipAttrCur0[attrIdx] - g_clipAttrPrev0[attrIdx];
+			g_clipAttrPrev1[attrIdx] = prev->extraLayerUVs[attrIdx].v;
+			g_clipAttrCur1[attrIdx] = cur->extraLayerUVs[attrIdx].v;
+			g_clipAttrDelta1[attrIdx] = g_clipAttrCur1[attrIdx] - g_clipAttrPrev1[attrIdx];
 		}
-
-		vertBuf[outIdx].sx = maxX;
-		g_clipIdxA[g_clipCountA++] = outIdx;
-		return;
+		if (g_clipPrevSx < g_clipCurSx) {
+			g_clipPrevSx = g_clipPrevSx / g_clipDeltaSx;
+			vertBuf[outIdx].sy = g_clipDeltaSy * g_clipPrevSx + g_clipPrevSy;
+			vertBuf[outIdx].litColor[0] = g_clipDeltaColor0 * g_clipPrevSx + g_clipPrevColor0;
+			vertBuf[outIdx].litColor[1] = g_clipDeltaColor1 * g_clipPrevSx + g_clipPrevColor1;
+			vertBuf[outIdx].litColor[2] = g_clipDeltaColor2 * g_clipPrevSx + g_clipPrevColor2;
+			vertBuf[outIdx].litColor[3] = g_clipDeltaColor3 * g_clipPrevSx + g_clipPrevColor3;
+			vertBuf[outIdx].w = g_clipScreenDenom * g_clipPrevSx + g_clipPrevW;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipScreenDenom = g_clipCurW - g_clipPrevW;
+				g_clipCurW = (g_projScale / vertBuf[outIdx].w - g_clipPrevW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipCurW + g_clipPrevTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipCurW + g_clipPrevTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipCurW + g_clipAttrPrev0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipCurW + g_clipAttrPrev1[attrIdx];
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipDeltaTu * g_clipPrevSx + g_clipPrevTu;
+				vertBuf[outIdx].tv = g_clipDeltaTv * g_clipPrevSx + g_clipPrevTv;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrDelta0[attrIdx] * g_clipPrevSx + g_clipAttrPrev0[attrIdx];
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrDelta1[attrIdx] * g_clipPrevSx + g_clipAttrPrev1[attrIdx];
+				}
+			}
+		} else {
+			g_clipCurSx = g_clipCurSx / g_clipDeltaSx;
+			vertBuf[outIdx].sy = g_clipCurSy - g_clipDeltaSy * g_clipCurSx;
+			vertBuf[outIdx].litColor[0] = g_clipCurColor0 - g_clipDeltaColor0 * g_clipCurSx;
+			vertBuf[outIdx].litColor[1] = g_clipCurColor1 - g_clipDeltaColor1 * g_clipCurSx;
+			vertBuf[outIdx].litColor[2] = g_clipCurColor2 - g_clipDeltaColor2 * g_clipCurSx;
+			vertBuf[outIdx].litColor[3] = g_clipCurColor3 - g_clipDeltaColor3 * g_clipCurSx;
+			vertBuf[outIdx].w = g_clipCurW - g_clipScreenDenom * g_clipCurSx;
+			vertBuf[outIdx].extraLayerUVCount = prev->extraLayerUVCount;
+			if ((g_clipScreenDenom > g_renderZeroFloat ? g_clipScreenDenom : -g_clipScreenDenom) >=
+				0.00001f) {
+				g_clipPrevW = g_projScale / g_clipPrevW;
+				g_clipCurW = g_projScale / g_clipCurW;
+				g_clipScreenDenom = g_clipPrevW - g_clipCurW;
+				g_clipPrevW = (g_projScale / vertBuf[outIdx].w - g_clipCurW) / g_clipScreenDenom;
+				vertBuf[outIdx].tu = g_clipCurTu - g_clipDeltaTu * g_clipPrevW;
+				vertBuf[outIdx].tv = g_clipCurTv - g_clipDeltaTv * g_clipPrevW;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrCur0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipPrevW;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrCur1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipPrevW;
+				}
+			} else {
+				vertBuf[outIdx].tu = g_clipCurTu - g_clipDeltaTu * g_clipCurSx;
+				vertBuf[outIdx].tv = g_clipCurTv - g_clipDeltaTv * g_clipCurSx;
+				for (attrIdx = 0; attrIdx < attrCount; attrIdx++) {
+					vertBuf[outIdx].extraLayerUVs[attrIdx].u =
+						g_clipAttrCur0[attrIdx] - g_clipAttrDelta0[attrIdx] * g_clipCurSx;
+					vertBuf[outIdx].extraLayerUVs[attrIdx].v =
+						g_clipAttrCur1[attrIdx] - g_clipAttrDelta1[attrIdx] * g_clipCurSx;
+				}
+			}
+		}
+		vertBuf[outIdx].sx = (float)g_flightVpMaxX;
+		g_clipIdxA[g_clipCountA] = outIdx;
+		g_clipCountA++;
+	} else {
+		g_clipIdxA[g_clipCountA] = curVert;
+		g_clipCountA++;
 	}
-
-	g_clipIdxA[g_clipCountA++] = curVert;
 }
 
 // FUNCTION: XWA 0x4477E0

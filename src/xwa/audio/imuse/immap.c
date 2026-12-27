@@ -1,5 +1,7 @@
+// FLAGS: XWA /O2 /Og- /Oi-
+
 #include "xwa/audio/imuse/imuse.h"
-#include "xwa_runtime/compat/middleware_crt.h"
+#include "xwa_runtime/audio/imuse_platform.h"
 
 #include <string.h>
 
@@ -26,48 +28,16 @@ int g_imStatStreamSize;
 // GLOBAL: XWA 0x7AABFC
 int g_imNavCsInitialized;
 
-#define IM_TAG_FRMT 0x46524d54
-#define IM_TAG_JUMP 0x4a554d50
-#define IM_TAG_REGN 0x5245474e
-#define IM_TAG_STOP 0x53544f50
-#define IM_TAG_SYNC 0x53594e43
-#define IM_TAG_TEXT 0x54455854
+/* Chunk names of a sound map, read as big endian values. */
+enum {
+	IM_TAG_FRMT = 0x46524d54,
+	IM_TAG_JUMP = 0x4a554d50,
+	IM_TAG_REGN = 0x5245474e,
+	IM_TAG_STOP = 0x53544f50,
+	IM_TAG_SYNC = 0x53594e43,
+	IM_TAG_TEXT = 0x54455854
+};
 
-#if defined(XWA_MODERN)
-/* SYNC chunk data may not be aligned in the port's buffers, so each value is
-   read with memcpy. */
-static inline uint32_t ImReadNative32(const char* values, int index) {
-	uint32_t value;
-
-	memcpy(&value, values + (size_t)index * sizeof(value), sizeof(value));
-	return value;
-}
-#endif
-
-#ifndef XWA_MODERN
-#define IM_NAV_STDCALL __stdcall
-#else
-#define IM_NAV_STDCALL
-#endif
-
-#ifndef XWA_MODERN
-typedef void(IM_NAV_STDCALL* ImNavCriticalSectionFn)(ImCriticalSection* critSec);
-// GLOBAL: XWA 0x5A9128
-ImNavCriticalSectionFn InitializeCriticalSection;
-// GLOBAL: XWA 0x5A9124
-ImNavCriticalSectionFn EnterCriticalSection;
-// GLOBAL: XWA 0x5A9120
-ImNavCriticalSectionFn LeaveCriticalSection;
-#define ImNavInitializeCriticalSection InitializeCriticalSection
-#define ImNavEnterCriticalSection EnterCriticalSection
-#define ImNavLeaveCriticalSection LeaveCriticalSection
-#else
-#define ImNavInitializeCriticalSection ImPlatformCsInit
-#define ImNavEnterCriticalSection ImPlatformCsEnter
-#define ImNavLeaveCriticalSection ImPlatformCsLeave
-#endif
-
-// FLAGS: /O2 /Og- /Oi-
 // FUNCTION: XWA 0x5932E4
 int ImMatchJumpHook(int* trackHook, int hookId) {
 	if (hookId) {
@@ -105,36 +75,20 @@ int ImSyncLookup(char* syncChunk, unsigned int position, unsigned char* outCodeH
 
 				{
 					int high;
-#if defined(XWA_MODERN)
-					char* cursor;
-#else
 					uint32_t* cursor;
-#endif
 
-#if defined(XWA_MODERN)
-					cursor = syncChunk;
-#else
 					cursor = (uint32_t*)syncChunk;
-#endif
 
 					if (memcmp(syncChunk, "SYNC", 4) != 0) {
 						failed = 1;
 					} else {
-#if defined(XWA_MODERN)
-						cursor += sizeof(uint32_t);
-						count = (int)ImReadNative32(cursor, 0);
-						cursor += sizeof(uint32_t);
-#else
 						cursor += 1;
 						count = *(int*)cursor;
 						cursor += 1;
-#endif
 
-#if !defined(XWA_MODERN)
 						if (position < 0) {
 							// Retain the original unsigned guard for legacy code generation.
 						} else {
-#endif
 							if (((unsigned int)position & 0xfff00000u) != 0) {
 								failed = 1;
 							} else {
@@ -144,11 +98,7 @@ int ImSyncLookup(char* syncChunk, unsigned int position, unsigned char* outCodeH
 								high = count - 1;
 								index = 0;
 
-#if defined(XWA_MODERN)
-								if ((unsigned int)position > ImReadNative32(cursor, high)) {
-#else
 							if ((unsigned int)position > cursor[high]) {
-#endif
 									index = high;
 									position = 0;
 								}
@@ -162,11 +112,7 @@ int ImSyncLookup(char* syncChunk, unsigned int position, unsigned char* outCodeH
 										break;
 									}
 
-#if defined(XWA_MODERN)
-									probe = ImReadNative32(cursor, mid);
-#else
 								probe = cursor[mid];
-#endif
 									if ((unsigned int)position == (probe & 0xffff0000u)) {
 										index = mid;
 										break;
@@ -179,19 +125,13 @@ int ImSyncLookup(char* syncChunk, unsigned int position, unsigned char* outCodeH
 								}
 
 								{
-#if defined(XWA_MODERN)
-									uint32_t selected = ImReadNative32(cursor, index);
-#else
 								uint32_t selected = cursor[index];
-#endif
 
 									codeHi = (unsigned char)((selected >> 8) & 0x7f);
 									codeLo = (unsigned char)(selected & 0x7f);
 								}
 							}
-#if !defined(XWA_MODERN)
 						}
-#endif
 					}
 				}
 			}
@@ -616,11 +556,11 @@ int ImNavigateMap(ImDispatch* dispatch) {
 
 	result = -1;
 	if (!g_imNavCsInitialized) {
-		ImNavInitializeCriticalSection(&g_imNavCritSec);
+		InitializeCriticalSection(&g_imNavCritSec);
 		g_imNavCsInitialized = 1;
 	}
 
-	ImNavEnterCriticalSection(&g_imNavCritSec);
+	EnterCriticalSection(&g_imNavCritSec);
 	mapResult = ImGetMap(dispatch);
 	if (mapResult) {
 		result = mapResult;
@@ -711,8 +651,8 @@ int ImNavigateMap(ImDispatch* dispatch) {
 														? (unsigned int)(g_imNavBufSize -
 																		 dispatch->fadeBytesAvailable)
 														: 0x4000u;
-										memcpy_0((char*)dispatch->jumpBuffer + dispatch->fadeBytesAvailable,
-												 ImStreamGet(dispatch->stream, chunkSize), chunkSize);
+										memcpy((char*)dispatch->jumpBuffer + dispatch->fadeBytesAvailable,
+											   ImStreamGet(dispatch->stream, chunkSize), chunkSize);
 										dispatch->fadeBytesAvailable += (int)chunkSize;
 									}
 									g_imNavEventReady = 1;
@@ -744,7 +684,7 @@ int ImNavigateMap(ImDispatch* dispatch) {
 	}
 
 done:
-	ImNavLeaveCriticalSection(&g_imNavCritSec);
+	LeaveCriticalSection(&g_imNavCritSec);
 	return result;
 }
 

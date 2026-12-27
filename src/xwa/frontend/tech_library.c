@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/tech_library.h"
 
 #include "aeron/log.h"
@@ -7,7 +9,6 @@
 #include "xwa/assets/object_type.h"
 #include "xwa/assets/object_type_info.h"
 #include "xwa/assets/ship_list.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/audio/music.h"
 #include "xwa/config/game_config.h"
 #include "xwa/flight/fediskio.h"
@@ -25,6 +26,7 @@
 #include "xwa/frontend/frontend_scratch.h"
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/frontend/model_preview.h"
@@ -34,7 +36,7 @@
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/model_source.h"
 #include "xwa_runtime/models/tech_ratings.h"
-#include "xwa_runtime/text/text_overrides.h"
+#include "xwa_runtime/text/tech_specs.h"
 #endif
 
 #include <stdint.h>
@@ -137,60 +139,6 @@ const double g_techLibraryThreeQuarterRotationDegrees = 270.0;
 // GLOBAL: XWA 0x5AB938
 const double g_techLibraryNegativeFullRotationDegrees = -360.0;
 
-#ifdef XWA_MODERN
-static void TechLibrary_AppendBounded(char* dest, size_t destSize, const char* source) {
-	size_t length;
-
-	if (destSize == 0) {
-		return;
-	}
-	length = strlen(dest);
-	if (length + 1 >= destSize) {
-		return;
-	}
-	strncat(dest, source, destSize - length - 1);
-}
-
-static void TechLibrary_FormatCrewText(char* dest, size_t destSize, const char* source) {
-	char word[128];
-	size_t wordLen;
-	size_t i;
-
-	if (destSize == 0) {
-		return;
-	}
-
-	dest[0] = '\0';
-	memset(word, 0, sizeof(word));
-	wordLen = 0;
-	for (i = 0; source[i] != '\0'; ++i) {
-		char c = source[i];
-
-		if (c == ' ') {
-			TechLibrary_AppendBounded(dest, destSize, word);
-			memset(word, 0, sizeof(word));
-			word[0] = c;
-			wordLen = 1;
-		} else {
-			if (c == ':') {
-				if (wordLen + 3 < sizeof(word)) {
-					memmove(&word[1], word, wordLen);
-					word[0] = 4;
-					word[wordLen + 1] = c;
-					word[wordLen + 2] = 1;
-					wordLen += 3;
-				}
-			} else if (wordLen + 1 < sizeof(word)) {
-				word[wordLen] = c;
-				++wordLen;
-			}
-		}
-	}
-	TechLibrary_AppendBounded(dest, destSize, word);
-}
-#endif
-
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x4DCEB0
 int BuildCraftTechStats(CraftTechStats* stats) {
 	unsigned int objectType;
@@ -226,7 +174,7 @@ int BuildCraftTechStats(CraftTechStats* stats) {
 	} else {
 		stats->shieldRating = 0;
 	}
-	stats->hullRating = g_modelDefs[modelIndex].hullStrength / 105u;
+	stats->hullRating = g_modelDefs[modelIndex].hullStrength / 105;
 
 	boundSizeShift = g_modelDefs[modelIndex].boundSizeShift;
 	boundSize = (int16_t)g_modelDefs[modelIndex].boundSizeX << boundSizeShift;
@@ -338,107 +286,21 @@ char* GetCraftTypeModelLongName(int craftType) {
 	return NULL;
 }
 
-#ifndef XWA_MODERN
-#pragma function(memcpy)
-#endif
 // FUNCTION: XWA 0x577140
 int TechLibrary_LoadSpecTextTable(void) {
-#ifdef XWA_MODERN
-	const char* path = "specdesc.txt";
-	XwaFile* stream;
-	char line[1024];
-	int entryIndex;
-	int fieldIndex;
-
-	stream = File_Open(AERON_VFS_ROOT_ASSET, path, "r");
-	if (stream == NULL) {
-		Aeron_LogError("xwa.assets", "Failed to open tech library spec text table '%s'", path);
-		return 0;
-	}
-
-	if (g_techLibrarySpecTextTable != NULL) {
-		Mem_Free(g_techLibrarySpecTextTable);
-		g_techLibrarySpecTextTable = NULL;
-	}
-
-	g_techLibrarySpecTextTable = (TechLibrarySpecText*)Mem_Alloc(sizeof(TechLibrarySpecText) * 256u);
-	if (g_techLibrarySpecTextTable == NULL) {
-		Aeron_LogError("xwa.assets", "Failed to allocate tech library spec text table '%s'", path);
-		File_Close(stream);
-		return 0;
-	}
-	memset(g_techLibrarySpecTextTable, 0, sizeof(TechLibrarySpecText) * 256u);
-
-	for (entryIndex = 0; entryIndex < 256; ++entryIndex) {
-		fieldIndex = 0;
-		while (fieldIndex < 5) {
-			char* resolved;
-			size_t length;
-
-			if (!File_ReadLine(stream, line, sizeof(line))) {
-				/* The stock file ends at craft type 231, in entry 230. A craft
-				   type file can give texts to a later craft type, such as
-				   232. The line is then only a mod text. */
-				static const char* const fieldIds[5] = { "NAME", "MANU", "SIDE", "DESC", "CREW" };
-
-				snprintf(line, sizeof(line), "!SPEC_%d_%s!", entryIndex + 1, fieldIds[fieldIndex]);
-				if (XwaText_Find(line + 1) == NULL) {
-					Aeron_LogError("xwa.assets",
-								   "Short tech library spec text table '%s' at entry %d field %d", path,
-								   entryIndex, fieldIndex);
-					File_Close(stream);
-					return 1;
-				}
-			}
-			line[255] = '\0';
-			if (line[0] == '/' && line[1] == '/') {
-				continue;
-			}
-
-			length = strlen(line);
-			if (length > 0 && line[length - 1] == '\n') {
-				line[length - 1] = '\0';
-				--length;
-			}
-			if (length > 0 && line[length - 1] == '\r') {
-				line[length - 1] = '\0';
-			}
-
-			resolved = Linez_ResolveString(line);
-			switch (fieldIndex) {
-				case 0:
-					strncpy(g_techLibrarySpecTextTable[entryIndex].designation, resolved, 64u);
-					break;
-				case 1:
-					strncpy(g_techLibrarySpecTextTable[entryIndex].manufacturer, resolved, 64u);
-					break;
-				case 2:
-					strncpy(g_techLibrarySpecTextTable[entryIndex].inUseBy, resolved, 64u);
-					break;
-				case 3:
-					strncpy(g_techLibrarySpecTextTable[entryIndex].description, resolved, 256u);
-					break;
-				case 4:
-					TechLibrary_FormatCrewText(g_techLibrarySpecTextTable[entryIndex].crew,
-											   sizeof(g_techLibrarySpecTextTable[entryIndex].crew), resolved);
-					break;
-				default:
-					break;
-			}
-			++fieldIndex;
-		}
-	}
-
-	return File_Close(stream);
-#else
 	XwaFile* stream;
 	int entryIndex;
 	int fieldIndex;
+#ifndef XWA_MODERN
 	char word[128];
 	char crewText[512];
+#endif
 
 	stream = File_Open(AERON_VFS_ROOT_ASSET, "specdesc.txt", "r");
 	if (stream == NULL) {
+#ifdef XWA_MODERN
+		Aeron_LogError("xwa.assets", "Failed to open tech library spec text table 'specdesc.txt'");
+#endif
 		return 0;
 	}
 
@@ -460,7 +322,11 @@ int TechLibrary_LoadSpecTextTable(void) {
 			size_t length;
 
 			do {
+#ifdef XWA_MODERN
+				if (!XwaTechSpecs_ReadLine(stream, entryIndex, fieldIndex)) {
+#else
 				if (fgets(g_frontendScratchBuffer, 1024, stream) == NULL) {
+#endif
 					File_Close(stream);
 					return 1;
 				}
@@ -490,6 +356,11 @@ int TechLibrary_LoadSpecTextTable(void) {
 							Linez_ResolveString(g_frontendScratchBuffer), 256u);
 					break;
 				case 4: {
+#ifdef XWA_MODERN
+					XwaTechSpecs_FormatCrewText(g_techLibrarySpecTextTable[entryIndex].crew,
+												sizeof(g_techLibrarySpecTextTable[entryIndex].crew),
+												Linez_ResolveString(g_frontendScratchBuffer));
+#else
 					int wordLength;
 					int characterIndex;
 
@@ -505,7 +376,7 @@ int TechLibrary_LoadSpecTextTable(void) {
 							wordLength = 1;
 						} else {
 							if (crewText[characterIndex] == ':') {
-								memcpy(&word[1], word, strlen(word));
+								memmove(&word[1], word, strlen(word));
 								word[0] = 4;
 								word[++wordLength] = crewText[characterIndex];
 								word[++wordLength] = 1;
@@ -516,6 +387,7 @@ int TechLibrary_LoadSpecTextTable(void) {
 						}
 					}
 					strcat(g_techLibrarySpecTextTable[entryIndex].crew, word);
+#endif
 					break;
 				}
 				default:
@@ -526,11 +398,7 @@ int TechLibrary_LoadSpecTextTable(void) {
 	}
 
 	return File_Close(stream);
-#endif
 }
-#ifndef XWA_MODERN
-#pragma intrinsic(memcpy)
-#endif
 
 // FUNCTION: XWA 0x575C90
 int TechLibrary_UpdateModelControls(void) {

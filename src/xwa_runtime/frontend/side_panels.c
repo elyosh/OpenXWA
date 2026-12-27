@@ -5,6 +5,7 @@
 #include "xwa/frontend/family_transport_room.h"
 #include "xwa/frontend/film_room.h"
 #include "xwa/frontend/frontend_screen.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/mission_briefing.h"
 #include "xwa/frontend/mission_debrief.h"
 #include "xwa/frontend/mission_setup.h"
@@ -78,10 +79,11 @@ static int side_panels_hidden_here(void) {
 	FrontendScreenUpdateFn update;
 
 	side_panels_load();
-	if (!s_anyHidden || g_screenStackTop < 0 || g_screenStackTop >= FRONTEND_SCREEN_MAX_STACK) {
+	if (!s_anyHidden || g_frontState.screenStackTop < 0 ||
+		g_frontState.screenStackTop >= FRONTEND_SCREEN_MAX_STACK) {
 		return 0;
 	}
-	update = g_screenStates[g_screenStackTop].updateFn;
+	update = g_frontState.screenStates[g_frontState.screenStackTop].updateFn;
 	if (update == MissionSetup_Update || update == MultiplayerSetup_Update) {
 		return s_hidden[SIDE_PANELS_SIMULATOR];
 	}

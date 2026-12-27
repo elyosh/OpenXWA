@@ -45,7 +45,7 @@ static int TestCraft_DefinitionShared(int objectType) {
 		return 0;
 	for (int other = 1; other < XWA_LOADED_MODEL_COUNT; ++other)
 		if (other != objectType && g_objectTypes[other].modelDefIndex == definition &&
-			g_loadedModels.byObjectType[other] != 0)
+			g_loadedModels[other] != 0)
 			return 1;
 	return 0;
 }
@@ -57,7 +57,7 @@ int XwaTestCraft_TypeAllowed(int objectType) {
 	/* Mission_InitFlightGroupObjectSlot refuses the types with flag 0x20 */
 	if (!TestCraft_InCraftSlots(info->genusId) || (info->flags & 0x20) != 0 || info->modelDefIndex < 0)
 		return 0;
-	if (g_loadedModels.byObjectType[objectType] != 0)
+	if (g_loadedModels[objectType] != 0)
 		return 1;
 	return (info->recordFlags & OBJECT_TYPE_RECORD_TEXTURE_BACKED) != 0 &&
 		   (info->assetFlags & OBJECT_TYPE_ASSET_MODEL_LOADED) != 0 &&
@@ -98,7 +98,7 @@ static int TestCraft_ModelFile(int objectType, char* out, size_t size) {
    handle, the model definition, which gives the length, and the mesh cache, which per_mesh counts read. The
    mesh of each float hardpoint, which the mission's load sets, is left out: only firing reads it. */
 static int TestCraft_LoadModel(int objectType, char* message, size_t message_size) {
-	if (g_loadedModels.byObjectType[objectType] != 0)
+	if (g_loadedModels[objectType] != 0)
 		return 1;
 	char file[256];
 	if (!TestCraft_ModelFile(objectType, file, sizeof file)) {
@@ -118,7 +118,7 @@ static int TestCraft_LoadModel(int objectType, char* message, size_t message_siz
 		snprintf(message, message_size, "Its model %s can't be loaded.", file);
 		return 0;
 	}
-	g_loadedModels.byObjectType[objectType] = handle;
+	g_loadedModels[objectType] = handle;
 	g_objectTypes[objectType].curTexLevel = texLevel;
 	FeDiskIo_BuildModelDef((uint16_t)g_objectTypes[objectType].modelDefIndex, (uint16_t)objectType);
 	const int meshCount = ModelMesh_GetCount(objectType);
@@ -145,7 +145,7 @@ typedef struct TestCraftSaved {
 	int spawnWorldX, spawnWorldY, spawnWorldZ;
 	ModelGenusId spawnGenusId;
 	uint16_t spawnedCraftCount;
-	int globalUnitCraftCount[41];
+	int globalUnitCraftCount[40];
 	int regionIdx;
 	uint32_t ranges[16];
 	ObjectSlotRange rangeByGenus[22];

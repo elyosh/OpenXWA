@@ -24,53 +24,14 @@ typedef struct DisplayDriverEntry {
 	unsigned char supports8bpp[6];
 } DisplayDriverEntry;
 
-typedef union FrontendDisplayBackBufferLock {
-	int word;
-	unsigned char value;
-} FrontendDisplayBackBufferLock;
-
-#ifndef XWA_MODERN
-typedef int(__stdcall* FrontendDisplaySetCursorPosFunc)(int x, int y);
-#else
-typedef int (*FrontendDisplaySetCursorPosFunc)(int x, int y);
-#endif
-
-extern int g_displayBpp;
-extern unsigned char g_pixelFormat555;
 extern int g_pixelFormatCode;
 extern int g_flightRenderToFrontend;
-extern int g_frameCounter;
-extern int g_frameIntervalMs;
-extern FrontendDisplayBackBufferLock g_backBufferLocked;
-extern int g_surfaceClearColor;
-extern uint8_t g_escapeCloseEnabled;
-extern uint8_t g_presentFrameReady;
-extern int g_frontendDisplayReactivated;
-extern int g_backBufferPitch;
-extern int g_offscreenSurfacePitch;
-extern int g_frontSurfacePitch;
-extern int g_presentBlitX;
-extern int g_presentBlitY;
-extern unsigned char g_offscreenRestoreEnabled;
-extern FrontendPaletteEntry g_displayPalette[256];
 extern const unsigned int g_colorDistLUT[256];
 /* DirectDraw device + surfaces (shim COM objects; single source of truth for the
  * frontend surface set, distinct from the flight surfaces). */
-extern IDirectDraw* g_directDraw;
-extern IDirectDraw* g_directDrawPrimary;
-extern IDirectDrawSurface* g_primarySurface;
-extern IDirectDrawSurface* g_frontSurface;
-extern IDirectDrawSurface* g_backBufferSurface;
-extern IDirectDrawSurface* g_offscreenSurface;
-extern IDirectDrawPalette* g_ddPalette;
-extern DDSURFACEDESC g_backBufferDesc;
-extern void* g_hWnd;
-extern unsigned char* g_offscreenBackupBuffer;
-extern void* g_frontendDisplayLifecycleScratch;
-extern FrontendDisplaySetCursorPosFunc g_SetCursorPos;
 
+int Frontend3D_ShutdownDevice(void);
 int FrontendDisplay_InitSurfaces(void);
-void FrontendDisplay_FreeSurfaces(void);
 void FrontendDisplay_DisableEscapeClose(void);
 void FrontendDisplay_ClearPresentFrameReady(void);
 int FrontendDisplay_SetSurfaceClearColor(int color);
@@ -107,7 +68,14 @@ int FrontendDisplay_DetachExternalSurfaces(void);
 int FrontendDisplay_SetPalette(void);
 int FrontendDisplay_PresentFrame(void);
 void FrontendDisplay_FlipDirectDrawToGDISurface(void);
+int FrontendDisplay_DrawGdiTextOnSecondaryDisplay(const FrontendRect* unusedRect, const char* text,
+												  const char* overlayText);
+int FrontendDisplay_ClearSecondaryDisplayGdi(const FrontendRect* unusedRect);
+int FrontendDisplay_ReportDirectDrawInitFailure(void* hWnd, int stage);
 int FrontendDisplay_ShowGameMessageBox(const char* message);
+#ifndef XWA_MODERN
+void FrontendDisplay_Shutdown(int destroyWindow);
+#endif
 HRESULT FrontendDisplay_RestoreLostSurfaces(void);
 IDirectDrawPalette* FrontendDisplay_LoadPalette(IDirectDraw* pDD, const char* lpName);
 IDirectDraw* FrontendDisplay_GetDirectDraw(void);
@@ -117,10 +85,11 @@ void FrontendDisplay_SetScreenClipRect640x480(const FrontendRect* src);
 int FrontendDisplay_GetReactivatedFlag(void);
 int FrontendDisplay_SetDirtyRectBlitEnabled(unsigned char enabled);
 int FrontendDisplay_SetFrameRate(int fps);
-void FrontendDisplay_SetReactivatedFlag(int value);
-void FrontendDisplay_ClearReactivatedFlag(void);
+#ifndef XWA_MODERN
+int FrontendDisplay_PumpMessagesUntilAppActive(void);
+int FrontendDisplay_RunFrame(void);
+#endif
 int FrontendDisplay_GetFrameCounter(void);
-AeronPixelFormat FrontendDisplay_GetPixelFormat(void);
 int FrontendDisplay_GetPixelFormat555(void);
 int Display_IsPixelFormat555(void);
 int FrontendDisplay_GetDrawSurfacePitch(void);

@@ -4,6 +4,9 @@
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/time.h"
+#ifdef XWA_MODERN
+#include "xwa_runtime/compat/file_vfs.h"
+#endif
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -11,15 +14,6 @@
 
 // GLOBAL: XWA 0x693860
 static char g_imHostLogScratch[256];
-
-#ifdef XWA_MODERN
-static AeronVfsRoot ImHost_FileRootForMode(const char* mode) {
-	if (mode != NULL && (mode[0] == 'w' || mode[0] == 'a')) {
-		return AERON_VFS_ROOT_USER;
-	}
-	return AERON_VFS_ROOT_ASSET;
-}
-#endif
 
 // FUNCTION: XWA 0x49A630
 int ImHost_PrintStatus(const char* fmt, ...) {
@@ -127,7 +121,7 @@ int ImHost_GetTime(void) { return g_gameTime; }
 // FUNCTION: XWA 0x49A880
 XwaFile* ImHost_OpenFile(const char* path, const char* mode) {
 #ifdef XWA_MODERN
-	XwaFile* stream = File_Open(ImHost_FileRootForMode(mode), path, mode);
+	XwaFile* stream = File_Open(File_RootForMode(mode), path, mode);
 	Aeron_LogVerbose("xwa.music", "iMUSE open '%s' (%s) -> %s", path, mode, stream ? "ok" : "FAIL");
 	return stream;
 #else
@@ -150,24 +144,11 @@ unsigned int ImHost_ReadFile(XwaFile* stream, void* dst, unsigned int size) {
 }
 
 // FUNCTION: XWA 0x49A8D0
-char* ImHost_ReadLine(XwaFile* stream, char* dst, int size) {
-#ifdef XWA_MODERN
-	if (size <= 0 || !File_ReadLine(stream, dst, (size_t)size)) {
-		return NULL;
-	}
-	return dst;
-#else
-	return fgets(dst, size, (FILE*)stream);
-#endif
-}
+char* ImHost_ReadLine(XwaFile* stream, char* dst, int size) { return File_ReadLine(stream, dst, size); }
 
 // FUNCTION: XWA 0x49A8F0
 unsigned int ImHost_WriteFile(XwaFile* stream, void* src, unsigned int size) {
-#ifdef XWA_MODERN
-	return (unsigned int)File_WritePartial(stream, src, (size_t)size);
-#else
-	return fwrite(src, 1, size, (FILE*)stream);
-#endif
+	return (unsigned int)File_WritePartial(stream, src, size);
 }
 
 // FUNCTION: XWA 0x49A920
@@ -188,16 +169,8 @@ int ImHost_SeekFile(XwaFile* stream, int offset, int origin) {
 #endif
 }
 
-// atEof host callback. The original wired the CRT feof directly into the host
-// services table (no dedicated XWA function), so there is no original to match.
-// iMUSE's music path never calls atEof, so a never-EOF stub is sufficient.
-int ImHost_AtEof(XwaFile* stream) {
-	(void)stream;
-	return 0;
-}
-
-// FUNCTION: XWA 0x49AA30 (unlockHandle host callback; the original used a nullsub).
-void ImHost_UnlockHandle(void* handle) { (void)handle; }
+// FUNCTION: XWA 0x49AA30
+void Xwa_NoOp(void) {}
 
 // FUNCTION: XWA 0x49A950
 int ImHost_GetFileSize(const char* path) {
@@ -231,6 +204,7 @@ int ImHost_GetFileSize(const char* path) {
 
 // FUNCTION: XWA 0x49A9A0
 int ImHost_FilePrintf(XwaFile* stream, const char* fmt, ...) {
+#ifdef XWA_MODERN
 	va_list args;
 	va_list argsCopy;
 	char stackBuf[512];
@@ -267,6 +241,12 @@ int ImHost_FilePrintf(XwaFile* stream, const char* fmt, ...) {
 
 	Memory_FreeTagged("IMUSEFILEPRINTF", heapBuf);
 	return -1;
+#else
+	va_list args;
+
+	va_start(args, fmt);
+	return vfprintf((FILE*)stream, fmt, args);
+#endif
 }
 
 // FUNCTION: XWA 0x49A9C0

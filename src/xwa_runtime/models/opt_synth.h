@@ -39,6 +39,42 @@ typedef struct XwaOptSynthMesh {
 	const AeronFlightTag* tags;
 } XwaOptSynthMesh;
 
+/* The articulation groups that move in the simulation. The simulation looks
+   for them on every step, so they are numbers. The other groups
+   (`cargo_clamps.*`, `variant.*` and unknown names) are only compared by
+   name. */
+typedef enum XwaArticulationGroup {
+	XWA_ARTICULATION_GROUP_OTHER,
+	XWA_ARTICULATION_GROUP_SFOILS,
+	XWA_ARTICULATION_GROUP_LANDING_GEAR,
+	XWA_ARTICULATION_GROUP_HANGAR_DOORS,
+	XWA_ARTICULATION_GROUP_HATCHES,
+	XWA_ARTICULATION_GROUP_WARHEADS_BAY,
+	XWA_ARTICULATION_GROUP_CREW,
+	XWA_ARTICULATION_GROUP_HANGAR_DROID
+} XwaArticulationGroup;
+
+typedef enum XwaArticulationBehavior {
+	XWA_ARTICULATION_BEHAVIOR_OTHER, /* an unknown name */
+	XWA_ARTICULATION_BEHAVIOR_NONE,  /* no name */
+	XWA_ARTICULATION_BEHAVIOR_SWING,
+	XWA_ARTICULATION_BEHAVIOR_RANDOM,
+	XWA_ARTICULATION_BEHAVIOR_RANDOM_PAUSE,
+	XWA_ARTICULATION_BEHAVIOR_NOD,
+	XWA_ARTICULATION_BEHAVIOR_SPIN
+} XwaArticulationBehavior;
+
+/* An AeronFlightArticulation with its group and behavior as numbers. */
+typedef struct XwaOptArticulation {
+	uint8_t group;    /* XwaArticulationGroup */
+	uint8_t behavior; /* XwaArticulationBehavior */
+	uint8_t component;
+	uint8_t speed;
+	uint8_t speed_back;
+	int16_t angle;
+	char groupName[AERON_FLIGHT_TAG_MAX];
+} XwaOptArticulation;
+
 typedef struct XwaOptSynthData {
 	char key[64];
 	uint32_t meshCount;
@@ -48,7 +84,7 @@ typedef struct XwaOptSynthData {
 	/* Articulations and their settings; an
 	   articulation's component may be past meshCount (cockpit, exterior). */
 	uint32_t articulationCount;
-	AeronFlightArticulation* articulations;
+	XwaOptArticulation* articulations;
 	uint32_t articulationSettingCount;
 	AeronFlightArticulationSetting* articulationSettings;
 	/* Named component sets (object profiles); members may be past meshCount. */
@@ -70,6 +106,9 @@ typedef struct XwaOptSynthData {
 } XwaOptSynthData;
 
 void OptSynth_Free(XwaOptSynthData* synth);
+
+/* The number of the articulation group `name`. */
+XwaArticulationGroup OptSynth_ArticulationGroup(const char* name);
 
 /* OptModel_LoadFileToHandle for a GLB replacement: builds the payload for
    `fileName`'s key and loads it into a temporary native handle, setting the
@@ -99,6 +138,10 @@ int OptSynth_MeshCollides(const OptimizedPolyObject* model, int mesh);
    that doesn't list component `mesh` (0-based), so that the player can't
    target it, else 1. */
 int OptSynth_TypeMeshTargetable(unsigned int objectType, int mesh);
+/* Returns 0 when component `mesh` of object `objIdx` can't be the aim point of
+   a new target: it isn't drawn (destroyed, or hidden by an object profile), or
+   the model's `targetable` set doesn't list it. Else 1. */
+int OptSynth_ObjectMeshTargetable(unsigned int objIdx, unsigned int mesh);
 /* The vertical field of view, in radians, of the camera on the Cockpit
    hardpoint of the model that `objectType` loaded, or 0 when it has none. */
 float OptSynth_TypeCockpitVerticalFov(unsigned int objectType);

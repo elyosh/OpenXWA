@@ -26,7 +26,7 @@ void ModelBounds_EnsureCached(int objectType) {
 		return;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	for (i = 0; i < model->rootNodeCount; ++i) {
@@ -147,7 +147,7 @@ void ModelBounds_EnsureCached(int objectType) {
 	g_modelBoundsMax[objectType].x = maxBounds.x;
 	g_modelBoundsMax[objectType].y = maxBounds.y;
 	g_modelBoundsMax[objectType].z = maxBounds.z;
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 }
 
 // FUNCTION: XWA 0x4855D0

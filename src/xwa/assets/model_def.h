@@ -23,7 +23,6 @@ typedef struct ModelWeaponHardpoint {
 	uint8_t meshIdx;
 } ModelWeaponHardpoint;
 
-#pragma pack(push, 1)
 typedef struct CockpitSparkHardpoint {
 	float localX;
 	float localZ;
@@ -31,7 +30,9 @@ typedef struct CockpitSparkHardpoint {
 	uint8_t gap0C[12];
 	uint8_t hardpointIndex;
 } CockpitSparkHardpoint;
+#ifdef _M_IX86
 typedef char cockpit_spark_hardpoint_size[(sizeof(CockpitSparkHardpoint) == 0x19) ? 1 : -1];
+#endif
 
 typedef struct ModelFloatHardpoint {
 	int x;
@@ -39,7 +40,6 @@ typedef struct ModelFloatHardpoint {
 	int negY;
 	uint8_t componentIndex;
 } ModelFloatHardpoint;
-#pragma pack(pop)
 
 typedef struct ModelDef {
 	char* shortName; /* the species short name, or the default model name */
@@ -52,7 +52,7 @@ typedef struct ModelDef {
 	int shieldStrength;
 	uint8_t field_13;
 	uint8_t gap_14;
-	int hullStrength;
+	uint32_t hullStrength;
 	int systemDamageHullThreshold;
 	uint16_t systemStrength;
 	uint8_t componentMaxHp;
@@ -130,7 +130,6 @@ extern uint8_t g_spaceBombEngineGlowMeshIdx[XWA_CRAFT_ENGINE_EMITTER_COUNT];
 extern uint8_t g_spaceBombEngineGlowCount;
 extern uint8_t g_unusedSpaceBombEngineGlowInitByte;
 
-int ModelDef_IsFloatingHardpointModel(uint16_t loadedModelSlot);
 int ComputeCraftCombatRating(ObjectTypeId objectType);
 
 #ifdef __cplusplus

@@ -9,21 +9,6 @@ typedef struct FrontendCursorBitmap {
 	unsigned char pixels[100];
 } FrontendCursorBitmap;
 
-extern int g_mouseX;
-extern int g_mouseY;
-extern int g_cursorPrevDrawX;
-extern int g_cursorPrevDrawY;
-extern unsigned char g_cursorVisible;
-extern FrontendCursorBitmap g_cursorDefaultMask;
-extern unsigned char g_cursorDefaultSaveBuf[200];
-extern unsigned char* g_cursorMaskPixels;
-extern unsigned char* g_cursorSaveBuf;
-extern int g_cursorWidth;
-extern int g_cursorHeight;
-extern int g_cursorPrevDrawWidth;
-extern int g_cursorPrevDrawHeight;
-extern char g_cursorSpriteName[64];
-extern char g_cursorLabelText[256];
 extern const FrontendCursorBitmap g_defaultCursorBitmap;
 
 void FrontendCursor_Show(void);

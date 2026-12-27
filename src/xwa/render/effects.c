@@ -4,16 +4,12 @@
 #include "xwa/flight/flight.h"
 #include "xwa/render/renderer_internal.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/compat/win32_api.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/net/flight_frame.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
-#endif
-
-#ifndef XWA_MODERN
-__declspec(dllimport) void __stdcall OutputDebugStringA(const char* outputString);
-extern void(__stdcall* g_OutputDebugStringA)(const char* outputString);
-#else
-static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", outputString); }
-#define g_OutputDebugStringA OutputDebugStringA
+#include "xwa_runtime/timing/particle_emission.h"
 #endif
 
 /*
@@ -23,24 +19,10 @@ static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", out
  * knockout marks. The render batches, object-trail emitters/points, and
  * engine-glow knockout marks share a dynamic "DATAPOOL" arena: each allocated
  * block is registered into g_renderBatchBlocks and freed en-masse by
- * RenderBatch_FreeDataPools. In the original binary the 8-byte block-node
- * registration is inlined into each allocator; RenderDataPool_RegisterAllocation
- * is therefore static __inline so the whole-TU compile folds it back in.
+ * RenderBatch_FreeDataPools.
  *
  * Particles use static pre-allocated record/effect pools (BSS arrays).
  */
-
-enum {
-	PARTICLE_POOL100_BLOCK_COUNT = 50,
-	PARTICLE_POOL100_RECORDS_PER_BLOCK = 100,
-	PARTICLE_POOL50_BLOCK_COUNT = 15,
-	PARTICLE_POOL50_RECORDS_PER_BLOCK = 50,
-	PARTICLE_POOL25_BLOCK_COUNT = 30,
-	PARTICLE_POOL25_RECORDS_PER_BLOCK = 25,
-	PARTICLE_EFFECT_POOL_COUNT = 36,
-	PARTICLE_EFFECT_TEMPLATE_COUNT = 13,
-	PARTICLE_LEGACY_UPDATE_TICKS = 8,
-};
 
 enum {
 	RENDER_BATCH_BLOCK_CAPACITY = 3,
@@ -72,28 +54,6 @@ static ParticleRecord g_particleRecordPool100[PARTICLE_POOL100_BLOCK_COUNT]
 static ParticleRecord g_particleRecordPool50[PARTICLE_POOL50_BLOCK_COUNT][PARTICLE_POOL50_RECORDS_PER_BLOCK];
 // GLOBAL: XWA 0x973C40
 static ParticleRecord g_particleRecordPool25[PARTICLE_POOL25_BLOCK_COUNT][PARTICLE_POOL25_RECORDS_PER_BLOCK];
-#ifdef XWA_MODERN
-typedef struct ParticleModernPoint {
-	int32_t base[3];
-	float offset[3];
-	uint8_t valid;
-} ParticleModernPoint;
-
-typedef struct ParticleModernState {
-	uint32_t snapshotId;
-	ParticleModernPoint point;
-	uint16_t pendingEmissionTicks;
-} ParticleModernState;
-
-#define PARTICLE_MODERN_POINT_REBASE 1024.0f
-
-static ParticleModernState g_particleRecordModern100[PARTICLE_POOL100_BLOCK_COUNT]
-													[PARTICLE_POOL100_RECORDS_PER_BLOCK];
-static ParticleModernState g_particleRecordModern50[PARTICLE_POOL50_BLOCK_COUNT]
-												   [PARTICLE_POOL50_RECORDS_PER_BLOCK];
-static ParticleModernState g_particleRecordModern25[PARTICLE_POOL25_BLOCK_COUNT]
-												   [PARTICLE_POOL25_RECORDS_PER_BLOCK];
-#endif
 // GLOBAL: XWA 0x9AECC0
 static ParticleAuxBlockRef g_particleAuxBlockPool100[PARTICLE_POOL100_BLOCK_COUNT];
 // GLOBAL: XWA 0x973BC0
@@ -102,150 +62,8 @@ static ParticleAuxBlockRef g_particleAuxBlockPool50[PARTICLE_POOL50_BLOCK_COUNT]
 static ParticleAuxBlockRef g_particleAuxBlockPool25[PARTICLE_POOL25_BLOCK_COUNT];
 // GLOBAL: XWA 0x74A290
 static ParticleEffect g_particleEffectPool[PARTICLE_EFFECT_POOL_COUNT];
-#ifdef XWA_MODERN
-static ParticleModernState g_particleEffectModern[PARTICLE_EFFECT_POOL_COUNT];
-static uint32_t g_particleSnapshotNextId;
-
-static uint32_t Particle_NextSnapshotId(void) {
-	if (++g_particleSnapshotNextId == 0) {
-		++g_particleSnapshotNextId;
-	}
-	return g_particleSnapshotNextId;
-}
-
-static ParticleModernState* Particle_ModernRecordState(const ParticleRecord* particle) {
-	const uintptr_t address = (uintptr_t)particle;
-	const uintptr_t base100 = (uintptr_t)&g_particleRecordPool100[0][0];
-	const uintptr_t base50 = (uintptr_t)&g_particleRecordPool50[0][0];
-	const uintptr_t base25 = (uintptr_t)&g_particleRecordPool25[0][0];
-	if (address >= base100 && address < base100 + sizeof g_particleRecordPool100) {
-		const uintptr_t offset = address - base100;
-		return offset % sizeof(ParticleRecord) == 0
-				   ? &g_particleRecordModern100[0][0] + offset / sizeof(ParticleRecord)
-				   : NULL;
-	}
-	if (address >= base50 && address < base50 + sizeof g_particleRecordPool50) {
-		const uintptr_t offset = address - base50;
-		return offset % sizeof(ParticleRecord) == 0
-				   ? &g_particleRecordModern50[0][0] + offset / sizeof(ParticleRecord)
-				   : NULL;
-	}
-	if (address >= base25 && address < base25 + sizeof g_particleRecordPool25) {
-		const uintptr_t offset = address - base25;
-		return offset % sizeof(ParticleRecord) == 0
-				   ? &g_particleRecordModern25[0][0] + offset / sizeof(ParticleRecord)
-				   : NULL;
-	}
-	return NULL;
-}
-
-static ParticleModernState* Particle_ModernEffectState(const ParticleEffect* effect) {
-	const uintptr_t address = (uintptr_t)effect;
-	const uintptr_t base = (uintptr_t)g_particleEffectPool;
-	if (address < base || address >= base + sizeof g_particleEffectPool ||
-		(address - base) % sizeof(ParticleEffect) != 0) {
-		return NULL;
-	}
-	return &g_particleEffectModern[(address - base) / sizeof(ParticleEffect)];
-}
-
-static void Particle_ModernNormalizePoint(ParticleModernPoint* point) {
-	for (int i = 0; i < 3; i++) {
-		if (point->offset[i] > PARTICLE_MODERN_POINT_REBASE ||
-			point->offset[i] < -PARTICLE_MODERN_POINT_REBASE) {
-			const int64_t shift = (int64_t)point->offset[i];
-			const int64_t base = (int64_t)point->base[i] + shift;
-			if (base >= INT32_MIN && base <= INT32_MAX) {
-				point->base[i] = (int32_t)base;
-				point->offset[i] -= (float)shift;
-			}
-		}
-	}
-}
-
-static void Particle_ModernSetPoint(ParticleModernPoint* point, const int32_t base[3],
-									const float offset[3]) {
-	for (int i = 0; i < 3; i++) {
-		point->base[i] = base[i];
-		point->offset[i] = offset[i];
-	}
-	point->valid = 1;
-	Particle_ModernNormalizePoint(point);
-}
-
-static void Particle_ModernSetFloatPoint(ParticleModernPoint* point, float x, float y, float z) {
-	const float values[3] = { x, y, z };
-	for (int i = 0; i < 3; i++) {
-		const double value = (double)values[i];
-		if (value >= (double)INT32_MIN && value <= (double)INT32_MAX) {
-			const int64_t whole = (int64_t)value;
-			point->base[i] = (int32_t)whole;
-			point->offset[i] = (float)(value - (double)whole);
-		} else {
-			point->base[i] = 0;
-			point->offset[i] = values[i];
-		}
-	}
-	point->valid = 1;
-}
-
-static void Particle_ModernAddPoint(ParticleModernPoint* point, const float delta[3]) {
-	if (!point->valid)
-		return;
-	for (int i = 0; i < 3; i++)
-		point->offset[i] += delta[i];
-	Particle_ModernNormalizePoint(point);
-}
-
-static void Particle_ModernAdvanceRecord(ParticleRecord* particle, float scale) {
-	ParticleModernState* state = Particle_ModernRecordState(particle);
-	if (!state || !state->point.valid)
-		return;
-	const float delta[3] = { scale * particle->vel.x, scale * particle->vel.y, scale * particle->vel.z };
-	Particle_ModernAddPoint(&state->point, delta);
-}
-
-static void Particle_ModernSetSpawnPoint(ParticleRecord* particle, const ParticleEffect* effect,
-										 const float spawnOffset[3]) {
-	ParticleModernState* particleState = Particle_ModernRecordState(particle);
-	ParticleModernState* effectState = Particle_ModernEffectState(effect);
-	if (!particleState)
-		return;
-	if (effectState && effectState->point.valid) {
-		Particle_ModernSetPoint(&particleState->point, effectState->point.base, effectState->point.offset);
-		Particle_ModernAddPoint(&particleState->point, spawnOffset);
-	} else {
-		Particle_ModernSetFloatPoint(&particleState->point, particle->world.x, particle->world.y,
-									 particle->world.z);
-	}
-}
-#endif
 // GLOBAL: XWA 0x749B30
 ParticleEffectTemplate g_particleEffectTemplates[PARTICLE_EFFECT_TEMPLATE_COUNT];
-// GLOBAL: XWA 0x5A9CC4
-const float g_particleUnitFloat = 1.0f;
-// GLOBAL: XWA 0x5A9CCC
-const float g_particleDeltaTickScale = 0.0042372881f;
-// GLOBAL: XWA 0x5A9CD0
-const float g_particleVelocityOutputScale = 30.0f;
-// GLOBAL: XWA 0x5A9CD8
-const float g_particleHalfFloat = 0.5f;
-// GLOBAL: XWA 0x5A9D10
-const float g_particleFiveFloat = 5.0f;
-// GLOBAL: XWA 0x5A9DB0
-const float g_particleTenFloat = 10.0f;
-// GLOBAL: XWA 0x5A9DC4
-const float g_particleRandU16ToUnitFloatScale = 0.00001525902f;
-// GLOBAL: XWA 0x5A9DC8
-const float g_particleColorByteScale = 255.0f;
-// GLOBAL: XWA 0x5A9DCC
-const float g_particleQ15MatrixToFloatScale = 0.000030518509f;
-// GLOBAL: XWA 0x5A9DD0
-const float g_particleTauRadians = 6.2831845f;
-// GLOBAL: XWA 0x5A9DF4
-const float g_particleThreeFloat = 3.0f;
-// GLOBAL: XWA 0x5A9CDC
-const float g_particleZeroFloat = 0.0f;
 // GLOBAL: XWA 0x74A288
 ParticleEffect* g_worldParticleEffects;
 // GLOBAL: XWA 0x74A28C
@@ -298,57 +116,26 @@ int g_objectTrailPointPoolCount;
 // GLOBAL: XWA 0x74C22C
 int g_objectTrailEmitterPoolCount;
 
-/*
- * Register a DATAPOOL arena block for en-masse free. Declared static __inline so
- * the whole-TU compile inlines it into the four allocators (RenderBatch_Alloc,
- * ObjectTrail_AllocEmitter, ObjectTrail_AllocPoint, EngineGlow_AllocKnockoutMark),
- * matching the original binary which inlines this registration.
- */
-static __inline void RenderDataPool_RegisterAllocation(void* allocation) {
-	RenderBatchPoolBlock* block;
-
-	block = (RenderBatchPoolBlock*)Memory_AllocTagged(RENDER_DATAPOOL_TAG, sizeof(RenderBatchPoolBlock));
-	block->allocation = allocation;
-	block->next = g_renderBatchBlocks;
-	g_renderBatchBlocks = block;
-}
+// FUNCTION: XWA 0x4C74D0
+extern __inline float Particle_RandUnitFloat(void) { return (uint16_t)GameRand2() * 0.00001525902f; }
 
 // FUNCTION: XWA 0x4C74A0
-double Particle_RandSignedUnitFloat(void) {
-	uint16_t value;
-	float unit;
-
-	value = (uint16_t)GameRand2();
-	unit = (float)((double)value * g_particleRandU16ToUnitFloatScale);
-	return unit + unit - g_particleUnitFloat;
+extern __inline float Particle_RandSignedUnitFloat(void) {
+	return ((uint16_t)GameRand2() * 0.00001525902f) * 2 - 1;
 }
 
-// FUNCTION: XWA 0x4C74D0
-double Particle_RandUnitFloat(void) {
-	return (double)(uint16_t)GameRand2() * g_particleRandU16ToUnitFloatScale;
-}
-
-static __inline float Particle_SignedUnitFromRand(uint16_t value) {
-	double unit;
-
-	unit = (double)value * g_particleRandU16ToUnitFloatScale;
-	return (float)(unit + unit - g_particleUnitFloat);
-}
-
-static __inline float Particle_RandomSignedUnit(void) {
-	return Particle_SignedUnitFromRand((uint16_t)GameRand2());
-}
-
+/* The original has no separate function for this: the same code is in all 13 Particle_InitEffectType
+ * functions. */
 static __inline void Particle_InitEffectColorRamp(ParticleEffect* effect) {
 	if (!effect->def->randomizeColorEndpoints) {
 		effect->colorStartA =
-			effect->def->colorRandomA * Particle_RandomSignedUnit() + effect->def->colorStartA;
+			effect->def->colorRandomA * Particle_RandSignedUnitFloat() + effect->def->colorStartA;
 		effect->colorStartR =
-			effect->def->colorRandomR * Particle_RandomSignedUnit() + effect->def->colorStartR;
+			effect->def->colorRandomR * Particle_RandSignedUnitFloat() + effect->def->colorStartR;
 		effect->colorStartG =
-			effect->def->colorRandomG * Particle_RandomSignedUnit() + effect->def->colorStartG;
+			effect->def->colorRandomG * Particle_RandSignedUnitFloat() + effect->def->colorStartG;
 		effect->colorStartB =
-			effect->def->colorRandomB * Particle_RandomSignedUnit() + effect->def->colorStartB;
+			effect->def->colorRandomB * Particle_RandSignedUnitFloat() + effect->def->colorStartB;
 		effect->colorDeltaA = (effect->def->colorEndA - effect->colorStartA) * effect->def->colorDeltaScale;
 		effect->colorDeltaR = (effect->def->colorEndR - effect->colorStartR) * effect->def->colorDeltaScale;
 		effect->colorDeltaG = (effect->def->colorEndG - effect->colorStartG) * effect->def->colorDeltaScale;
@@ -359,10 +146,10 @@ static __inline void Particle_InitEffectColorRamp(ParticleEffect* effect) {
 		float endG;
 		float endB;
 
-		endA = effect->def->colorRandomA * Particle_RandomSignedUnit() + effect->def->colorEndA;
-		endR = effect->def->colorRandomR * Particle_RandomSignedUnit() + effect->def->colorEndR;
-		endG = effect->def->colorRandomG * Particle_RandomSignedUnit() + effect->def->colorEndG;
-		endB = effect->def->colorRandomB * Particle_RandomSignedUnit() + effect->def->colorEndB;
+		endA = effect->def->colorRandomA * Particle_RandSignedUnitFloat() + effect->def->colorEndA;
+		endR = effect->def->colorRandomR * Particle_RandSignedUnitFloat() + effect->def->colorEndR;
+		endG = effect->def->colorRandomG * Particle_RandSignedUnitFloat() + effect->def->colorEndG;
+		endB = effect->def->colorRandomB * Particle_RandSignedUnitFloat() + effect->def->colorEndB;
 
 		effect->colorStartA = effect->def->colorStartA;
 		effect->colorStartR = effect->def->colorStartR;
@@ -375,133 +162,458 @@ static __inline void Particle_InitEffectColorRamp(ParticleEffect* effect) {
 	}
 }
 
-#ifdef XWA_MODERN
-/* The billboard scale multiplier of each template, so that the scales can
-   follow a change of the projection without a reset of the particles. */
-static float g_particleTemplateBillboardMultipliers[PARTICLE_EFFECT_TEMPLATE_COUNT];
-#endif
-
-static __inline void
-Particle_SetEffectTemplate(int templateIdx, float velocityAttractionScale, float velocityDamping,
-						   float colorDeltaScale, float speedBase, float speedRandom, float colorStartA,
-						   float colorStartR, float colorStartG, float colorStartB, float colorRandomA,
-						   float colorRandomR, float colorRandomG, float colorRandomB, float colorEndA,
-						   float colorEndR, float colorEndG, float colorEndB, float particleSizeBase,
-						   float particleSizeGrowth, float particleSizeRandom, int particleLifetimeTicks,
-						   int initialAgeRandomTicks, int randomizeColorEndpoints, uint16_t textureObjectType,
-						   uint16_t textureFrame, float billboardScaleMultiplier, uint32_t renderFlags,
-						   uint32_t bilinearRenderFlags, int clearField64TexLevel) {
-	ParticleEffectTemplate* def;
-
-	def = &g_particleEffectTemplates[templateIdx];
-	def->field00 = 1.0f;
-	def->velocityAttractionScale = velocityAttractionScale;
-	def->velocityDamping = velocityDamping;
-	def->colorDeltaScale = colorDeltaScale;
-	def->speedBase = speedBase;
-	def->speedRandom = speedRandom;
-	def->colorStartA = colorStartA;
-	def->colorStartR = colorStartR;
-	def->colorStartG = colorStartG;
-	def->colorStartB = colorStartB;
-	def->colorRandomA = colorRandomA;
-	def->colorRandomR = colorRandomR;
-	def->colorRandomG = colorRandomG;
-	def->colorRandomB = colorRandomB;
-	def->colorEndA = colorEndA;
-	def->colorEndR = colorEndR;
-	def->colorEndG = colorEndG;
-	def->colorEndB = colorEndB;
-	def->particleSizeBase = particleSizeBase;
-	def->particleSizeGrowth = particleSizeGrowth;
-	def->particleSizeRandom = particleSizeRandom;
-	def->particleLifetimeTicks = particleLifetimeTicks;
-	def->initialAgeRandomTicks = initialAgeRandomTicks;
-	def->randomizeColorEndpoints = randomizeColorEndpoints;
-	def->textureObjectType = textureObjectType;
-
-	FeDiskIo_SelectTextureFrame(textureObjectType, textureFrame, 256);
-	def->billboardScale = (uint16_t)(int64_t)((double)g_projScaleDiv512 * (double)billboardScaleMultiplier);
-#ifdef XWA_MODERN
-	g_particleTemplateBillboardMultipliers[templateIdx] = billboardScaleMultiplier;
-#endif
-	def->staticTexLevel = g_objectTypes[textureObjectType].curTexLevel;
-	def->field64TexLevel = clearField64TexLevel ? NULL : g_objectTypes[textureObjectType].curTexLevel;
-	def->renderFlags = g_bilinearEnabled ? bilinearRenderFlags : renderFlags;
-}
-
-static void Particle_SetTemplateGapFloat(int templateIdx, size_t offset, float value) {
-	memcpy(&g_particleEffectTemplates[templateIdx].gap70[offset], &value, sizeof(value));
-}
-
-#ifdef XWA_MODERN
-void Particle_UpdateTemplateBillboardScales(void) {
-	int templateIdx;
-
-	for (templateIdx = 0; templateIdx < PARTICLE_EFFECT_TEMPLATE_COUNT; ++templateIdx) {
-		const float multiplier = g_particleTemplateBillboardMultipliers[templateIdx];
-
-		if (multiplier != 0.0f) {
-			g_particleEffectTemplates[templateIdx].billboardScale =
-				(uint16_t)(int64_t)((double)g_projScaleDiv512 * (double)multiplier);
-		}
-	}
-}
-#endif
-
 // FUNCTION: XWA 0x4C6030
 void Particle_InitEffectTemplates(void) {
-	uint16_t randomTextureObjectType;
+	uint16_t textureObjectType;
 
 	g_worldParticleEffects = NULL;
 	Particle_ResetPools();
 
-	Particle_SetEffectTemplate(3, 1.0f, 0.012f, 0.0042372881f, 30.0f, 15.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f,
-							   0.0f, 0.0f, 0.0f, 0.5f, 1.0f, 1.0f, 1.0f, 0.94999999f, 0.0f, 0.30000001f, 236,
-							   39, 0, 233, 2, 512.0f, 36370, 36754, 0);
-	Particle_SetEffectTemplate(10, 1.0f, 0.039999999f, 0.012820513f, 25.0f, 7.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-							   0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.05f, 0.0038135592f, 0.0f, 78,
-							   0, 0, 275, 1, 1024.0f, 36370, 36754, 0);
-	Particle_SetEffectTemplate(11, 1.0f, 0.039999999f, 0.0063694268f, 40.0f, 5.0f, 0.75f, 0.75f, 0.75f, 0.75f,
-							   0.0f, 0.25f, 0.25f, 0.25f, 0.2f, 0.2f, 0.2f, 0.2f, 0.2f, 0.0006355932f, 0.0f,
-							   157, 0, 0, 277, 1, 1664.0f, 36368, 36752, 0);
-	Particle_SetEffectTemplate(2, 1.0f, 0.039999999f, 0.0025445293f, 0.5f, 0.029999999f, 1.0f, 0.80000001f,
-							   0.80000001f, 0.80000001f, 0.0f, 0.2f, 0.2f, 0.2f, 0.0f, 0.0f, 0.0f, 0.0f,
-							   0.001f, 0.0000025423728f, 0.0f, 393, 275, 0, 277, 1, 1664.0f, 36368, 36752, 0);
-	Particle_SetEffectTemplate(0, 1.0f, 0.0049999999f, 0.0014124294f, 0.85000002f, 0.15000001f, 1.0f, 1.0f,
-							   1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0049999999f,
-							   0.0f, 0.0f, 708, 236, 0, 547, 0, 512.0f, 36370, 36754, 0);
-	Particle_SetEffectTemplate(1, 1.0f, 0.0f, 0.0063694268f, 30.0f, 20.0f, 0.80000001f, 0.89999998f,
-							   0.60000002f, 0.2f, 0.15000001f, 0.1f, 0.25f, 0.15000001f, 0.0f, 0.2f, 0.2f,
-							   0.2f, 0.085000001f, 0.00050847459f, 0.0f, 157, 0, 0, 237, 1, 512.0f, 36370,
-							   36754, 0);
-	Particle_SetTemplateGapFloat(1, 0, -0.1f);
-	Particle_SetTemplateGapFloat(1, 4, -0.2f);
-	Particle_SetTemplateGapFloat(1, 8, -0.30000001f);
-	Particle_SetTemplateGapFloat(1, 12, -0.02f);
-	Particle_SetEffectTemplate(5, 1.0f, 0.30000001f, 0.0025445293f, 80.0f, 40.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-							   0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.4f, 0.0f, 0.60000002f, 393,
-							   39, 0, 544, 1, 512.0f, 36370, 36754, 0);
-	Particle_SetEffectTemplate(9, 1.0f, 0.02f, 0.012820513f, 12.5f, 3.5f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f,
-							   0.0f, 0.0f, 0.0f, 0.75f, 0.75f, 0.75f, 4.5f, -0.031779662f, 0.0f, 78, 15, 0,
-							   275, 1, 512.0f, 36370, 36754, 0);
-	Particle_SetEffectTemplate(4, 1.0f, 0.0024999999f, 0.0015898251f, 40.0f, 20.0f, 1.0f, 1.0f, 0.69999999f,
-							   0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.80000001f, 0.0f, 0.0f, 0.0f, 0.075000003f,
-							   0.0f, 0.0f, 629, 157, 0, 267, 5, 2560.0f, 36370, 36754, 0);
-	Particle_SetEffectTemplate(7, 1.0f, 0.02f, 0.012820513f, 12.5f, 3.5f, 1.0f, 1.0f, 0.69999999f, 0.2f, 0.0f,
-							   0.0f, 0.0f, 0.0f, 0.1f, 0.5f, 0.0f, 0.0f, 0.25f, -0.0025423728f, 0.0f, 78, 15,
-							   0, 237, 1, 512.0f, 36370, 36754, 0);
-	Particle_SetEffectTemplate(12, 1.0f, 0.1f, 0.012820513f, 20.0f, 5.0f, 1.0f, 0.2f, 0.80000001f, 1.0f, 0.2f,
-							   0.2f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 0.0f, 0.050000001f, 0.0f, 0.0f, 78, 15, 0,
-							   277, 1, 1664.0f, 36370, 36754, 1);
+	g_particleEffectTemplates[3].velocityAttractionScale = 1.0f;
+	g_particleEffectTemplates[3].velocityDamping = 0.012f;
+	g_particleEffectTemplates[3].colorDeltaScale = 0.004237288f;
+	g_particleEffectTemplates[3].speedBase = 30.0f;
+	g_particleEffectTemplates[3].speedRandom = 15.0f;
+	g_particleEffectTemplates[3].colorStartA = 1.0f;
+	g_particleEffectTemplates[3].colorStartR = 1.0f;
+	g_particleEffectTemplates[3].colorStartG = 1.0f;
+	g_particleEffectTemplates[3].colorStartB = 1.0f;
+	g_particleEffectTemplates[3].colorEndA = 0.5f;
+	g_particleEffectTemplates[3].colorEndR = 1.0f;
+	g_particleEffectTemplates[3].colorEndG = 1.0f;
+	g_particleEffectTemplates[3].colorEndB = 1.0f;
+	g_particleEffectTemplates[3].colorRandomA = 0.0f;
+	g_particleEffectTemplates[3].colorRandomR = 0.0f;
+	g_particleEffectTemplates[3].colorRandomG = 0.0f;
+	g_particleEffectTemplates[3].colorRandomB = 0.0f;
+	g_particleEffectTemplates[3].particleSizeBase = 0.95f;
+	g_particleEffectTemplates[3].field00 = 1.0f;
+	g_particleEffectTemplates[3].particleSizeGrowth = 0.0f;
+	g_particleEffectTemplates[3].particleLifetimeTicks = 236;
+	g_particleEffectTemplates[3].initialAgeRandomTicks = 39;
+	g_particleEffectTemplates[3].particleSizeRandom = 0.3f;
+	g_particleEffectTemplates[3].randomizeColorEndpoints = 0;
+	g_particleEffectTemplates[3].textureObjectType = 233;
+	FeDiskIo_SelectTextureFrame(233, 2, 256);
+	g_particleEffectTemplates[3].billboardScale = (uint16_t)(int)(g_projScaleDiv512 * 512.0f);
+	g_particleEffectTemplates[3].staticTexLevel = g_objectTypes[233].curTexLevel;
+	g_particleEffectTemplates[3].field64TexLevel = g_objectTypes[233].curTexLevel;
+	g_particleEffectTemplates[3].renderFlags = 36370;
+	if (g_bilinearEnabled != 0) {
+		g_particleEffectTemplates[3].renderFlags = 36754;
+	}
 
-	randomTextureObjectType = (uint16_t)((GameRand2() & 3u) + 233u);
-	Particle_SetEffectTemplate(6, 1.0f, 0.0089999996f, 0.0042372881f, 30.0f, 10.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-							   0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 2.0f, 0.0f, 1.0f, 236, 157, 0,
-							   randomTextureObjectType, 1, 1024.0f, 3602, 3986, 0);
-	Particle_SetEffectTemplate(8, 1.0f, 0.0024999999f, 0.0042372881f, 10.0f, 4.0f, 0.80000001f, 0.89999998f,
-							   0.0f, 0.89999998f, 0.0f, 0.0f, 0.0f, 0.0f, 0.2f, 0.0f, 0.0f, 0.0f, 0.2f,
-							   0.0000095338992f, 0.0f, 236, 78, 0, 277, 1, 2664.0f, 36370, 36754, 0);
+	g_particleEffectTemplates[10].velocityAttractionScale = 1.0f;
+	g_particleEffectTemplates[10].velocityDamping = 0.04f;
+	g_particleEffectTemplates[10].colorDeltaScale = 0.012820513f;
+	g_particleEffectTemplates[10].speedBase = 25.0f;
+	g_particleEffectTemplates[10].speedRandom = 7.0f;
+	g_particleEffectTemplates[10].colorStartA = 1.0f;
+	g_particleEffectTemplates[10].colorStartR = 1.0f;
+	g_particleEffectTemplates[10].colorStartG = 1.0f;
+	g_particleEffectTemplates[10].colorStartB = 1.0f;
+	g_particleEffectTemplates[10].particleSizeBase = 1.05f;
+	g_particleEffectTemplates[10].colorEndA = 0.0f;
+	g_particleEffectTemplates[10].colorEndR = 1.0f;
+	g_particleEffectTemplates[10].colorEndG = 1.0f;
+	g_particleEffectTemplates[10].colorEndB = 1.0f;
+	g_particleEffectTemplates[10].colorRandomA = 0.0f;
+	g_particleEffectTemplates[10].colorRandomR = 0.0f;
+	g_particleEffectTemplates[10].colorRandomG = 0.0f;
+	g_particleEffectTemplates[10].colorRandomB = 0.0f;
+	g_particleEffectTemplates[10].field00 = 1.0f;
+	g_particleEffectTemplates[10].particleSizeGrowth = 0.0038135592f;
+	g_particleEffectTemplates[10].particleLifetimeTicks = 78;
+	g_particleEffectTemplates[10].initialAgeRandomTicks = 0;
+	g_particleEffectTemplates[10].particleSizeRandom = 0.0f;
+	g_particleEffectTemplates[10].randomizeColorEndpoints = 0;
+	g_particleEffectTemplates[10].textureObjectType = 275;
+	FeDiskIo_SelectTextureFrame(275, 1, 256);
+	g_particleEffectTemplates[10].billboardScale = (uint16_t)(int)(g_projScaleDiv512 * 1024.0f);
+	g_particleEffectTemplates[10].staticTexLevel = g_objectTypes[275].curTexLevel;
+	g_particleEffectTemplates[10].field64TexLevel = g_objectTypes[275].curTexLevel;
+	g_particleEffectTemplates[10].renderFlags = 36370;
+	if (g_bilinearEnabled != 0) {
+		g_particleEffectTemplates[10].renderFlags = 36754;
+	}
+
+	g_particleEffectTemplates[11].velocityAttractionScale = 1.0f;
+	g_particleEffectTemplates[11].velocityDamping = 0.04f;
+	g_particleEffectTemplates[11].colorDeltaScale = 0.006369427f;
+	g_particleEffectTemplates[11].speedBase = 40.0f;
+	g_particleEffectTemplates[11].speedRandom = 5.0f;
+	g_particleEffectTemplates[11].colorStartA = 0.75f;
+	g_particleEffectTemplates[11].colorStartR = 0.75f;
+	g_particleEffectTemplates[11].colorStartG = 0.75f;
+	g_particleEffectTemplates[11].colorStartB = 0.75f;
+	g_particleEffectTemplates[11].particleSizeBase = 0.2f;
+	g_particleEffectTemplates[11].colorEndA = 0.2f;
+	g_particleEffectTemplates[11].colorEndR = 0.2f;
+	g_particleEffectTemplates[11].colorEndG = 0.2f;
+	g_particleEffectTemplates[11].colorEndB = 0.2f;
+	g_particleEffectTemplates[11].colorRandomA = 0.0f;
+	g_particleEffectTemplates[11].colorRandomR = 0.25f;
+	g_particleEffectTemplates[11].colorRandomG = 0.25f;
+	g_particleEffectTemplates[11].colorRandomB = 0.25f;
+	g_particleEffectTemplates[11].field00 = 1.0f;
+	g_particleEffectTemplates[11].particleSizeRandom = 0.0f;
+	g_particleEffectTemplates[11].particleLifetimeTicks = 157;
+	g_particleEffectTemplates[11].initialAgeRandomTicks = 0;
+	g_particleEffectTemplates[11].particleSizeGrowth = 0.0006355932f;
+	g_particleEffectTemplates[11].randomizeColorEndpoints = 0;
+	g_particleEffectTemplates[11].textureObjectType = 277;
+	FeDiskIo_SelectTextureFrame(277, 1, 256);
+	g_particleEffectTemplates[11].billboardScale = (uint16_t)(int)(g_projScaleDiv512 * 1664.0f);
+	g_particleEffectTemplates[11].staticTexLevel = g_objectTypes[277].curTexLevel;
+	g_particleEffectTemplates[11].field64TexLevel = g_objectTypes[277].curTexLevel;
+	g_particleEffectTemplates[11].renderFlags = 36368;
+	if (g_bilinearEnabled != 0) {
+		g_particleEffectTemplates[11].renderFlags = 36752;
+	}
+
+	g_particleEffectTemplates[2].velocityAttractionScale = 1.0f;
+	g_particleEffectTemplates[2].velocityDamping = 0.04f;
+	g_particleEffectTemplates[2].colorDeltaScale = 0.0025445293f;
+	g_particleEffectTemplates[2].speedBase = 0.5f;
+	g_particleEffectTemplates[2].speedRandom = 0.03f;
+	g_particleEffectTemplates[2].colorStartA = 1.0f;
+	g_particleEffectTemplates[2].colorStartR = 0.8f;
+	g_particleEffectTemplates[2].colorStartG = 0.8f;
+	g_particleEffectTemplates[2].colorStartB = 0.8f;
+	g_particleEffectTemplates[2].particleSizeBase = 0.001f;
+	g_particleEffectTemplates[2].colorEndA = 0.0f;
+	g_particleEffectTemplates[2].colorEndR = 0.0f;
+	g_particleEffectTemplates[2].colorEndG = 0.0f;
+	g_particleEffectTemplates[2].colorEndB = 0.0f;
+	g_particleEffectTemplates[2].colorRandomA = 0.0f;
+	g_particleEffectTemplates[2].colorRandomR = 0.2f;
+	g_particleEffectTemplates[2].colorRandomG = 0.2f;
+	g_particleEffectTemplates[2].colorRandomB = 0.2f;
+	g_particleEffectTemplates[2].particleSizeRandom = 0.0f;
+	g_particleEffectTemplates[2].field00 = 1.0f;
+	g_particleEffectTemplates[2].particleLifetimeTicks = 393;
+	g_particleEffectTemplates[2].particleSizeGrowth = 0.0000025423728f;
+	g_particleEffectTemplates[2].initialAgeRandomTicks = 275;
+	g_particleEffectTemplates[2].randomizeColorEndpoints = 0;
+	g_particleEffectTemplates[2].textureObjectType = 277;
+	FeDiskIo_SelectTextureFrame(277, 1, 256);
+	g_particleEffectTemplates[2].billboardScale = (uint16_t)(int)(g_projScaleDiv512 * 1664.0f);
+	g_particleEffectTemplates[2].staticTexLevel = g_objectTypes[277].curTexLevel;
+	g_particleEffectTemplates[2].field64TexLevel = g_objectTypes[277].curTexLevel;
+	g_particleEffectTemplates[2].renderFlags = 36368;
+	if (g_bilinearEnabled != 0) {
+		g_particleEffectTemplates[2].renderFlags = 36752;
+	}
+
+	g_particleEffectTemplates[0].velocityAttractionScale = 1.0f;
+	g_particleEffectTemplates[0].velocityDamping = 0.005f;
+	g_particleEffectTemplates[0].colorDeltaScale = 0.0014124294f;
+	g_particleEffectTemplates[0].speedBase = 0.85f;
+	g_particleEffectTemplates[0].speedRandom = 0.15f;
+	g_particleEffectTemplates[0].colorStartA = 1.0f;
+	g_particleEffectTemplates[0].colorStartR = 1.0f;
+	g_particleEffectTemplates[0].colorStartG = 1.0f;
+	g_particleEffectTemplates[0].colorStartB = 1.0f;
+	g_particleEffectTemplates[0].particleSizeBase = 0.005f;
+	g_particleEffectTemplates[0].colorEndA = 1.0f;
+	g_particleEffectTemplates[0].colorEndR = 1.0f;
+	g_particleEffectTemplates[0].colorEndG = 1.0f;
+	g_particleEffectTemplates[0].colorEndB = 1.0f;
+	g_particleEffectTemplates[0].colorRandomA = 0.0f;
+	g_particleEffectTemplates[0].colorRandomR = 0.0f;
+	g_particleEffectTemplates[0].colorRandomG = 0.0f;
+	g_particleEffectTemplates[0].field00 = 1.0f;
+	g_particleEffectTemplates[0].colorRandomB = 0.0f;
+	g_particleEffectTemplates[0].particleLifetimeTicks = 708;
+	g_particleEffectTemplates[0].initialAgeRandomTicks = 236;
+	g_particleEffectTemplates[0].particleSizeGrowth = 0.0f;
+	g_particleEffectTemplates[0].randomizeColorEndpoints = 0;
+	g_particleEffectTemplates[0].textureObjectType = 547;
+	FeDiskIo_SelectTextureFrame(547, 0, 256);
+	g_particleEffectTemplates[0].billboardScale = (uint16_t)(int)(g_projScaleDiv512 * 512.0f);
+	g_particleEffectTemplates[0].staticTexLevel = g_objectTypes[547].curTexLevel;
+	g_particleEffectTemplates[0].field64TexLevel = g_objectTypes[547].curTexLevel;
+	g_particleEffectTemplates[0].renderFlags = 36370;
+	if (g_bilinearEnabled != 0) {
+		g_particleEffectTemplates[0].renderFlags = 36754;
+	}
+
+	g_particleEffectTemplates[1].field00 = 1.0f;
+	g_particleEffectTemplates[1].velocityAttractionScale = 1.0f;
+	g_particleEffectTemplates[1].velocityDamping = 0.0f;
+	g_particleEffectTemplates[1].particleLifetimeTicks = 157;
+	g_particleEffectTemplates[1].initialAgeRandomTicks = 0;
+	g_particleEffectTemplates[1].colorDeltaScale = 0.006369427f;
+	g_particleEffectTemplates[1].speedBase = 30.0f;
+	g_particleEffectTemplates[1].speedRandom = 20.0f;
+	g_particleEffectTemplates[1].colorStartA = 0.8f;
+	g_particleEffectTemplates[1].colorStartR = 0.9f;
+	g_particleEffectTemplates[1].colorStartG = 0.6f;
+	g_particleEffectTemplates[1].colorStartB = 0.2f;
+	g_particleEffectTemplates[1].particleSizeBase = 0.085f;
+	g_particleEffectTemplates[1].colorEndA = 0.0f;
+	g_particleEffectTemplates[1].colorEndR = 0.2f;
+	g_particleEffectTemplates[1].colorEndG = 0.2f;
+	g_particleEffectTemplates[1].colorEndB = 0.2f;
+	g_particleEffectTemplates[1].colorRandomA = 0.15f;
+	g_particleEffectTemplates[1].colorRandomR = 0.1f;
+	g_particleEffectTemplates[1].colorRandomG = 0.25f;
+	g_particleEffectTemplates[1].colorRandomB = 0.15f;
+	g_particleEffectTemplates[1].particleSizeGrowth = 0.0005084746f;
+	g_particleEffectTemplates[1].particleSizeRandom = 0.0f;
+	g_particleEffectTemplates[1].randomizeColorEndpoints = 0;
+	g_particleEffectTemplates[1].billboardScale = (uint16_t)(int)(g_projScaleDiv512 * 512.0f);
+	g_particleEffectTemplates[1].textureObjectType = 237;
+	FeDiskIo_SelectTextureFrame(237, 1, 256);
+	g_particleEffectTemplates[1].staticTexLevel = g_objectTypes[237].curTexLevel;
+	g_particleEffectTemplates[1].field64TexLevel = g_objectTypes[237].curTexLevel;
+	g_particleEffectTemplates[1].renderFlags = 36370;
+	if (g_bilinearEnabled != 0) {
+		g_particleEffectTemplates[1].renderFlags = 36754;
+	}
+	g_particleEffectTemplates[1].field70 = -0.1f;
+	g_particleEffectTemplates[1].field74 = -0.2f;
+	g_particleEffectTemplates[1].field78 = -0.3f;
+	g_particleEffectTemplates[1].field7C = -0.02f;
+
+	g_particleEffectTemplates[5].field00 = 1.0f;
+	g_particleEffectTemplates[5].velocityAttractionScale = 1.0f;
+	g_particleEffectTemplates[5].velocityDamping = 0.3f;
+	g_particleEffectTemplates[5].colorDeltaScale = 0.0025445293f;
+	g_particleEffectTemplates[5].speedBase = 80.0f;
+	g_particleEffectTemplates[5].speedRandom = 40.0f;
+	g_particleEffectTemplates[5].colorStartA = 1.0f;
+	g_particleEffectTemplates[5].colorStartR = 1.0f;
+	g_particleEffectTemplates[5].colorStartG = 1.0f;
+	g_particleEffectTemplates[5].colorStartB = 1.0f;
+	g_particleEffectTemplates[5].particleSizeBase = 1.4f;
+	g_particleEffectTemplates[5].particleSizeRandom = 0.6f;
+	g_particleEffectTemplates[5].colorEndA = 1.0f;
+	g_particleEffectTemplates[5].colorEndR = 1.0f;
+	g_particleEffectTemplates[5].colorEndG = 1.0f;
+	g_particleEffectTemplates[5].colorEndB = 1.0f;
+	g_particleEffectTemplates[5].colorRandomA = 0.0f;
+	g_particleEffectTemplates[5].colorRandomR = 0.0f;
+	g_particleEffectTemplates[5].colorRandomG = 0.0f;
+	g_particleEffectTemplates[5].particleLifetimeTicks = 393;
+	g_particleEffectTemplates[5].colorRandomB = 0.0f;
+	g_particleEffectTemplates[5].particleSizeGrowth = 0.0f;
+	g_particleEffectTemplates[5].initialAgeRandomTicks = 39;
+	g_particleEffectTemplates[5].randomizeColorEndpoints = 0;
+	g_particleEffectTemplates[5].billboardScale = (uint16_t)(int)(g_projScaleDiv512 * 512.0f);
+	g_particleEffectTemplates[5].textureObjectType = 544;
+	FeDiskIo_SelectTextureFrame(544, 1, 256);
+	g_particleEffectTemplates[5].staticTexLevel = g_objectTypes[544].curTexLevel;
+	g_particleEffectTemplates[5].field64TexLevel = g_objectTypes[544].curTexLevel;
+	g_particleEffectTemplates[5].renderFlags = 36370;
+	if (g_bilinearEnabled != 0) {
+		g_particleEffectTemplates[5].renderFlags = 36754;
+	}
+
+	g_particleEffectTemplates[9].velocityAttractionScale = 1.0f;
+	g_particleEffectTemplates[9].velocityDamping = 0.02f;
+	g_particleEffectTemplates[9].colorDeltaScale = 0.012820513f;
+	g_particleEffectTemplates[9].speedBase = 12.5f;
+	g_particleEffectTemplates[9].speedRandom = 3.5f;
+	g_particleEffectTemplates[9].colorStartA = 1.0f;
+	g_particleEffectTemplates[9].colorStartR = 1.0f;
+	g_particleEffectTemplates[9].colorStartG = 1.0f;
+	g_particleEffectTemplates[9].colorStartB = 1.0f;
+	g_particleEffectTemplates[9].particleSizeBase = 4.5f;
+	g_particleEffectTemplates[9].colorEndA = 0.0f;
+	g_particleEffectTemplates[9].colorEndR = 0.75f;
+	g_particleEffectTemplates[9].colorEndG = 0.75f;
+	g_particleEffectTemplates[9].colorEndB = 0.75f;
+	g_particleEffectTemplates[9].colorRandomA = 0.0f;
+	g_particleEffectTemplates[9].colorRandomR = 0.0f;
+	g_particleEffectTemplates[9].colorRandomG = 0.0f;
+	g_particleEffectTemplates[9].colorRandomB = 0.0f;
+	g_particleEffectTemplates[9].particleSizeGrowth = -0.03177966f;
+	g_particleEffectTemplates[9].field00 = 1.0f;
+	g_particleEffectTemplates[9].particleSizeRandom = 0.0f;
+	g_particleEffectTemplates[9].particleLifetimeTicks = 78;
+	g_particleEffectTemplates[9].initialAgeRandomTicks = 15;
+	g_particleEffectTemplates[9].randomizeColorEndpoints = 0;
+	g_particleEffectTemplates[9].textureObjectType = 275;
+	FeDiskIo_SelectTextureFrame(275, 1, 256);
+	g_particleEffectTemplates[9].billboardScale = (uint16_t)(int)(g_projScaleDiv512 * 512.0f);
+	g_particleEffectTemplates[9].staticTexLevel = g_objectTypes[275].curTexLevel;
+	g_particleEffectTemplates[9].field64TexLevel = g_objectTypes[275].curTexLevel;
+	g_particleEffectTemplates[9].renderFlags = 36370;
+	if (g_bilinearEnabled != 0) {
+		g_particleEffectTemplates[9].renderFlags = 36754;
+	}
+
+	g_particleEffectTemplates[4].velocityAttractionScale = 1.0f;
+	g_particleEffectTemplates[4].velocityDamping = 0.0025f;
+	g_particleEffectTemplates[4].colorDeltaScale = 0.0015898251f;
+	g_particleEffectTemplates[4].speedBase = 40.0f;
+	g_particleEffectTemplates[4].speedRandom = 20.0f;
+	g_particleEffectTemplates[4].colorStartA = 1.0f;
+	g_particleEffectTemplates[4].colorStartR = 1.0f;
+	g_particleEffectTemplates[4].colorStartG = 0.7f;
+	g_particleEffectTemplates[4].colorStartB = 0.0f;
+	g_particleEffectTemplates[4].colorEndA = 0.8f;
+	g_particleEffectTemplates[4].colorEndR = 0.0f;
+	g_particleEffectTemplates[4].colorEndG = 0.0f;
+	g_particleEffectTemplates[4].colorEndB = 0.0f;
+	g_particleEffectTemplates[4].colorRandomA = 0.0f;
+	g_particleEffectTemplates[4].colorRandomR = 0.0f;
+	g_particleEffectTemplates[4].colorRandomG = 0.0f;
+	g_particleEffectTemplates[4].colorRandomB = 0.0f;
+	g_particleEffectTemplates[4].particleSizeBase = 0.075f;
+	g_particleEffectTemplates[4].field00 = 1.0f;
+	g_particleEffectTemplates[4].particleSizeGrowth = 0.0f;
+	g_particleEffectTemplates[4].particleLifetimeTicks = 629;
+	g_particleEffectTemplates[4].initialAgeRandomTicks = 157;
+	g_particleEffectTemplates[4].particleSizeRandom = 0.0f;
+	g_particleEffectTemplates[4].randomizeColorEndpoints = 0;
+	g_particleEffectTemplates[4].textureObjectType = 267;
+	FeDiskIo_SelectTextureFrame(267, 5, 256);
+	g_particleEffectTemplates[4].billboardScale = (uint16_t)(int)(g_projScaleDiv512 * 2560.0f);
+	g_particleEffectTemplates[4].staticTexLevel = g_objectTypes[267].curTexLevel;
+	g_particleEffectTemplates[4].field64TexLevel = g_objectTypes[267].curTexLevel;
+	g_particleEffectTemplates[4].renderFlags = 36370;
+	if (g_bilinearEnabled != 0) {
+		g_particleEffectTemplates[4].renderFlags = 36754;
+	}
+
+	g_particleEffectTemplates[7].velocityAttractionScale = 1.0f;
+	g_particleEffectTemplates[7].velocityDamping = 0.02f;
+	g_particleEffectTemplates[7].colorDeltaScale = 0.012820513f;
+	g_particleEffectTemplates[7].speedBase = 12.5f;
+	g_particleEffectTemplates[7].speedRandom = 3.5f;
+	g_particleEffectTemplates[7].colorStartA = 1.0f;
+	g_particleEffectTemplates[7].colorStartR = 1.0f;
+	g_particleEffectTemplates[7].colorStartG = 0.7f;
+	g_particleEffectTemplates[7].colorStartB = 0.2f;
+	g_particleEffectTemplates[7].particleSizeBase = 0.25f;
+	g_particleEffectTemplates[7].colorEndA = 0.1f;
+	g_particleEffectTemplates[7].colorEndR = 0.5f;
+	g_particleEffectTemplates[7].colorEndG = 0.0f;
+	g_particleEffectTemplates[7].colorEndB = 0.0f;
+	g_particleEffectTemplates[7].colorRandomA = 0.0f;
+	g_particleEffectTemplates[7].colorRandomR = 0.0f;
+	g_particleEffectTemplates[7].colorRandomG = 0.0f;
+	g_particleEffectTemplates[7].colorRandomB = 0.0f;
+	g_particleEffectTemplates[7].field00 = 1.0f;
+	g_particleEffectTemplates[7].particleSizeGrowth = -0.0025423728f;
+	g_particleEffectTemplates[7].particleLifetimeTicks = 78;
+	g_particleEffectTemplates[7].initialAgeRandomTicks = 15;
+	g_particleEffectTemplates[7].particleSizeRandom = 0.0f;
+	g_particleEffectTemplates[7].randomizeColorEndpoints = 0;
+	g_particleEffectTemplates[7].textureObjectType = 237;
+	FeDiskIo_SelectTextureFrame(237, 1, 256);
+	g_particleEffectTemplates[7].billboardScale = (uint16_t)(int)(g_projScaleDiv512 * 512.0f);
+	g_particleEffectTemplates[7].staticTexLevel = g_objectTypes[237].curTexLevel;
+	g_particleEffectTemplates[7].field64TexLevel = g_objectTypes[237].curTexLevel;
+	g_particleEffectTemplates[7].renderFlags = 36370;
+	if (g_bilinearEnabled != 0) {
+		g_particleEffectTemplates[7].renderFlags = 36754;
+	}
+
+	g_particleEffectTemplates[12].velocityAttractionScale = 1.0f;
+	g_particleEffectTemplates[12].velocityDamping = 0.1f;
+	g_particleEffectTemplates[12].colorDeltaScale = 0.012820513f;
+	g_particleEffectTemplates[12].speedBase = 20.0f;
+	g_particleEffectTemplates[12].speedRandom = 5.0f;
+	g_particleEffectTemplates[12].colorStartA = 1.0f;
+	g_particleEffectTemplates[12].colorStartR = 0.2f;
+	g_particleEffectTemplates[12].colorStartG = 0.8f;
+	g_particleEffectTemplates[12].colorStartB = 1.0f;
+	g_particleEffectTemplates[12].particleSizeBase = 0.05f;
+	g_particleEffectTemplates[12].particleSizeRandom = 0.0f;
+	g_particleEffectTemplates[12].colorEndA = 0.0f;
+	g_particleEffectTemplates[12].colorEndR = 0.0f;
+	g_particleEffectTemplates[12].colorEndG = 0.5f;
+	g_particleEffectTemplates[12].colorEndB = 0.0f;
+	g_particleEffectTemplates[12].colorRandomA = 0.2f;
+	g_particleEffectTemplates[12].colorRandomR = 0.2f;
+	g_particleEffectTemplates[12].colorRandomG = 0.0f;
+	g_particleEffectTemplates[12].field00 = 1.0f;
+	g_particleEffectTemplates[12].particleLifetimeTicks = 78;
+	g_particleEffectTemplates[12].colorRandomB = 0.0f;
+	g_particleEffectTemplates[12].particleSizeGrowth = 0.0f;
+	g_particleEffectTemplates[12].initialAgeRandomTicks = 15;
+	g_particleEffectTemplates[12].randomizeColorEndpoints = 0;
+	g_particleEffectTemplates[12].textureObjectType = 277;
+	g_particleEffectTemplates[12].billboardScale = (uint16_t)(int)(g_projScaleDiv512 * 1664.0f);
+	FeDiskIo_SelectTextureFrame(277, 1, 256);
+	g_particleEffectTemplates[12].staticTexLevel = g_objectTypes[277].curTexLevel;
+	g_particleEffectTemplates[12].field64TexLevel = NULL;
+	g_particleEffectTemplates[12].renderFlags = 36370;
+	if (g_bilinearEnabled != 0) {
+		g_particleEffectTemplates[12].renderFlags = 36754;
+	}
+
+	g_particleEffectTemplates[6].velocityAttractionScale = 1.0f;
+	g_particleEffectTemplates[6].velocityDamping = 0.009f;
+	g_particleEffectTemplates[6].colorDeltaScale = 0.004237288f;
+	g_particleEffectTemplates[6].speedBase = 30.0f;
+	g_particleEffectTemplates[6].speedRandom = 10.0f;
+	g_particleEffectTemplates[6].colorStartA = 1.0f;
+	g_particleEffectTemplates[6].colorStartR = 1.0f;
+	g_particleEffectTemplates[6].colorStartG = 1.0f;
+	g_particleEffectTemplates[6].colorStartB = 1.0f;
+	g_particleEffectTemplates[6].colorEndA = 1.0f;
+	g_particleEffectTemplates[6].colorEndR = 1.0f;
+	g_particleEffectTemplates[6].colorEndG = 1.0f;
+	g_particleEffectTemplates[6].colorEndB = 1.0f;
+	g_particleEffectTemplates[6].colorRandomA = 0.0f;
+	g_particleEffectTemplates[6].colorRandomR = 0.0f;
+	g_particleEffectTemplates[6].colorRandomG = 0.0f;
+	g_particleEffectTemplates[6].colorRandomB = 0.0f;
+	g_particleEffectTemplates[6].field00 = 1.0f;
+	g_particleEffectTemplates[6].particleSizeBase = 2.0f;
+	g_particleEffectTemplates[6].particleLifetimeTicks = 236;
+	g_particleEffectTemplates[6].initialAgeRandomTicks = 157;
+	g_particleEffectTemplates[6].particleSizeGrowth = 0.0f;
+	g_particleEffectTemplates[6].randomizeColorEndpoints = 0;
+	g_particleEffectTemplates[6].particleSizeRandom = 1.0f;
+	textureObjectType = (uint16_t)((GameRand2() & 3) + 233);
+	g_particleEffectTemplates[6].textureObjectType = textureObjectType;
+	FeDiskIo_SelectTextureFrame(textureObjectType, 1, 256);
+	g_particleEffectTemplates[6].billboardScale = (uint16_t)(int)(g_projScaleDiv512 * 1024.0f);
+	g_particleEffectTemplates[6].renderFlags = 3602;
+	g_particleEffectTemplates[6].staticTexLevel = g_objectTypes[textureObjectType].curTexLevel;
+	g_particleEffectTemplates[6].field64TexLevel = g_particleEffectTemplates[6].staticTexLevel;
+	if (g_bilinearEnabled != 0) {
+		g_particleEffectTemplates[6].renderFlags = 3986;
+	}
+
+	g_particleEffectTemplates[8].velocityAttractionScale = 1.0f;
+	g_particleEffectTemplates[8].velocityDamping = 0.0025f;
+	g_particleEffectTemplates[8].colorDeltaScale = 0.004237288f;
+	g_particleEffectTemplates[8].speedBase = 10.0f;
+	g_particleEffectTemplates[8].speedRandom = 4.0f;
+	g_particleEffectTemplates[8].colorStartA = 0.8f;
+	g_particleEffectTemplates[8].colorStartR = 0.9f;
+	g_particleEffectTemplates[8].colorStartG = 0.0f;
+	g_particleEffectTemplates[8].colorStartB = 0.9f;
+	g_particleEffectTemplates[8].colorEndA = 0.2f;
+	g_particleEffectTemplates[8].colorEndR = 0.0f;
+	g_particleEffectTemplates[8].colorEndG = 0.0f;
+	g_particleEffectTemplates[8].colorEndB = 0.0f;
+	g_particleEffectTemplates[8].colorRandomA = 0.0f;
+	g_particleEffectTemplates[8].colorRandomR = 0.0f;
+	g_particleEffectTemplates[8].colorRandomG = 0.0f;
+	g_particleEffectTemplates[8].colorRandomB = 0.0f;
+	g_particleEffectTemplates[8].particleSizeBase = 0.2f;
+	g_particleEffectTemplates[8].field00 = 1.0f;
+	g_particleEffectTemplates[8].particleSizeGrowth = 0.000009533899f;
+	g_particleEffectTemplates[8].particleLifetimeTicks = 236;
+	g_particleEffectTemplates[8].initialAgeRandomTicks = 78;
+	g_particleEffectTemplates[8].particleSizeRandom = 0.0f;
+	g_particleEffectTemplates[8].randomizeColorEndpoints = 0;
+	g_particleEffectTemplates[8].textureObjectType = 277;
+	FeDiskIo_SelectTextureFrame(277, 1, 256);
+	g_particleEffectTemplates[8].billboardScale = (uint16_t)(int)(g_projScaleDiv512 * 2664.0f);
+	g_particleEffectTemplates[8].staticTexLevel = g_objectTypes[277].curTexLevel;
+	g_particleEffectTemplates[8].field64TexLevel = g_objectTypes[277].curTexLevel;
+	g_particleEffectTemplates[8].renderFlags = 36370;
+	if (g_bilinearEnabled != 0) {
+		g_particleEffectTemplates[8].renderFlags = 36754;
+	}
 }
 
 // FUNCTION: XWA 0x4C8AB0
@@ -510,20 +622,17 @@ void Particle_InitEffectType0(ParticleEffect* effect) {
 	unsigned int maxParticles;
 	uint16_t textureObjectType;
 	uint16_t frameCount;
-	uint16_t randValue;
 
 	effect->def = &g_particleEffectTemplates[3];
 	effect->auxBufferKind = 2;
 	effect->effectType = 0;
 	effect->particles = NULL;
 
-	randValue = GameRand2();
-	maxParticles = (unsigned int)(12 - (int)((double)Particle_SignedUnitFromRand(randValue) * -5.0));
+	maxParticles = (unsigned int)(12 - (int)((double)Particle_RandSignedUnitFloat() * -5.0));
 	if (maxParticles > 25u) {
 		maxParticles = 25u;
 	} else {
-		randValue = GameRand2();
-		maxParticles = (unsigned int)(12 - (int)((double)Particle_SignedUnitFromRand(randValue) * -5.0));
+		maxParticles = (unsigned int)(12 - (int)((double)Particle_RandSignedUnitFloat() * -5.0));
 	}
 	effect->maxParticles = (int)maxParticles;
 	effect->particleCount = 0;
@@ -550,47 +659,7 @@ void Particle_InitEffectType0(ParticleEffect* effect) {
 	effect->textureFrameCount = frameCount;
 	effect->textureAnimRate = (float)frameCount * 0.5f;
 
-	if (!def->randomizeColorEndpoints) {
-		randValue = GameRand2();
-		effect->colorStartA =
-			effect->def->colorRandomA * Particle_SignedUnitFromRand(randValue) + effect->def->colorStartA;
-		randValue = GameRand2();
-		effect->colorStartR =
-			effect->def->colorRandomR * Particle_SignedUnitFromRand(randValue) + effect->def->colorStartR;
-		randValue = GameRand2();
-		effect->colorStartG =
-			effect->def->colorRandomG * Particle_SignedUnitFromRand(randValue) + effect->def->colorStartG;
-		randValue = GameRand2();
-		effect->colorStartB =
-			effect->def->colorRandomB * Particle_SignedUnitFromRand(randValue) + effect->def->colorStartB;
-		effect->colorDeltaA = (effect->def->colorEndA - effect->colorStartA) * effect->def->colorDeltaScale;
-		effect->colorDeltaR = (effect->def->colorEndR - effect->colorStartR) * effect->def->colorDeltaScale;
-		effect->colorDeltaG = (effect->def->colorEndG - effect->colorStartG) * effect->def->colorDeltaScale;
-		effect->colorDeltaB = (effect->def->colorEndB - effect->colorStartB) * effect->def->colorDeltaScale;
-	} else {
-		float endA;
-		float endR;
-		float endG;
-		float endB;
-
-		randValue = GameRand2();
-		endA = effect->def->colorRandomA * Particle_SignedUnitFromRand(randValue) + effect->def->colorEndA;
-		randValue = GameRand2();
-		endR = effect->def->colorRandomR * Particle_SignedUnitFromRand(randValue) + effect->def->colorEndR;
-		randValue = GameRand2();
-		endG = effect->def->colorRandomG * Particle_SignedUnitFromRand(randValue) + effect->def->colorEndG;
-		randValue = GameRand2();
-		endB = effect->def->colorRandomB * Particle_SignedUnitFromRand(randValue) + effect->def->colorEndB;
-
-		effect->colorStartA = effect->def->colorStartA;
-		effect->colorStartR = effect->def->colorStartR;
-		effect->colorStartG = effect->def->colorStartG;
-		effect->colorStartB = effect->def->colorStartB;
-		effect->colorDeltaA = (endA - effect->colorStartA) * effect->def->colorDeltaScale;
-		effect->colorDeltaR = (endR - effect->colorStartR) * effect->def->colorDeltaScale;
-		effect->colorDeltaG = (endG - effect->colorStartG) * effect->def->colorDeltaScale;
-		effect->colorDeltaB = (endB - effect->colorStartB) * effect->def->colorDeltaScale;
-	}
+	Particle_InitEffectColorRamp(effect);
 
 	effect->randomDiscEnabled = 0;
 	effect->stretchedBillboard = 0;
@@ -705,15 +774,16 @@ void Particle_InitEffectType3(ParticleEffect* effect) {
 	effect->particleCount = 0;
 	effect->emitUntilTicks = -1;
 	effect->ageTicks = 0;
-	effect->yawBaseRad = (float)(Particle_RandomSignedUnit() * 90.0 * 0.017453291);
+	effect->yawBaseRad = (float)(Particle_RandSignedUnitFloat() * 90.0 * 0.017453291);
 	effect->parentParticle = NULL;
 	effect->particleSpawnCallback = NULL;
 	effect->particleFreeCallback = NULL;
 	effect->lifetimeTicks = -1;
-	effect->yawRandomRad = (float)((Particle_RandomSignedUnit() * 30.0 * 0.017453291 - -45.0) * 0.017453291);
-	effect->pitchBaseRad = (float)(Particle_RandomSignedUnit() * 90.0 * 0.017453291);
+	effect->yawRandomRad =
+		(float)((Particle_RandSignedUnitFloat() * 30.0 * 0.017453291 - -45.0) * 0.017453291);
+	effect->pitchBaseRad = (float)(Particle_RandSignedUnitFloat() * 90.0 * 0.017453291);
 	effect->pitchRandomRad =
-		(float)((Particle_RandomSignedUnit() * 30.0 * 0.017453291 - -45.0) * 0.017453291);
+		(float)((Particle_RandSignedUnitFloat() * 30.0 * 0.017453291 - -45.0) * 0.017453291);
 
 	def = effect->def;
 	effect->spawnBatchCount = 2.0f;
@@ -749,7 +819,6 @@ void Particle_InitEffectType4(ParticleEffect* effect) {
 	ParticleEffectTemplate* def;
 	unsigned int maxParticles;
 	uint16_t frameCount;
-	uint16_t randValue;
 
 	effect->def = &g_particleEffectTemplates[0];
 	effect->auxBufferKind = 0;
@@ -764,13 +833,11 @@ void Particle_InitEffectType4(ParticleEffect* effect) {
 	effect->ageTicks = 0;
 	effect->yawBaseRad = 0.0f;
 
-	randValue = GameRand2();
 	effect->pitchBaseRad = 0.0f;
-	effect->yawRandomRad = (float)((20.0 - (double)randValue * 0.00001525902 * -10.0) * 0.017453291);
+	effect->yawRandomRad = (float)((20.0 - Particle_RandUnitFloat() * -10.0) * 0.017453291);
 
-	randValue = GameRand2();
 	effect->spawnBatchCount = 15.0f;
-	effect->pitchRandomRad = (float)((20.0 - (double)randValue * 0.00001525902 * -10.0) * 0.017453291);
+	effect->pitchRandomRad = (float)((20.0 - Particle_RandUnitFloat() * -10.0) * 0.017453291);
 
 	maxParticles = (unsigned int)(int)((double)effect->emitUntilTicks * 15.0);
 	if (maxParticles > 100u) {
@@ -805,7 +872,6 @@ void Particle_InitEffectType4(ParticleEffect* effect) {
 void Particle_InitEffectType5(ParticleEffect* effect) {
 	ParticleEffectTemplate* def;
 	unsigned int maxParticles;
-	uint16_t randValue;
 	int lifetimeTicks;
 
 	effect->def = &g_particleEffectTemplates[1];
@@ -817,29 +883,18 @@ void Particle_InitEffectType5(ParticleEffect* effect) {
 	effect->particleSpawnCallback = NULL;
 	effect->particleFreeCallback = NULL;
 
-	randValue = GameRand2();
-	lifetimeTicks =
-		(int)(236 *
-			  (70 - (int)(((double)randValue * 0.00001525902 + (double)randValue * 0.00001525902 - 1.0) *
-						  -20.0))) /
-		30;
+	lifetimeTicks = (int)(236 * (70 - (int)(Particle_RandSignedUnitFloat() * -20.0))) / 30;
 	effect->lifetimeTicks = lifetimeTicks;
 	effect->yawBaseRad = 0.0f;
 	effect->emitUntilTicks = lifetimeTicks - effect->def->particleLifetimeTicks;
 	effect->ageTicks = 0;
 
-	randValue = GameRand2();
 	effect->pitchBaseRad = 0.0f;
-	effect->yawRandomRad =
-		(float)(0.17453291 -
-				((double)randValue * 0.00001525902 + (double)randValue * 0.00001525902 - 1.0) * -0.052359872);
+	effect->yawRandomRad = (float)(0.17453291 - Particle_RandSignedUnitFloat() * -0.052359872);
 
-	randValue = GameRand2();
 	def = effect->def;
 	effect->spawnBatchCount = 5.0f;
-	effect->pitchRandomRad =
-		(float)(0.17453291 -
-				((double)randValue * 0.00001525902 + (double)randValue * 0.00001525902 - 1.0) * -0.052359872);
+	effect->pitchRandomRad = (float)(0.17453291 - Particle_RandSignedUnitFloat() * -0.052359872);
 	maxParticles = (unsigned int)(int)((double)def->particleLifetimeTicks * 5.0);
 	if (maxParticles > 100u) {
 		maxParticles = 100u;
@@ -863,8 +918,8 @@ void Particle_InitEffectType5(ParticleEffect* effect) {
 	effect->next = NULL;
 	effect->fieldD0 = 0;
 	effect->fieldD4 = 0;
-	effect->fieldD8 = effect->def->speedRandom * Particle_RandomSignedUnit() + effect->def->speedBase;
-	effect->fieldDC = (float)((double)(uint16_t)GameRand2() * 0.00001525902 * (double)effect->fieldD8 * 0.75);
+	effect->fieldD8 = effect->def->speedRandom * Particle_RandSignedUnitFloat() + effect->def->speedBase;
+	effect->fieldDC = (float)(Particle_RandUnitFloat() * (double)effect->fieldD8 * 0.75);
 }
 
 // FUNCTION: XWA 0x4CA030
@@ -897,9 +952,9 @@ void Particle_InitEffectType6(ParticleEffect* effect) {
 	effect->pitchBaseRad = 0.0f;
 	effect->pitchRandomRad = 6.2831845f;
 	effect->spawnBatchCount = 10.0f;
-	particleLimit *= g_particleVelocityOutputScale;
-	particleLimit *= g_particleDeltaTickScale;
-	particleLimit *= g_particleTenFloat;
+	particleLimit *= 30.0f;
+	particleLimit *= 0.0042372881f;
+	particleLimit *= 10.0f;
 	maxParticles = (unsigned int)(int)particleLimit;
 	if (maxParticles > 100u) {
 		maxParticles = 100u;
@@ -953,7 +1008,7 @@ void Particle_InitEffectType7(ParticleEffect* effect) {
 	effect->pitchBaseRad = 0.0f;
 	effect->pitchRandomRad = 6.2831845f;
 	effect->spawnBatchCount = 3.0f;
-	maxParticles = (unsigned int)(int)((float)emitUntilTicks * g_particleThreeFloat);
+	maxParticles = (unsigned int)(int)((float)emitUntilTicks * 3.0f);
 	if (maxParticles > 50u) {
 		maxParticles = 50u;
 	}
@@ -991,12 +1046,12 @@ void Particle_InitEffectType8(ParticleEffect* effect) {
 	effect->auxBufferKind = 2;
 	effect->effectType = 8;
 	effect->particles = NULL;
-	maxParticles = (unsigned int)(int)((double)(uint16_t)GameRand2() * g_particleRandU16ToUnitFloatScale);
+	maxParticles = (unsigned int)(int)Particle_RandUnitFloat();
 	++maxParticles;
 	if (maxParticles > 25u) {
 		maxParticles = 25u;
 	} else {
-		maxParticles = (unsigned int)(int)((double)(uint16_t)GameRand2() * g_particleRandU16ToUnitFloatScale);
+		maxParticles = (unsigned int)(int)Particle_RandUnitFloat();
 		++maxParticles;
 	}
 	effect->maxParticles = (int)maxParticles;
@@ -1096,7 +1151,6 @@ void Particle_InitEffectType11(ParticleEffect* effect) {
 	int maxParticles;
 	uint16_t textureObjectType;
 	uint16_t frameCount;
-	uint16_t randValue;
 
 	effect->def = &g_particleEffectTemplates[6];
 	effect->auxBufferKind = 2;
@@ -1131,49 +1185,9 @@ void Particle_InitEffectType11(ParticleEffect* effect) {
 	effect->textureObjectType = textureObjectType;
 	frameCount = g_objectTypes[textureObjectType].frameCount;
 	effect->textureFrameCount = frameCount;
-	effect->textureAnimRate = (float)frameCount * g_particleHalfFloat;
+	effect->textureAnimRate = (float)frameCount * 0.5f;
 
-	if (!def->randomizeColorEndpoints) {
-		randValue = GameRand2();
-		effect->colorStartA =
-			effect->def->colorRandomA * Particle_SignedUnitFromRand(randValue) + effect->def->colorStartA;
-		randValue = GameRand2();
-		effect->colorStartR =
-			effect->def->colorRandomR * Particle_SignedUnitFromRand(randValue) + effect->def->colorStartR;
-		randValue = GameRand2();
-		effect->colorStartG =
-			effect->def->colorRandomG * Particle_SignedUnitFromRand(randValue) + effect->def->colorStartG;
-		randValue = GameRand2();
-		effect->colorStartB =
-			effect->def->colorRandomB * Particle_SignedUnitFromRand(randValue) + effect->def->colorStartB;
-		effect->colorDeltaA = (effect->def->colorEndA - effect->colorStartA) * effect->def->colorDeltaScale;
-		effect->colorDeltaR = (effect->def->colorEndR - effect->colorStartR) * effect->def->colorDeltaScale;
-		effect->colorDeltaG = (effect->def->colorEndG - effect->colorStartG) * effect->def->colorDeltaScale;
-		effect->colorDeltaB = (effect->def->colorEndB - effect->colorStartB) * effect->def->colorDeltaScale;
-	} else {
-		float endA;
-		float endR;
-		float endG;
-		float endB;
-
-		randValue = GameRand2();
-		endA = effect->def->colorRandomA * Particle_SignedUnitFromRand(randValue) + effect->def->colorEndA;
-		randValue = GameRand2();
-		endR = effect->def->colorRandomR * Particle_SignedUnitFromRand(randValue) + effect->def->colorEndR;
-		randValue = GameRand2();
-		endG = effect->def->colorRandomG * Particle_SignedUnitFromRand(randValue) + effect->def->colorEndG;
-		randValue = GameRand2();
-		endB = effect->def->colorRandomB * Particle_SignedUnitFromRand(randValue) + effect->def->colorEndB;
-
-		effect->colorStartA = effect->def->colorStartA;
-		effect->colorStartR = effect->def->colorStartR;
-		effect->colorStartG = effect->def->colorStartG;
-		effect->colorStartB = effect->def->colorStartB;
-		effect->colorDeltaA = (endA - effect->colorStartA) * effect->def->colorDeltaScale;
-		effect->colorDeltaR = (endR - effect->colorStartR) * effect->def->colorDeltaScale;
-		effect->colorDeltaG = (endG - effect->colorStartG) * effect->def->colorDeltaScale;
-		effect->colorDeltaB = (endB - effect->colorStartB) * effect->def->colorDeltaScale;
-	}
+	Particle_InitEffectColorRamp(effect);
 
 	effect->randomDiscEnabled = 0;
 	effect->stretchedBillboard = 0;
@@ -1348,6 +1362,11 @@ ParticleEffect* Particle_AttachEffectToObject(int effectType, uint16_t objectIdx
 											  const Vec3f* direction) {
 	ParticleEffect* effect;
 
+#ifdef XWA_MODERN
+	if (XwaFlightFrame_InPredictedStep()) {
+		return NULL;
+	}
+#endif
 	if (!g_particleEffectsEnabled && effectType != 10) {
 		return NULL;
 	}
@@ -1383,6 +1402,11 @@ ParticleEffect* Particle_CreateWorldEffect(int effectType, const Vec3f* worldPos
 										   const Vec3f* worldVelocity) {
 	ParticleEffect* effect;
 
+#ifdef XWA_MODERN
+	if (XwaFlightFrame_InPredictedStep()) {
+		return NULL;
+	}
+#endif
 	if (!g_particleEffectsEnabled && effectType != 10) {
 		return NULL;
 	}
@@ -1397,11 +1421,6 @@ ParticleEffect* Particle_CreateWorldEffect(int effectType, const Vec3f* worldPos
 		effect->velocity = *worldVelocity;
 		effect->lastUpdateTime = g_gameTime;
 		g_worldParticleEffects = effect;
-#ifdef XWA_MODERN
-		ParticleModernState* state = Particle_ModernEffectState(effect);
-		if (state)
-			Particle_ModernSetFloatPoint(&state->point, worldPos->x, worldPos->y, worldPos->z);
-#endif
 	}
 
 	return effect;
@@ -1420,7 +1439,7 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 	prevParticle = NULL;
 	particle = effect->particles;
 	def = effect->def;
-	g_particleDeltaScale = (float)(uint16_t)g_elapsedTicks * g_particleDeltaTickScale;
+	g_particleDeltaScale = (float)(uint16_t)g_elapsedTicks * 0.0042372881f;
 #ifdef XWA_MODERN
 	modernHighRate = XwaModernFlightTiming_IsHighRate();
 	modernEmissionBatchPeriods = 1;
@@ -1436,9 +1455,6 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 			int ageTicks;
 
 			ageTicks = (int)particle->ageTicks;
-#ifdef XWA_MODERN
-			Particle_ModernAdvanceRecord(particle, g_particleDeltaScale);
-#endif
 			particle->world.x += g_particleDeltaScale * particle->vel.x;
 			particle->world.y += g_particleDeltaScale * particle->vel.y;
 			particle->world.z += g_particleDeltaScale * particle->vel.z;
@@ -1454,16 +1470,12 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 
 			age = (float)ageTicks;
 			particle->argbColor =
-				(((uint16_t)(int)((effect->colorDeltaA * age + effect->colorStartA) *
-								  g_particleColorByteScale) *
-					  256u +
-				  (uint16_t)(int)((effect->colorDeltaR * age + effect->colorStartR) *
-								  g_particleColorByteScale)) *
+				(((uint16_t)(int)((effect->colorDeltaA * age + effect->colorStartA) * 255.0f) * 256u +
+				  (uint16_t)(int)((effect->colorDeltaR * age + effect->colorStartR) * 255.0f)) *
 					 256u +
-				 (uint16_t)(int)((effect->colorDeltaG * age + effect->colorStartG) *
-								 g_particleColorByteScale)) *
+				 (uint16_t)(int)((effect->colorDeltaG * age + effect->colorStartG) * 255.0f)) *
 					256u +
-				(uint16_t)(int)((effect->colorDeltaB * age + effect->colorStartB) * g_particleColorByteScale);
+				(uint16_t)(int)((effect->colorDeltaB * age + effect->colorStartB) * 255.0f);
 			prevParticle = particle;
 
 #ifdef XWA_MODERN
@@ -1477,8 +1489,8 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 				   smoothly and has the same value every eight ticks. */
 				elapsed = (float)(uint16_t)g_elapsedTicks;
 				growthAge = elapsed *
-							((float)(2 * oldAgeTicks) + elapsed + (float)PARTICLE_LEGACY_UPDATE_TICKS) *
-							(1.0f / (2.0f * (float)PARTICLE_LEGACY_UPDATE_TICKS));
+							((float)(2 * oldAgeTicks) + elapsed + (float)XWA_PARTICLE_LEGACY_UPDATE_TICKS) *
+							(1.0f / (2.0f * (float)XWA_PARTICLE_LEGACY_UPDATE_TICKS));
 				particle->size += def->particleSizeGrowth * growthAge;
 			} else
 #endif
@@ -1598,37 +1610,8 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 
 #ifdef XWA_MODERN
 	if (modernHighRate) {
-		ParticleModernState* modernState;
-		uint16_t pendingBefore;
-		uint32_t pendingTotal;
-		int elapsedTicks;
-		int firstBoundaryAge;
-		int duePeriods;
-
-		/* Particle templates give spawnBatchCount per legacy update (eight
-		   ticks), not per tick. Keep a phase for each effect, so that the
-		   particles still move on every high-rate frame, while emission and its
-		   random numbers and callbacks happen once per original eight-tick
-		   period. */
-		modernState = Particle_ModernEffectState(effect);
-		pendingBefore = modernState ? modernState->pendingEmissionTicks : 0;
-		elapsedTicks = (int)(uint16_t)g_elapsedTicks;
-		pendingTotal = (uint32_t)pendingBefore + (uint32_t)elapsedTicks;
-		duePeriods = (int)(pendingTotal / PARTICLE_LEGACY_UPDATE_TICKS);
-		if (modernState) {
-			modernState->pendingEmissionTicks = (uint16_t)(pendingTotal % PARTICLE_LEGACY_UPDATE_TICKS);
-		}
-
-		modernEmissionBatchPeriods = 0;
-		firstBoundaryAge =
-			effect->ageTicks - elapsedTicks + (PARTICLE_LEGACY_UPDATE_TICKS - (int)pendingBefore);
-		for (int period = 0; period < duePeriods; ++period) {
-			int boundaryAge = firstBoundaryAge + period * PARTICLE_LEGACY_UPDATE_TICKS;
-			if (effect->emitUntilTicks != -1 && boundaryAge >= effect->emitUntilTicks) {
-				break;
-			}
-			++modernEmissionBatchPeriods;
-		}
+		modernEmissionBatchPeriods =
+			XwaParticleEmission_DuePeriods(effect, (int)(effect - g_particleEffectPool));
 	}
 
 	if ((!modernHighRate && (effect->ageTicks < effect->emitUntilTicks || effect->emitUntilTicks == -1)) ||
@@ -1643,9 +1626,10 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 #ifdef XWA_MODERN
 		float spawnDeltaScale;
 		uint16_t spawnElapsedTicks;
+		int emissionBatch;
 
-		spawnElapsedTicks = modernHighRate ? PARTICLE_LEGACY_UPDATE_TICKS : (uint16_t)g_elapsedTicks;
-		spawnDeltaScale = (float)spawnElapsedTicks * g_particleDeltaTickScale;
+		spawnElapsedTicks = modernHighRate ? XWA_PARTICLE_LEGACY_UPDATE_TICKS : (uint16_t)g_elapsedTicks;
+		spawnDeltaScale = (float)spawnElapsedTicks * 0.0042372881f;
 #endif
 
 		if (effect->useAttachedTransform) {
@@ -1663,17 +1647,6 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 				sourceVelocity.z = parent->vel.z * g_particleDeltaScale * effect->sourceVelocityScale;
 #endif
 				effect->world = parent->world;
-#ifdef XWA_MODERN
-				ParticleModernState* effectState = Particle_ModernEffectState(effect);
-				ParticleModernState* parentState = Particle_ModernRecordState(parent);
-				if (effectState) {
-					if (parentState && parentState->point.valid)
-						effectState->point = parentState->point;
-					else
-						Particle_ModernSetFloatPoint(&effectState->point, effect->world.x, effect->world.y,
-													 effect->world.z);
-				}
-#endif
 			} else if (effect->objectIdx == UINT16_MAX) {
 				sourceVelocity.x = effect->velocity.x * effect->sourceVelocityScale;
 				sourceVelocity.y = effect->velocity.y * effect->sourceVelocityScale;
@@ -1684,33 +1657,23 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 
 				mobjRef = &g_objectTable[effect->objectIdx].mobj;
 
-				mat.m[0] = (float)(*mobjRef)->cachedSideX * g_particleQ15MatrixToFloatScale;
-				mat.m[1] = (float)(*mobjRef)->cachedSideY * g_particleQ15MatrixToFloatScale;
-				mat.m[2] = (float)(*mobjRef)->cachedSideZ * g_particleQ15MatrixToFloatScale;
-				mat.m[3] = -((float)(*mobjRef)->cachedFwdX * g_particleQ15MatrixToFloatScale);
-				mat.m[4] = -((float)(*mobjRef)->cachedFwdY * g_particleQ15MatrixToFloatScale);
-				mat.m[5] = -((float)(*mobjRef)->cachedFwdZ * g_particleQ15MatrixToFloatScale);
-				mat.m[6] = (float)(*mobjRef)->cachedUpX * g_particleQ15MatrixToFloatScale;
-				mat.m[7] = (float)(*mobjRef)->cachedUpY * g_particleQ15MatrixToFloatScale;
-				mat.m[8] = (float)(*mobjRef)->cachedUpZ * g_particleQ15MatrixToFloatScale;
+				mat.m[0] = (float)(*mobjRef)->cachedSideX * 0.000030518509f;
+				mat.m[1] = (float)(*mobjRef)->cachedSideY * 0.000030518509f;
+				mat.m[2] = (float)(*mobjRef)->cachedSideZ * 0.000030518509f;
+				mat.m[3] = -((float)(*mobjRef)->cachedFwdX * 0.000030518509f);
+				mat.m[4] = -((float)(*mobjRef)->cachedFwdY * 0.000030518509f);
+				mat.m[5] = -((float)(*mobjRef)->cachedFwdZ * 0.000030518509f);
+				mat.m[6] = (float)(*mobjRef)->cachedUpX * 0.000030518509f;
+				mat.m[7] = (float)(*mobjRef)->cachedUpY * 0.000030518509f;
+				mat.m[8] = (float)(*mobjRef)->cachedUpZ * 0.000030518509f;
 
 				effect->world = effect->localOffset;
 				Math3D_RotateVec3(&effect->world, &mat);
-#ifdef XWA_MODERN
-				ParticleModernState* effectState = Particle_ModernEffectState(effect);
-				if (effectState) {
-					const int32_t base[3] = { g_objectTable[effect->objectIdx].world_x,
-											  g_objectTable[effect->objectIdx].world_y,
-											  g_objectTable[effect->objectIdx].world_z };
-					const float offset[3] = { effect->world.x, effect->world.y, effect->world.z };
-					Particle_ModernSetPoint(&effectState->point, base, offset);
-				}
-#endif
 				effect->world.x += (float)g_objectTable[effect->objectIdx].world_x;
 				effect->world.y += (float)g_objectTable[effect->objectIdx].world_y;
 				effect->world.z += (float)g_objectTable[effect->objectIdx].world_z;
 
-				if (effect->sourceVelocityScale != g_particleZeroFloat) {
+				if (effect->sourceVelocityScale != 0.0f) {
 					MobileObject* mobj;
 
 					mobj = g_objectTable[effect->objectIdx].mobj;
@@ -1726,17 +1689,17 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 							(int)(uint16_t)g_elapsedTicks * ((4660 * (int)mobj->speed + 128) >> 8) / 236;
 #endif
 						if (mobj->velocityOverrideActive) {
-							baseVelX = (float)Xwa_Q15Mul(moveScale, mobj->velocityOverrideDirX);
-							baseVelY = (float)Xwa_Q15Mul(
+							baseVelX = (float)Math_MulQ15(moveScale, mobj->velocityOverrideDirX);
+							baseVelY = (float)Math_MulQ15(
 								moveScale, g_objectTable[effect->objectIdx].mobj->velocityOverrideDirY);
-							baseVelZ = (float)Xwa_Q15Mul(
+							baseVelZ = (float)Math_MulQ15(
 								moveScale, g_objectTable[effect->objectIdx].mobj->velocityOverrideDirZ);
 						} else {
-							baseVelX = (float)Xwa_Q15Mul(moveScale, mobj->moveX);
+							baseVelX = (float)Math_MulQ15(moveScale, mobj->moveX);
 							baseVelY =
-								(float)Xwa_Q15Mul(moveScale, g_objectTable[effect->objectIdx].mobj->moveY);
+								(float)Math_MulQ15(moveScale, g_objectTable[effect->objectIdx].mobj->moveY);
 							baseVelZ =
-								(float)Xwa_Q15Mul(moveScale, g_objectTable[effect->objectIdx].mobj->moveZ);
+								(float)Math_MulQ15(moveScale, g_objectTable[effect->objectIdx].mobj->moveZ);
 						}
 						sourceVelocity.x = baseVelX * effect->sourceVelocityScale;
 						sourceVelocity.y = baseVelY * effect->sourceVelocityScale;
@@ -1762,10 +1725,10 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 		}
 
 #ifdef XWA_MODERN
-		for (int emissionBatch = 0; emissionBatch < modernEmissionBatchPeriods; ++emissionBatch) {
+		for (emissionBatch = 0; emissionBatch < modernEmissionBatchPeriods; ++emissionBatch) {
 #endif
 			spawnCount = (int)effect->spawnBatchCount;
-			spawnStep = g_particleUnitFloat / effect->spawnBatchCount;
+			spawnStep = 1.0f / effect->spawnBatchCount;
 			while (spawnCount != 0) {
 				ParticleRecord* newParticle;
 				float speed;
@@ -1781,9 +1744,9 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 
 				newParticle = Particle_AllocRecord(effect);
 				if (newParticle) {
-					speed = def->speedRandom * Particle_RandomSignedUnit() + def->speedBase;
-					yaw = effect->yawRandomRad * Particle_RandomSignedUnit() + effect->yawBaseRad;
-					pitch = effect->pitchRandomRad * Particle_RandomSignedUnit() + effect->pitchBaseRad;
+					speed = def->speedRandom * Particle_RandSignedUnitFloat() + def->speedBase;
+					yaw = effect->yawRandomRad * Particle_RandSignedUnitFloat() + effect->yawBaseRad;
+					pitch = effect->pitchRandomRad * Particle_RandSignedUnitFloat() + effect->pitchBaseRad;
 					cosYaw = (float)cos(yaw);
 					newParticle->vel.x = (float)-(sin(pitch) * cosYaw);
 					newParticle->vel.y = (float)(cos(pitch) * cosYaw);
@@ -1799,23 +1762,15 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 
 					phaseSpawnCount = (unsigned int)spawnCount;
 					phase = (float)phaseSpawnCount * spawnStep;
-#ifdef XWA_MODERN
-					float preciseSpawnOffset[3];
-					preciseSpawnOffset[2] = newParticle->vel.z - phase * sourceVelocity.z;
-#endif
 					if (!effect->randomDiscEnabled) {
 						newParticle->world.x =
 							newParticle->vel.x + effect->world.x - phase * sourceVelocity.x;
 						newParticle->world.y =
 							effect->world.y + newParticle->vel.y - phase * sourceVelocity.y;
-#ifdef XWA_MODERN
-						preciseSpawnOffset[0] = newParticle->vel.x - phase * sourceVelocity.x;
-						preciseSpawnOffset[1] = newParticle->vel.y - phase * sourceVelocity.y;
-#endif
 					} else {
 						float angle;
 
-						angle = Particle_RandomSignedUnit() * g_particleTauRadians;
+						angle = Particle_RandSignedUnitFloat() * 6.2831845f;
 						newParticle->world.x = (float)-sin(angle);
 						newParticle->world.y = (float)cos(angle);
 						newParticle->world.x *= effect->randomDiscRadius;
@@ -1825,20 +1780,12 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 						newParticle->world.y = effect->world.y + newParticle->vel.y -
 											   phase * sourceVelocity.y + newParticle->world.y;
 						newParticle->world.z *= effect->randomDiscRadius;
-#ifdef XWA_MODERN
-						preciseSpawnOffset[0] = newParticle->world.x - effect->world.x;
-						preciseSpawnOffset[1] = newParticle->world.y - effect->world.y;
-#endif
 					}
 					newParticle->world.z = effect->world.z + newParticle->vel.z - phase * sourceVelocity.z;
-#ifdef XWA_MODERN
-					if (effect->useAttachedTransform)
-						Particle_ModernSetSpawnPoint(newParticle, effect, preciseSpawnOffset);
-#endif
 
-					newParticle->vel.x = newParticle->vel.x * g_particleVelocityOutputScale;
-					newParticle->vel.y = newParticle->vel.y * g_particleVelocityOutputScale;
-					newParticle->vel.z = newParticle->vel.z * g_particleVelocityOutputScale;
+					newParticle->vel.x = newParticle->vel.x * 30.0f;
+					newParticle->vel.y = newParticle->vel.y * 30.0f;
+					newParticle->vel.z = newParticle->vel.z * 30.0f;
 					if (def->initialAgeRandomTicks) {
 						newParticle->ageTicks = (int16_t)((uint16_t)GameRand2() % def->initialAgeRandomTicks);
 					} else {
@@ -1846,7 +1793,7 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 					}
 					newParticle->argbColor = (uint32_t)(uintptr_t)&effect->colorStartA;
 					newParticle->size =
-						def->particleSizeRandom * Particle_RandomSignedUnit() + def->particleSizeBase;
+						def->particleSizeRandom * Particle_RandSignedUnitFloat() + def->particleSizeBase;
 
 					if (effect->particleSpawnCallback) {
 						effect->particleSpawnCallback(newParticle, effect);
@@ -2262,14 +2209,6 @@ void Particle_ResetPools(void) {
 	g_particleEffectFreeList = g_particleEffectPool;
 }
 
-static __inline ParticleEffect* Particle_TakeNextLink(ParticleEffect** link) {
-	ParticleEffect* next;
-
-	next = *link;
-	*link = NULL;
-	return next;
-}
-
 // FUNCTION: XWA 0x4CC3A0
 ParticleEffect* Particle_AllocEffect(int effectType) {
 	ParticleEffect* effect;
@@ -2280,12 +2219,10 @@ ParticleEffect* Particle_AllocEffect(int effectType) {
 	effect = g_particleEffectFreeList;
 	if (effect) {
 #ifdef XWA_MODERN
-		ParticleModernState* modernState = &g_particleEffectModern[effect - g_particleEffectPool];
-		modernState->snapshotId = Particle_NextSnapshotId();
-		modernState->point.valid = 0;
-		modernState->pendingEmissionTicks = 0;
+		XwaParticleEmission_Reset((int)(effect - g_particleEffectPool));
 #endif
-		g_particleEffectFreeList = Particle_TakeNextLink(&effect->next);
+		g_particleEffectFreeList = effect->next;
+		effect->next = NULL;
 		++g_particleEffectActiveCount;
 
 		switch (effectType) {
@@ -2411,7 +2348,7 @@ void Particle_FreeEffect(ParticleEffect* effect) {
 				break;
 
 			default:
-				g_OutputDebugStringA("BADBADBAD\n");
+				OutputDebugStringA("BADBADBAD\n");
 				break;
 		}
 
@@ -2551,13 +2488,6 @@ ParticleRecord* Particle_AllocRecord(ParticleEffect* effect) {
 			ParticleRecord* oldParticleHead;
 
 			particle = freeParticle;
-#ifdef XWA_MODERN
-			ParticleModernState* modernState = Particle_ModernRecordState(particle);
-			if (modernState) {
-				modernState->snapshotId = Particle_NextSnapshotId();
-				modernState->point.valid = 0;
-			}
-#endif
 			nextFreeParticle = particle->next;
 			effect->freeParticles = nextFreeParticle;
 			oldParticleHead = effect->particles;
@@ -2571,46 +2501,10 @@ ParticleRecord* Particle_AllocRecord(ParticleEffect* effect) {
 	return particle;
 }
 
-#ifdef XWA_MODERN
-uint32_t Particle_SnapshotEffectId(const ParticleEffect* effect) {
-	const ParticleModernState* state = Particle_ModernEffectState(effect);
-	return state ? state->snapshotId : 0;
-}
-
-uint32_t Particle_SnapshotRecordId(const ParticleRecord* particle) {
-	const ParticleModernState* state = Particle_ModernRecordState(particle);
-	return state ? state->snapshotId : 0;
-}
-
-static int Particle_SnapshotPoint(const ParticleModernState* state, int32_t base[3], float offset[3]) {
-	if (!state || !state->point.valid)
-		return 0;
-	for (int i = 0; i < 3; i++) {
-		base[i] = state->point.base[i];
-		offset[i] = state->point.offset[i];
-	}
-	return 1;
-}
-
-int Particle_SnapshotEffectPoint(const ParticleEffect* effect, int32_t base[3], float offset[3]) {
-	return Particle_SnapshotPoint(Particle_ModernEffectState(effect), base, offset);
-}
-
-int Particle_SnapshotRecordPoint(const ParticleRecord* particle, int32_t base[3], float offset[3]) {
-	return Particle_SnapshotPoint(Particle_ModernRecordState(particle), base, offset);
-}
-
-void Particle_SetWorldEffectPreciseOrigin(ParticleEffect* effect, const int32_t world[3]) {
-	ParticleModernState* state = Particle_ModernEffectState(effect);
-	if (!state || !world)
-		return;
-	const float offset[3] = { 0.0f, 0.0f, 0.0f };
-	Particle_ModernSetPoint(&state->point, world, offset);
-}
-#endif
-
 // FUNCTION: XWA 0x4CC720
 ObjectTrailPoint* ObjectTrail_AllocPoint(void) {
+	RenderBatchPoolBlock* block;
+	void* allocation;
 	ObjectTrailPoint* point;
 	ObjectTrailPoint** nextLink;
 
@@ -2620,7 +2514,11 @@ ObjectTrailPoint* ObjectTrail_AllocPoint(void) {
 
 		g_objectTrailFreePoints = (ObjectTrailPoint*)Memory_AllocTagged(
 			RENDER_DATAPOOL_TAG, sizeof(ObjectTrailPoint) * OBJECT_TRAIL_POINT_BLOCK_CAPACITY);
-		RenderDataPool_RegisterAllocation(g_objectTrailFreePoints);
+		allocation = g_objectTrailFreePoints;
+		block = (RenderBatchPoolBlock*)Memory_AllocTagged(RENDER_DATAPOOL_TAG, sizeof(RenderBatchPoolBlock));
+		block->allocation = allocation;
+		block->next = g_renderBatchBlocks;
+		g_renderBatchBlocks = block;
 		g_objectTrailPointPoolCount += OBJECT_TRAIL_POINT_BLOCK_CAPACITY;
 
 		for (i = 0; i < OBJECT_TRAIL_POINT_BLOCK_CAPACITY; ++i) {
@@ -2647,6 +2545,8 @@ void ObjectTrail_FreePoint(ObjectTrailPoint* point) {
 
 // FUNCTION: XWA 0x4CC640
 ObjectTrailEmitter* ObjectTrail_AllocEmitter(void) {
+	RenderBatchPoolBlock* block;
+	void* allocation;
 	ObjectTrailEmitter* emitter;
 	ObjectTrailEmitter** nextLink;
 
@@ -2656,7 +2556,11 @@ ObjectTrailEmitter* ObjectTrail_AllocEmitter(void) {
 
 		g_objectTrailFreeEmitters = (ObjectTrailEmitter*)Memory_AllocTagged(
 			RENDER_DATAPOOL_TAG, sizeof(ObjectTrailEmitter) * OBJECT_TRAIL_EMITTER_BLOCK_CAPACITY);
-		RenderDataPool_RegisterAllocation(g_objectTrailFreeEmitters);
+		allocation = g_objectTrailFreeEmitters;
+		block = (RenderBatchPoolBlock*)Memory_AllocTagged(RENDER_DATAPOOL_TAG, sizeof(RenderBatchPoolBlock));
+		block->allocation = allocation;
+		block->next = g_renderBatchBlocks;
+		g_renderBatchBlocks = block;
 		g_objectTrailEmitterPoolCount += OBJECT_TRAIL_EMITTER_BLOCK_CAPACITY;
 
 		for (i = 0; i < OBJECT_TRAIL_EMITTER_BLOCK_CAPACITY; ++i) {
@@ -2706,7 +2610,7 @@ void ObjectTrail_InitTorpedoEmitter(ObjectTrailEmitter* trail) {
 	trail->argbColor = (unsigned int)-1;
 	trail->ribbonWidth = 35.0f;
 	FeDiskIo_SelectTextureFrame((uint16_t)trail->textureObjectType, 1u, 256);
-	texVRate = g_particleFiveFloat / (float)trail->lifetimeTicks;
+	texVRate = 5.0f / (float)trail->lifetimeTicks;
 	trail->curTexLevel = g_objectTypes[trail->textureObjectType].curTexLevel;
 	trail->animTicksAccum = 0;
 	trail->texVRate = texVRate;
@@ -2734,7 +2638,7 @@ void ObjectTrail_InitMagPulseEmitter(ObjectTrailEmitter* trail) {
 	trail->argbColor = (unsigned int)-1;
 	trail->ribbonWidth = 36.0f;
 	FeDiskIo_SelectTextureFrame((uint16_t)trail->textureObjectType, 1u, 256);
-	texVRate = g_particleFiveFloat / (float)trail->lifetimeTicks;
+	texVRate = 5.0f / (float)trail->lifetimeTicks;
 	trail->curTexLevel = g_objectTypes[trail->textureObjectType].curTexLevel;
 	trail->animTicksAccum = 0;
 	trail->texVRate = texVRate;
@@ -2762,7 +2666,7 @@ void ObjectTrail_InitIonPulseEmitter(ObjectTrailEmitter* trail) {
 	trail->argbColor = (unsigned int)-1;
 	trail->ribbonWidth = 35.0f;
 	FeDiskIo_SelectTextureFrame((uint16_t)trail->textureObjectType, 1u, 256);
-	texVRate = g_particleFiveFloat / (float)trail->lifetimeTicks;
+	texVRate = 5.0f / (float)trail->lifetimeTicks;
 	trail->curTexLevel = g_objectTypes[trail->textureObjectType].curTexLevel;
 	trail->animTicksAccum = 0;
 	trail->texVRate = texVRate;
@@ -2788,7 +2692,7 @@ void ObjectTrail_InitMissileEmitter(ObjectTrailEmitter* trail) {
 	trail->argbColor = (unsigned int)-1;
 	trail->ribbonWidth = 35.0f;
 	FeDiskIo_SelectTextureFrame((uint16_t)trail->textureObjectType, 1u, 256);
-	texVRate = g_particleUnitFloat / (float)trail->lifetimeTicks;
+	texVRate = 1.0f / (float)trail->lifetimeTicks;
 	trail->curTexLevel = g_objectTypes[trail->textureObjectType].curTexLevel;
 	trail->animFrameCount = 0;
 	trail->animRateScale = 1.0f;
@@ -2816,7 +2720,7 @@ void ObjectTrail_InitRocketEmitter(ObjectTrailEmitter* trail) {
 	trail->argbColor = (unsigned int)-1;
 	trail->ribbonWidth = 100.0f;
 	FeDiskIo_SelectTextureFrame((uint16_t)trail->textureObjectType, 1u, 256);
-	texVRate = g_particleUnitFloat / (float)trail->lifetimeTicks;
+	texVRate = 1.0f / (float)trail->lifetimeTicks;
 	trail->curTexLevel = g_objectTypes[trail->textureObjectType].curTexLevel;
 	trail->animFrameCount = 0;
 	trail->animRateScale = 1.0f;
@@ -2844,7 +2748,7 @@ void ObjectTrail_InitAdvancedTorpedoEmitter(ObjectTrailEmitter* trail) {
 	trail->argbColor = (unsigned int)-1;
 	trail->ribbonWidth = 35.0f;
 	FeDiskIo_SelectTextureFrame((uint16_t)trail->textureObjectType, 1u, 256);
-	texVRate = g_particleUnitFloat / (float)trail->lifetimeTicks;
+	texVRate = 1.0f / (float)trail->lifetimeTicks;
 	trail->curTexLevel = g_objectTypes[trail->textureObjectType].curTexLevel;
 	trail->animFrameCount = 0;
 	trail->animRateScale = 1.0f;
@@ -2872,7 +2776,7 @@ void ObjectTrail_InitAdvancedMissileEmitter(ObjectTrailEmitter* trail) {
 	trail->argbColor = (unsigned int)-1;
 	trail->ribbonWidth = 35.0f;
 	FeDiskIo_SelectTextureFrame((uint16_t)trail->textureObjectType, 1u, 256);
-	texVRate = g_particleUnitFloat / (float)trail->lifetimeTicks;
+	texVRate = 1.0f / (float)trail->lifetimeTicks;
 	trail->curTexLevel = g_objectTypes[trail->textureObjectType].curTexLevel;
 	trail->animFrameCount = 0;
 	trail->animRateScale = 1.0f;
@@ -2885,6 +2789,11 @@ ObjectTrailEmitter* ObjectTrail_CreateEmitter(uint16_t objectIdx, uint16_t objec
 	ObjectTrailEmitter* trail;
 
 	trail = NULL;
+#ifdef XWA_MODERN
+	if (XwaFlightFrame_InPredictedStep()) {
+		return NULL;
+	}
+#endif
 	if (!g_useHardware3D || !g_trailsEnabled) {
 		return NULL;
 	}
@@ -2989,9 +2898,9 @@ void ObjectTrail_Update(ObjectTrailEmitter* trail) {
 	point = ObjectTrail_AllocPoint();
 	++trail->pointCount;
 
-	offsetX = Xwa_Q15Mul(mobj->moveX, trail->forwardOffset);
-	offsetY = Xwa_Q15Mul(mobj->moveY, trail->forwardOffset);
-	offsetZ = Xwa_Q15Mul(mobj->moveZ, trail->forwardOffset);
+	offsetX = Math_MulQ15(mobj->moveX, trail->forwardOffset);
+	offsetY = Math_MulQ15(mobj->moveY, trail->forwardOffset);
+	offsetZ = Math_MulQ15(mobj->moveZ, trail->forwardOffset);
 
 	point->world.x = (float)(offsetX + g_objectTable[trail->objectIndex].world_x);
 	point->world.y = (float)(offsetY + g_objectTable[trail->objectIndex].world_y);
@@ -3110,6 +3019,8 @@ void ObjectTrail_DrawEmittersForObject(uint16_t objectIdx) {
 
 // FUNCTION: XWA 0x4CC7E0
 RenderBatch* RenderBatch_Alloc(void) {
+	RenderBatchPoolBlock* block;
+	void* allocation;
 	RenderBatch* batch;
 	RenderBatch** nextLink;
 
@@ -3119,7 +3030,11 @@ RenderBatch* RenderBatch_Alloc(void) {
 
 		g_renderBatchFreeList = (RenderBatch*)Memory_AllocTagged(
 			RENDER_DATAPOOL_TAG, sizeof(RenderBatch) * RENDER_BATCH_BLOCK_CAPACITY);
-		RenderDataPool_RegisterAllocation(g_renderBatchFreeList);
+		allocation = g_renderBatchFreeList;
+		block = (RenderBatchPoolBlock*)Memory_AllocTagged(RENDER_DATAPOOL_TAG, sizeof(RenderBatchPoolBlock));
+		block->allocation = allocation;
+		block->next = g_renderBatchBlocks;
+		g_renderBatchBlocks = block;
 		g_renderBatchPoolSize += RENDER_BATCH_BLOCK_CAPACITY;
 
 		for (i = 0; i < RENDER_BATCH_BLOCK_CAPACITY; ++i) {
@@ -3164,10 +3079,13 @@ void RenderBatch_FreeDataPools(void) {
 	g_renderBatchFreeList = NULL;
 }
 
+// FUNCTION: XWA 0x4C6020
 void RenderBatch_FreeDataPoolsThunk(void) { RenderBatch_FreeDataPools(); }
 
 // FUNCTION: XWA 0x4CC1A0
 EngineGlowKnockoutMark* EngineGlow_AllocKnockoutMark(void) {
+	RenderBatchPoolBlock* block;
+	void* allocation;
 	EngineGlowKnockoutMark* mark;
 	EngineGlowKnockoutMark** nextLink;
 
@@ -3177,7 +3095,11 @@ EngineGlowKnockoutMark* EngineGlow_AllocKnockoutMark(void) {
 
 		g_engineGlowKnockoutFreeList = (EngineGlowKnockoutMark*)Memory_AllocTagged(
 			RENDER_DATAPOOL_TAG, sizeof(EngineGlowKnockoutMark) * ENGINE_GLOW_KNOCKOUT_BLOCK_CAPACITY);
-		RenderDataPool_RegisterAllocation(g_engineGlowKnockoutFreeList);
+		allocation = g_engineGlowKnockoutFreeList;
+		block = (RenderBatchPoolBlock*)Memory_AllocTagged(RENDER_DATAPOOL_TAG, sizeof(RenderBatchPoolBlock));
+		block->allocation = allocation;
+		block->next = g_renderBatchBlocks;
+		g_renderBatchBlocks = block;
 		g_engineGlowKnockoutPoolCapacity += ENGINE_GLOW_KNOCKOUT_BLOCK_CAPACITY;
 
 		for (i = 0; i < ENGINE_GLOW_KNOCKOUT_BLOCK_CAPACITY; ++i) {

@@ -10,10 +10,6 @@ const float g_renderQuadUnitFloat = 1.0f;
 void RenderQuad_SubmitClippedTriangle(ProjVertex* verts3, Std3DTexCacheNode* cacheNode, float depthZ,
 									  int nearFlag) {
 	int i;
-	int inputCount;
-	int topCount;
-	int bottomCount;
-	int leftCount;
 	int prevVert;
 
 	if (nearFlag) {
@@ -41,85 +37,7 @@ void RenderQuad_SubmitClippedTriangle(ProjVertex* verts3, Std3DTexCacheNode* cac
 		}
 	}
 
-	inputCount = g_clipCountA;
-	i = 0;
-	g_clipCountB = 0;
-#ifndef XWA_MODERN
-	prevVert = g_clipIdxA[inputCount - 1];
-#endif
-	if (inputCount > 0) {
-#ifdef XWA_MODERN
-		prevVert = g_clipIdxA[inputCount - 1];
-#endif
-		do {
-			int curVert;
-
-			curVert = g_clipIdxA[i];
-			RenderClip_ClipPolyTop(prevVert, curVert, verts3);
-			prevVert = curVert;
-			++i;
-		} while (i < g_clipCountA);
-	}
-	topCount = g_clipCountB;
-
-	i = 0;
-	g_clipCountA = 0;
-#ifndef XWA_MODERN
-	prevVert = g_clipIdxB[topCount - 1];
-#endif
-	if (topCount > 0) {
-#ifdef XWA_MODERN
-		prevVert = g_clipIdxB[topCount - 1];
-#endif
-		do {
-			int curVert;
-
-			curVert = g_clipIdxB[i];
-			RenderClip_ClipPolyBottom(prevVert, curVert, verts3);
-			prevVert = curVert;
-			++i;
-		} while (i < g_clipCountB);
-	}
-	bottomCount = g_clipCountA;
-
-	i = 0;
-	g_clipCountB = 0;
-#ifndef XWA_MODERN
-	prevVert = g_clipIdxA[bottomCount - 1];
-#endif
-	if (bottomCount > 0) {
-#ifdef XWA_MODERN
-		prevVert = g_clipIdxA[bottomCount - 1];
-#endif
-		do {
-			int curVert;
-
-			curVert = g_clipIdxA[i];
-			RenderClip_ClipPolyLeft(prevVert, curVert, verts3);
-			prevVert = curVert;
-			++i;
-		} while (i < g_clipCountA);
-	}
-	leftCount = g_clipCountB;
-
-	i = 0;
-	g_clipCountA = 0;
-#ifndef XWA_MODERN
-	prevVert = g_clipIdxB[leftCount - 1];
-#endif
-	if (leftCount > 0) {
-#ifdef XWA_MODERN
-		prevVert = g_clipIdxB[leftCount - 1];
-#endif
-		do {
-			int curVert;
-
-			curVert = g_clipIdxB[i];
-			RenderClip_ClipPolyRight(prevVert, curVert, verts3);
-			prevVert = curVert;
-			++i;
-		} while (i < g_clipCountB);
-	}
+	RenderBillboard_ClipScreenAlignedQuad(verts3);
 
 	if (g_clipCountA >= 3) {
 		int vertexCount;
@@ -195,20 +113,13 @@ void RenderQuad_SubmitClippedTriangle(ProjVertex* verts3, Std3DTexCacheNode* cac
 }
 
 // FUNCTION: XWA 0x44AFE0
-void RenderQuad_DrawTextured3D(const int* corners, TexLevel* texLevel, int d3dFlags) {
+void RenderQuad_DrawTextured3D(const Vec3i* corners, TexLevel* texLevel, int d3dFlags) {
 	Std3DTextureSurface* textureSurface;
 	ProjVertex vertBuf[40];
-	const int* corner;
-	ProjVertex* vert;
-	OptTexCoord* texCoord;
 	float uScale;
 	float vScale;
 	int nearFlag;
 	int i;
-	int inputCount;
-	int topCount;
-	int bottomCount;
-	int leftCount;
 	int prevVert;
 
 	textureSurface = (Std3DTextureSurface*)texLevel->image;
@@ -240,35 +151,25 @@ void RenderQuad_DrawTextured3D(const int* corners, TexLevel* texLevel, int d3dFl
 		}
 	}
 
-	corner = corners + 2;
-	vert = vertBuf;
-	texCoord = g_currentQuadTexCoords;
-	i = 4;
-	do {
-		float* projectedW;
-
-		projectedW = &vert->w;
-		if (corner[0] < 1) {
+	for (i = 0; i < 4; ++i) {
+		if (corners[i].z < 1) {
 			nearFlag = 1;
-			*projectedW = (float)(corner[0] - 1);
-			vert->sx = (float)corner[-2];
-			vert->sy = (float)corner[-1];
+			vertBuf[i].w = (float)(corners[i].z - 1);
+			vertBuf[i].sx = (float)corners[i].x;
+			vertBuf[i].sy = (float)corners[i].y;
 		} else {
-			*projectedW = g_projScale / (float)corner[0];
-			vert->sx = (float)corner[-2] * *projectedW + g_flightVpCenterXf;
-			vert->sy = (float)corner[-1] * *projectedW + g_projOffsetYf + g_flightVpCenterYf;
+			vertBuf[i].w = g_projScale / (float)corners[i].z;
+			vertBuf[i].sx = (float)corners[i].x * vertBuf[i].w + g_flightVpCenterXf;
+			vertBuf[i].sy = (float)corners[i].y * vertBuf[i].w + g_projOffsetYf + g_flightVpCenterYf;
 		}
-		vert->litColor[0] = 1.0f;
-		vert->litColor[1] = 0.0f;
-		vert->litColor[2] = 0.0f;
-		vert->litColor[3] = 0.0f;
-		vert->tu = texCoord->u * uScale;
-		vert->tv = texCoord->v * vScale;
-		vert->extraLayerUVCount = 0;
-		corner += 3;
-		++texCoord;
-		++vert;
-	} while (--i != 0);
+		vertBuf[i].litColor[0] = 1.0f;
+		vertBuf[i].litColor[1] = 0.0f;
+		vertBuf[i].litColor[2] = 0.0f;
+		vertBuf[i].litColor[3] = 0.0f;
+		vertBuf[i].tu = g_currentQuadTexCoords[i].u * uScale;
+		vertBuf[i].tv = g_currentQuadTexCoords[i].v * vScale;
+		vertBuf[i].extraLayerUVCount = 0;
+	}
 
 	if (nearFlag) {
 		for (i = 0; i < g_clipCountA; ++i) {
@@ -295,85 +196,7 @@ void RenderQuad_DrawTextured3D(const int* corners, TexLevel* texLevel, int d3dFl
 		}
 	}
 
-	inputCount = g_clipCountA;
-	i = 0;
-	g_clipCountB = 0;
-#ifndef XWA_MODERN
-	prevVert = g_clipIdxA[inputCount - 1];
-#endif
-	if (inputCount > 0) {
-#ifdef XWA_MODERN
-		prevVert = g_clipIdxA[inputCount - 1];
-#endif
-		do {
-			int curVert;
-
-			curVert = g_clipIdxA[i];
-			RenderClip_ClipPolyTop(prevVert, curVert, vertBuf);
-			prevVert = curVert;
-			++i;
-		} while (i < g_clipCountA);
-	}
-	topCount = g_clipCountB;
-
-	i = 0;
-	g_clipCountA = 0;
-#ifndef XWA_MODERN
-	prevVert = g_clipIdxB[topCount - 1];
-#endif
-	if (topCount > 0) {
-#ifdef XWA_MODERN
-		prevVert = g_clipIdxB[topCount - 1];
-#endif
-		do {
-			int curVert;
-
-			curVert = g_clipIdxB[i];
-			RenderClip_ClipPolyBottom(prevVert, curVert, vertBuf);
-			prevVert = curVert;
-			++i;
-		} while (i < g_clipCountB);
-	}
-	bottomCount = g_clipCountA;
-
-	i = 0;
-	g_clipCountB = 0;
-#ifndef XWA_MODERN
-	prevVert = g_clipIdxA[bottomCount - 1];
-#endif
-	if (bottomCount > 0) {
-#ifdef XWA_MODERN
-		prevVert = g_clipIdxA[bottomCount - 1];
-#endif
-		do {
-			int curVert;
-
-			curVert = g_clipIdxA[i];
-			RenderClip_ClipPolyLeft(prevVert, curVert, vertBuf);
-			prevVert = curVert;
-			++i;
-		} while (i < g_clipCountA);
-	}
-	leftCount = g_clipCountB;
-
-	i = 0;
-	g_clipCountA = 0;
-#ifndef XWA_MODERN
-	prevVert = g_clipIdxB[leftCount - 1];
-#endif
-	if (leftCount > 0) {
-#ifdef XWA_MODERN
-		prevVert = g_clipIdxB[leftCount - 1];
-#endif
-		do {
-			int curVert;
-
-			curVert = g_clipIdxB[i];
-			RenderClip_ClipPolyRight(prevVert, curVert, vertBuf);
-			prevVert = curVert;
-			++i;
-		} while (i < g_clipCountB);
-	}
+	RenderBillboard_ClipScreenAlignedQuad(vertBuf);
 
 	if (g_clipCountA >= 3) {
 		int vertexCount;
@@ -575,71 +398,7 @@ int RenderQuad_DrawRotatedSprite(FlightTexQuad* quad, TexLevel* texLevel, int d3
 		vertBuf[3].extraLayerUVCount = 0;
 	}
 
-	{
-		int i;
-		int clippedCount;
-
-		g_clipCountB = 0;
-		clippedCount = g_clipCountA;
-		if (clippedCount > 0) {
-			int prevVert;
-
-			prevVert = g_clipIdxA[clippedCount - 1];
-			for (i = 0; i < g_clipCountA; ++i) {
-				int curVert;
-
-				curVert = g_clipIdxA[i];
-				RenderClip_ClipPolyTop(prevVert, curVert, vertBuf);
-				prevVert = curVert;
-			}
-			clippedCount = g_clipCountB;
-		}
-
-		g_clipCountA = 0;
-		if (clippedCount > 0) {
-			int prevVert;
-
-			prevVert = g_clipIdxB[clippedCount - 1];
-			for (i = 0; i < g_clipCountB; ++i) {
-				int curVert;
-
-				curVert = g_clipIdxB[i];
-				RenderClip_ClipPolyBottom(prevVert, curVert, vertBuf);
-				prevVert = curVert;
-			}
-			clippedCount = g_clipCountA;
-		}
-
-		g_clipCountB = 0;
-		if (clippedCount > 0) {
-			int prevVert;
-
-			prevVert = g_clipIdxA[clippedCount - 1];
-			for (i = 0; i < g_clipCountA; ++i) {
-				int curVert;
-
-				curVert = g_clipIdxA[i];
-				RenderClip_ClipPolyLeft(prevVert, curVert, vertBuf);
-				prevVert = curVert;
-			}
-			clippedCount = g_clipCountB;
-		}
-
-		g_clipCountA = 0;
-		if (clippedCount > 0) {
-			int prevVert;
-
-			prevVert = g_clipIdxB[clippedCount - 1];
-			for (i = 0; i < g_clipCountB; ++i) {
-				int curVert;
-
-				curVert = g_clipIdxB[i];
-				RenderClip_ClipPolyRight(prevVert, curVert, vertBuf);
-				prevVert = curVert;
-			}
-			clippedCount = g_clipCountA;
-		}
-	}
+	RenderBillboard_ClipScreenAlignedQuad(vertBuf);
 
 	{
 		int result;

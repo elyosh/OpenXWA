@@ -17,21 +17,23 @@
 #include "xwa/flight/flight_light.h"
 #include "xwa/flight/hud/hud.h"
 #include "xwa/flight/mission/mission.h"
-#include "xwa/flight/net_session.h"
 #include "xwa/flight/object/collision.h"
+#include "xwa/flight/object/collision_opt.h"
 #include "xwa/flight/object/laser.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
+#include "xwa/flight/user.h"
 #include "xwa/frontend/mission_setup.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"
+#include "xwa/net/net_session.h"
 #include "xwa/render/renderer.h"
 #include "xwa/render/renderer_internal.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/random.h"
 #include "xwa/util/time.h"
 #include "xwa_runtime/models/model_roles.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/skins.h"
 #include "xwa_runtime/models/weapon_stats.h"
@@ -43,11 +45,6 @@
 #include <stdio.h>
 #endif
 #include <string.h>
-
-#define YARD_CRAFT_SCORE_TABLE_TAG "YARDCRAFTSCORE"
-#define YARD_CRAFT_SCORE_TABLE_FREE_TAG "CRAFTSCORETABLE"
-#define YARD_CRAFT_SCORE_TABLES_TAG "CRAFTSCORETABLES"
-#define YARD_HIGH_SCORE_TABLE_TAG "HISCORETABLE"
 
 enum {
 	YARD_SCORE_CATEGORY_COUNT = 8,
@@ -90,11 +87,6 @@ int g_yardDontStayLongHintShown;
 int g_yardChallengeEventTimer;
 // GLOBAL: XWA 0x78291C
 int g_yardR2D2BumpSfxTimer;
-#ifdef XWA_MODERN
-static __inline int Yard_ModernIsLegacyCadenceDue(void) {
-	return !XwaModernFlightTiming_IsHighRate() || XwaModernFlightTiming_IsLegacyCadenceDue();
-}
-#endif
 // GLOBAL: XWA 0x782928
 int g_yardShuttleObjIdx;
 // GLOBAL: XWA 0x7828F0
@@ -137,13 +129,9 @@ int g_yardBuildParentObjIdx;
 uint8_t g_yardSpawnFlightGroupIdx;
 // GLOBAL: XWA 0x5AA108
 const float g_yardCentrifugeDamageScale = 0.5f;
+/* How far a turret shot (speed 400) travels in a second, in game units. */
 // GLOBAL: XWA 0x5AA0EC
-const float g_yardTurretLeadTimeScale = 4.0f;
-/* SmeltingRoom turret role for a stock turret component (3-8); XWA_MODEL_ROLE
- * is the stock component outside XWA_MODERN. */
-#define SMELTINGROOM_TURRET(stockMesh)                                                                       \
-	XWA_MODEL_ROLE(OBJ_SmeltingRoom, (XwaModelRole)(XWA_ROLE_SMELTINGROOM_TURRET_1 + (stockMesh) - 3),       \
-				   (stockMesh))
+const float g_yardTurretLeadTimeScale = 7280.0005f;
 
 // GLOBAL: XWA 0x6005C0
 // Open limit per compactor component. The original table is five bytes followed
@@ -903,10 +891,10 @@ int Yard_SpawnObjectAtWorldPos(ObjectTypeId objectType, int worldX, int worldY, 
 	uint16_t objectTypeId;
 
 	objectTypeId = (uint16_t)objectType;
-	if (g_loadedModels.byObjectType[objectTypeId] == 0) {
+	if (g_loadedModels[objectTypeId] == 0) {
 		Hangar_LoadCraftModelByType(objectType);
 		Math_SetFpuSinglePrecisionMode();
-		if (g_loadedModels.byObjectType[objectTypeId] == 0) {
+		if (g_loadedModels[objectTypeId] == 0) {
 			return 0xffff;
 		}
 	}
@@ -1396,12 +1384,13 @@ void Yard_UpdateCompactorCycle(int deltaTicks) {
 // FUNCTION: XWA 0x51B010
 int Yard_SpawnRubbleChunkAtWorldPos(int rubbleSlot, int worldX, int worldY, int worldZ) {
 	int yaw;
+	int pitch;
 	int objIdx;
 
 	yaw = (GameRand() & 0xffff) % 0x2000 + 0x7000;
-	objIdx =
-		Yard_SpawnObjectAtWorldPos((ObjectTypeId)(OBJ_Junk01 + (GameRand() & 0xffff) % 9), worldX, worldY,
-								   worldZ, (int16_t)yaw, (int16_t)((GameRand() & 0xffff) % 0x2000 + 0x3000));
+	pitch = (GameRand() & 0xffff) % 0x2000 + 0x3000;
+	objIdx = Yard_SpawnObjectAtWorldPos((ObjectTypeId)(OBJ_Junk01 + (GameRand() & 0xffff) % 9), worldX,
+										worldY, worldZ, (int16_t)yaw, (int16_t)pitch);
 
 	g_yardContext.rubbleChunkStates[rubbleSlot].objectIdx = objIdx;
 	if (objIdx != 0xffff) {
@@ -1824,7 +1813,7 @@ void Yard_UpdateCentrifugeContainerStates(int deltaTicks) {
 			switch (g_yardContext.centrifugeContainerStates[stateIdx].state) {
 				case 1:
 #ifdef XWA_MODERN
-					if (Yard_ModernIsLegacyCadenceDue()) {
+					if (XwaModernFlightTiming_IsLegacyCadenceDue()) {
 #endif
 						++g_objectTable[objectIdx].mobj->velocityOverrideSpeed;
 						if (g_objectTable[objectIdx].mobj->velocityOverrideSpeed > 10u) {
@@ -1863,7 +1852,7 @@ void Yard_UpdateCentrifugeContainerStates(int deltaTicks) {
 					ModelDefIndex centrifugeModelIdx;
 
 #ifdef XWA_MODERN
-					if (Yard_ModernIsLegacyCadenceDue()) {
+					if (XwaModernFlightTiming_IsLegacyCadenceDue()) {
 #endif
 						++g_objectTable[objectIdx].mobj->velocityOverrideSpeed;
 						if (g_objectTable[objectIdx].mobj->velocityOverrideSpeed > 40u) {
@@ -1955,7 +1944,7 @@ void Yard_UpdateCentrifugeContainerStates(int deltaTicks) {
 					ModelDefIndex containerModelIdx;
 
 #ifdef XWA_MODERN
-					if (Yard_ModernIsLegacyCadenceDue()) {
+					if (XwaModernFlightTiming_IsLegacyCadenceDue()) {
 #endif
 						g_objectTable[objectIdx].mobj->velocityOverrideSpeed =
 							(uint16_t)(g_objectTable[objectIdx].mobj->velocityOverrideSpeed * 2u);
@@ -2156,62 +2145,35 @@ int Yard_HandleChallengeObjectCollision(unsigned int sourceObjIdx, unsigned int 
 	}
 }
 
-static __inline uint16_t Yard_CentrifugeSpinMeshIndex(int mechanismIdx) {
-	switch (mechanismIdx) {
-		case 0:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_1, 3);
-		case 1:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_2, 4);
-		case 2:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_3, 12);
-		default:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_3, 12);
-	}
-}
-
-static __inline uint16_t Yard_CentrifugeDoorMeshIndex(int mechanismIdx) {
-	switch (mechanismIdx) {
-		case 0:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_1, 8);
-		case 1:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_2, 7);
-		case 2:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_3, 6);
-		default:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_3, 6);
-	}
-}
-
-static __inline int Yard_CentrifugeCrossedMeshHalfTurn(uint8_t oldRotation, uint8_t newRotation) {
-	return ((oldRotation & 0x80u) + (newRotation & 0x80u)) == 0x80u;
-}
-
 // FUNCTION: XWA 0x519D60
 void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 	int sourceObjIdx;
 	CraftData* centrifugeCraft;
-	int result;
 	int elapsedStepTicks;
 	int stepCount;
 	int mechanismIdx;
+	uint16_t meshIdx;
+	uint8_t oldRotation;
 
 	sourceObjIdx = g_yardCentrifugeObjIdx;
 	centrifugeCraft = g_objectTable[g_yardCentrifugeObjIdx].mobj->pCraft;
-	result = deltaTicks + g_yardContext.centrifugeMechanismTickRemainder;
 	elapsedStepTicks = 0;
 	g_yardContext.centrifugeMechanismTickRemainder += deltaTicks;
-	if (g_yardContext.centrifugeMechanismTickRemainder >= 10) {
-		do {
-			result -= 10;
-			elapsedStepTicks += 10;
-		} while (result >= 10);
-		g_yardContext.centrifugeMechanismTickRemainder = result;
+	while (g_yardContext.centrifugeMechanismTickRemainder >= 10) {
+		g_yardContext.centrifugeMechanismTickRemainder -= 10;
+		elapsedStepTicks += 10;
 	}
 
 	if (elapsedStepTicks <= 0) {
 		return;
 	}
 
+#ifdef XWA_MODERN
+	/* The original only sets the old rotation in state 3, but also reads it in
+	   states 2 and 4. There it shares a stack slot with deltaTicks. */
+	oldRotation = (uint8_t)deltaTicks;
+	meshIdx = 0;
+#endif
 	stepCount = elapsedStepTicks / 10;
 	for (mechanismIdx = 0; mechanismIdx < 3; ++mechanismIdx) {
 		unsigned int localPlayer;
@@ -2234,25 +2196,37 @@ void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 				}
 				break;
 
-			case 1: {
-				uint16_t meshIdx;
-				uint8_t rotation;
-
-				meshIdx = Yard_CentrifugeDoorMeshIndex(mechanismIdx);
-				rotation = (uint8_t)(centrifugeCraft->meshRotation[meshIdx] + stepCount);
-				centrifugeCraft->meshRotation[meshIdx] = rotation;
-				if (rotation >= 0x36u) {
+			case 1:
+				switch (mechanismIdx) {
+					case 0:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_1, 8);
+						break;
+					case 1:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_2, 7);
+						break;
+					case 2:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_3, 6);
+						break;
+				}
+				centrifugeCraft->meshRotation[meshIdx] += (uint8_t)stepCount;
+				if (centrifugeCraft->meshRotation[meshIdx] >= 0x36u) {
 					centrifugeCraft->meshRotation[meshIdx] = 0x36u;
 					g_yardContext.centrifugeMechanisms[mechanismIdx].state = 2;
 				}
 				break;
-			}
 
-			case 2: {
-				uint16_t meshIdx;
-				uint8_t rotation;
-
-				meshIdx = Yard_CentrifugeSpinMeshIndex(mechanismIdx);
+			case 2:
+				switch (mechanismIdx) {
+					case 0:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_1, 3);
+						break;
+					case 1:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_2, 4);
+						break;
+					case 2:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_3, 12);
+						break;
+				}
 				g_yardContext.centrifugeMechanisms[mechanismIdx].angularAccel =
 					g_yardContext.centrifugeMechanisms[mechanismIdx].angularAccel -
 					(float)stepCount * -0.005f;
@@ -2262,9 +2236,9 @@ void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 				g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum =
 					(float)stepCount * g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity +
 					g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum;
-				rotation = (uint8_t)(int)(g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum *
-										  0.00390625f);
-				centrifugeCraft->meshRotation[meshIdx] = rotation;
+				centrifugeCraft->meshRotation[meshIdx] =
+					(uint8_t)(int)(g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum *
+								   0.00390625f);
 
 				if (g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity >=
 					800.0f - (float)(10 * mechanismIdx)) {
@@ -2278,31 +2252,36 @@ void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 					localPlayer = (unsigned int)g_localPlayer;
 					if (g_yardContext.playerChallengeStates[localPlayer].courseState == 6 &&
 						g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity > 400.0f &&
-						((rotation & 0x80u) + ((uint8_t)deltaTicks & 0x80u)) == 0x80u) {
+						(oldRotation & 0x80) + (centrifugeCraft->meshRotation[meshIdx] & 0x80) == 0x80) {
 						(void)fsfx_PlaySound(191, sourceObjIdx, localPlayer);
 					}
 				}
 				break;
-			}
 
-			case 3: {
-				uint16_t meshIdx;
-				int oldRotation;
-				uint8_t rotation;
-
-				meshIdx = Yard_CentrifugeSpinMeshIndex(mechanismIdx);
+			case 3:
+				switch (mechanismIdx) {
+					case 0:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_1, 3);
+						break;
+					case 1:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_2, 4);
+						break;
+					case 2:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_3, 12);
+						break;
+				}
 				g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum =
 					(float)stepCount * g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity +
 					g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum;
 				oldRotation = centrifugeCraft->meshRotation[meshIdx];
-				rotation = (uint8_t)(int)(g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum *
-										  0.00390625f);
-				centrifugeCraft->meshRotation[meshIdx] = rotation;
+				centrifugeCraft->meshRotation[meshIdx] =
+					(uint8_t)(int)(g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum *
+								   0.00390625f);
 
 				if (!g_flightSimSideEffectsSuppressed) {
 					localPlayer = (unsigned int)g_localPlayer;
 					if (g_yardContext.playerChallengeStates[localPlayer].courseState == 6 &&
-						Yard_CentrifugeCrossedMeshHalfTurn(oldRotation, rotation)) {
+						(oldRotation & 0x80) + (centrifugeCraft->meshRotation[meshIdx] & 0x80) == 0x80) {
 						(void)fsfx_PlaySound(191, sourceObjIdx, localPlayer);
 					}
 				}
@@ -2313,22 +2292,26 @@ void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 					g_yardContext.centrifugeMechanisms[mechanismIdx].state = 4;
 				}
 				break;
-			}
 
-			case 4: {
-				uint16_t meshIdx;
-				int oldRotation;
-				uint8_t rotation;
-
-				meshIdx = Yard_CentrifugeSpinMeshIndex(mechanismIdx);
-				oldRotation = centrifugeCraft->meshRotation[meshIdx];
+			case 4:
+				switch (mechanismIdx) {
+					case 0:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_1, 3);
+						break;
+					case 1:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_2, 4);
+						break;
+					case 2:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_3, 12);
+						break;
+				}
 				g_yardContext.centrifugeMechanisms[mechanismIdx].angularAccel =
 					g_yardContext.centrifugeMechanisms[mechanismIdx].angularAccel -
 					(float)stepCount * -0.005f;
 				g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity =
 					g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity -
 					g_yardContext.centrifugeMechanisms[mechanismIdx].angularAccel * (float)stepCount;
-				if ((unsigned int)oldRotation <= 0xe6u) {
+				if (centrifugeCraft->meshRotation[meshIdx] <= 0xe6u) {
 					if (g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity < 200.0f) {
 						g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity = 200.0f;
 					}
@@ -2339,15 +2322,15 @@ void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 				g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum =
 					(float)stepCount * g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity +
 					g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum;
-				rotation = (uint8_t)(int)(g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum *
-										  0.00390625f);
-				centrifugeCraft->meshRotation[meshIdx] = rotation;
+				centrifugeCraft->meshRotation[meshIdx] =
+					(uint8_t)(int)(g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum *
+								   0.00390625f);
 
 				if (!g_flightSimSideEffectsSuppressed) {
 					localPlayer = (unsigned int)g_localPlayer;
 					if (g_yardContext.playerChallengeStates[localPlayer].courseState == 6 &&
 						g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity > 400.0f &&
-						Yard_CentrifugeCrossedMeshHalfTurn(oldRotation, rotation)) {
+						(oldRotation & 0x80) + (centrifugeCraft->meshRotation[meshIdx] & 0x80) == 0x80) {
 						(void)fsfx_PlaySound(191, sourceObjIdx, localPlayer);
 					}
 				}
@@ -2409,16 +2392,21 @@ void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 					}
 				}
 				break;
-			}
 
-			case 5: {
-				uint16_t meshIdx;
-				uint8_t rotation;
-
-				meshIdx = Yard_CentrifugeDoorMeshIndex(mechanismIdx);
-				rotation = (uint8_t)(centrifugeCraft->meshRotation[meshIdx] - stepCount);
-				centrifugeCraft->meshRotation[meshIdx] = rotation;
-				if ((int8_t)rotation > 0) {
+			case 5:
+				switch (mechanismIdx) {
+					case 0:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_1, 8);
+						break;
+					case 1:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_2, 7);
+						break;
+					case 2:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_3, 6);
+						break;
+				}
+				centrifugeCraft->meshRotation[meshIdx] -= (uint8_t)stepCount;
+				if ((int8_t)centrifugeCraft->meshRotation[meshIdx] > 0) {
 					break;
 				}
 
@@ -2436,7 +2424,6 @@ void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 					}
 				}
 				break;
-			}
 
 			default:
 				break;
@@ -2628,8 +2615,7 @@ YardCraftScoreTable* Yard_AllocCraftScoreTable(void) {
 	YardCraftScoreTable* table;
 	int categoryIdx;
 
-	table = (YardCraftScoreTable*)Memory_AllocTagged(YARD_CRAFT_SCORE_TABLE_FREE_TAG,
-													 sizeof(YardCraftScoreTable));
+	table = (YardCraftScoreTable*)Memory_AllocTagged("CRAFTSCORETABLE", sizeof(YardCraftScoreTable));
 	if (table) {
 		table->objectType = 0;
 		memset(table->pilotNames, 0, sizeof(table->pilotNames));
@@ -2646,11 +2632,8 @@ YardCraftScoreTable* Yard_AllocCraftScoreTable(void) {
 }
 
 // FUNCTION: XWA 0x51BCF0
-#ifndef XWA_MODERN
-__inline
-#endif
-	YardCraftScoreTable* Yard_FindCraftScoreTableByObjectType(ObjectTypeId objectType,
-															  YardHighScoreTable* table) {
+extern __inline YardCraftScoreTable* Yard_FindCraftScoreTableByObjectType(ObjectTypeId objectType,
+																		  YardHighScoreTable* table) {
 	int i;
 
 	for (i = 0; i < table->count; ++i) {
@@ -2712,9 +2695,9 @@ int Yard_InsertCraftHighScore(YardHighScoreTable* table, int categoryIdx, int ob
 			return 0;
 		}
 
-		resizedTables = (YardCraftScoreTable**)Memory_ReallocTagged(
-			YARD_CRAFT_SCORE_TABLES_TAG, table->craftTables,
-			(size_t)(table->count + 1) * sizeof(table->craftTables[0]));
+		resizedTables = (YardCraftScoreTable**)Memory_ReallocTagged("CRAFTSCORETABLES", table->craftTables,
+																	(size_t)(table->count + 1) *
+																		sizeof(table->craftTables[0]));
 		if (resizedTables != NULL) {
 			table->craftTables = resizedTables;
 			table->craftTables[table->count] = newCraftTable;
@@ -2727,7 +2710,7 @@ int Yard_InsertCraftHighScore(YardHighScoreTable* table, int categoryIdx, int ob
 			return 1;
 		}
 
-		Memory_FreeTagged(YARD_CRAFT_SCORE_TABLE_FREE_TAG, newCraftTable);
+		Memory_FreeTagged("CRAFTSCORETABLE", newCraftTable);
 		return 0;
 	}
 }
@@ -2748,7 +2731,7 @@ YardHighScoreTable* Yard_LoadHighScoreTable(void) {
 #endif
 	int value;
 
-	table = (YardHighScoreTable*)Memory_AllocTagged(YARD_HIGH_SCORE_TABLE_TAG, sizeof(YardHighScoreTable));
+	table = (YardHighScoreTable*)Memory_AllocTagged("HISCORETABLE", sizeof(YardHighScoreTable));
 	if (table != NULL) {
 		table->count = 0;
 		table->craftTables = NULL;
@@ -2770,7 +2753,7 @@ YardHighScoreTable* Yard_LoadHighScoreTable(void) {
 			fread(&value, sizeof(value), 1, stream);
 #endif
 			if (value != YARD_HIGH_SCORE_MAGIC) {
-				Memory_FreeTagged(YARD_HIGH_SCORE_TABLE_TAG, table);
+				Memory_FreeTagged("HISCORETABLE", table);
 #ifdef XWA_MODERN
 				File_Close(stream);
 #else
@@ -2788,12 +2771,12 @@ YardHighScoreTable* Yard_LoadHighScoreTable(void) {
 #endif
 
 			if (table->craftTables != NULL) {
-				Memory_FreeTagged(YARD_CRAFT_SCORE_TABLES_TAG, table->craftTables);
+				Memory_FreeTagged("CRAFTSCORETABLES", table->craftTables);
 			}
 
 			if (table->count != 0) {
 				table->craftTables = (YardCraftScoreTable**)Memory_AllocTagged(
-					YARD_CRAFT_SCORE_TABLES_TAG, (size_t)table->count * sizeof(table->craftTables[0]));
+					"CRAFTSCORETABLES", (size_t)table->count * sizeof(table->craftTables[0]));
 				if (table->craftTables != NULL) {
 					value = 0;
 					while (value < table->count) {
@@ -2851,7 +2834,7 @@ YardHighScoreTable* Yard_LoadHighScoreTable(void) {
 			return table;
 		}
 
-		Memory_FreeTagged(YARD_HIGH_SCORE_TABLE_TAG, table);
+		Memory_FreeTagged("HISCORETABLE", table);
 	}
 
 	return NULL;
@@ -2863,8 +2846,7 @@ YardHighScoreTable* Yard_LoadOrCreateHighScoreTable(void) {
 
 	table = Yard_LoadHighScoreTable();
 	if (table == NULL) {
-		table =
-			(YardHighScoreTable*)Memory_AllocTagged(YARD_HIGH_SCORE_TABLE_TAG, sizeof(YardHighScoreTable));
+		table = (YardHighScoreTable*)Memory_AllocTagged("HISCORETABLE", sizeof(YardHighScoreTable));
 		if (table != NULL) {
 			table->count = 0;
 			table->craftTables = NULL;
@@ -2984,33 +2966,33 @@ int Yard_FreeHighScoreTable(YardHighScoreTable* table) {
 	if (Yard_SaveHighScoreTable(table)) {
 		for (i = 0; i < table->count; ++i) {
 			if (table->craftTables[i] != NULL) {
-				Memory_FreeTagged(YARD_CRAFT_SCORE_TABLE_FREE_TAG, table->craftTables[i]);
+				Memory_FreeTagged("CRAFTSCORETABLE", table->craftTables[i]);
 			}
 		}
 
 		if (table->craftTables != NULL) {
-			Memory_FreeTagged(YARD_CRAFT_SCORE_TABLES_TAG, table->craftTables);
+			Memory_FreeTagged("CRAFTSCORETABLES", table->craftTables);
 			table->craftTables = NULL;
 		}
 
 		table->count = 0;
-		Memory_FreeTagged(YARD_HIGH_SCORE_TABLE_TAG, table);
+		Memory_FreeTagged("HISCORETABLE", table);
 		return 1;
 	}
 
 	for (i = 0; i < table->count; ++i) {
 		if (table->craftTables[i] != NULL) {
-			Memory_FreeTagged(YARD_CRAFT_SCORE_TABLE_FREE_TAG, table->craftTables[i]);
+			Memory_FreeTagged("CRAFTSCORETABLE", table->craftTables[i]);
 		}
 	}
 
 	if (table->craftTables != NULL) {
-		Memory_FreeTagged(YARD_CRAFT_SCORE_TABLES_TAG, table->craftTables);
+		Memory_FreeTagged("CRAFTSCORETABLES", table->craftTables);
 		table->craftTables = NULL;
 	}
 
 	table->count = 0;
-	Memory_FreeTagged(YARD_HIGH_SCORE_TABLE_TAG, table);
+	Memory_FreeTagged("HISCORETABLE", table);
 	return 0;
 }
 
@@ -3190,20 +3172,20 @@ void Yard_UpdateSmeltingRoomTurrets(int deltaTicks) {
 #ifdef XWA_MODERN
 						leadX = (int)((uint32_t)g_objectTable[playerObjIdx].world_x +
 									  (uint32_t)timeToImpact *
-										  (uint32_t)Xwa_Q15Mul(targetMobj->moveX, motionScale));
+										  (uint32_t)Math_MulQ15(targetMobj->moveX, motionScale));
 						leadY = (int)((uint32_t)g_objectTable[playerObjIdx].world_y +
 									  (uint32_t)timeToImpact *
-										  (uint32_t)Xwa_Q15MulReuseFirstSlot(targetMobj->moveY, motionScale));
+										  (uint32_t)Math_MulQ15(targetMobj->moveY, motionScale));
 						leadZ = (int)((uint32_t)g_objectTable[playerObjIdx].world_z +
 									  (uint32_t)timeToImpact *
-										  (uint32_t)Xwa_Q15MulReuseFirstSlot(targetMobj->moveZ, motionScale));
+										  (uint32_t)Math_MulQ15(targetMobj->moveZ, motionScale));
 #else
 						leadX = g_objectTable[playerObjIdx].world_x +
-								timeToImpact * Xwa_Q15Mul(targetMobj->moveX, motionScale);
+								timeToImpact * Math_MulQ15(targetMobj->moveX, motionScale);
 						leadY = g_objectTable[playerObjIdx].world_y +
-								timeToImpact * Xwa_Q15MulReuseFirstSlot(targetMobj->moveY, motionScale);
+								timeToImpact * Math_MulQ15(targetMobj->moveY, motionScale);
 						leadZ = g_objectTable[playerObjIdx].world_z +
-								timeToImpact * Xwa_Q15MulReuseFirstSlot(targetMobj->moveZ, motionScale);
+								timeToImpact * Math_MulQ15(targetMobj->moveZ, motionScale);
 #endif
 						trig2_ctop(leadX - worldX, leadY - worldY, leadZ - worldZ);
 						g_objectTable[projectileObjIdx].yaw = trig2_xyangle;
@@ -4185,14 +4167,6 @@ int Yard_IsObjectTypeVisibleForCurrentCourseState(ObjectTypeId objectType) {
 	return false;
 }
 
-static __inline int Yard_AbsObjectIndexDelta(unsigned int leftObjIdx, unsigned int rightObjIdx) {
-#ifdef XWA_MODERN
-	return Xwa_Abs32((int)(leftObjIdx - rightObjIdx));
-#else
-	return abs((int)(leftObjIdx - rightObjIdx));
-#endif
-}
-
 // FUNCTION: XWA 0x5174F0
 int Yard_ShouldRenderChallengeObject(unsigned int objectIdx) {
 	uint16_t objectType;
@@ -4342,12 +4316,12 @@ int Yard_ShouldRenderChallengeObject(unsigned int objectIdx) {
 				case OBJ_SRTubeLH:
 				case OBJ_SRTubeRH:
 					if (g_gameConfig.yardLod[playerCount > 1] < 0x0au) {
-						if (Yard_AbsObjectIndexDelta(objectIdx, collisionObjIdx) >
+						if (abs((int)(objectIdx - collisionObjIdx)) >
 							g_gameConfig.yardLod[playerCount > 1] / 3 + 4) {
 							return false;
 						}
 					} else {
-						if (Yard_AbsObjectIndexDelta(objectIdx, collisionObjIdx) > 8) {
+						if (abs((int)(objectIdx - collisionObjIdx)) > 8) {
 							return false;
 						}
 					}
@@ -4506,19 +4480,19 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 	int anyFinished = 0;        // v114
 	int maxFinishTime = 0;      // Block: latest finish time across players
 	int allFinishedGate = 1;    // v1
-	int nowSeconds = Mission_GameTimeToSeconds(g_missionElapsedClock.hours, g_missionElapsedClock.minutes,
-											   g_missionElapsedClock.seconds);
+	int nowSeconds = Mission_GameTimeToSeconds(g_missionElapsedClock.time[0], g_missionElapsedClock.time[1],
+											   g_missionElapsedClock.time[2]);
 
 	(void)deltaTicks;
 
 	// Pre-start countdown audio/messages (only while clock minutes==0 and a fresh second elapsed).
-	if (g_yardContext.countdownSecondsRemaining > 0 && !g_missionElapsedClock.minutes &&
-		g_missionElapsedClock.seconds > 0 && !g_flightSimSideEffectsSuppressed) {
-		g_yardContext.countdownSecondsRemaining -= g_missionElapsedClock.seconds;
+	if (g_yardContext.countdownSecondsRemaining > 0 && !g_missionElapsedClock.time[1] &&
+		g_missionElapsedClock.time[2] > 0 && !g_flightSimSideEffectsSuppressed) {
+		g_yardContext.countdownSecondsRemaining -= g_missionElapsedClock.time[2];
 		if (g_yardContext.countdownSecondsRemaining < 0) {
 			g_yardContext.countdownSecondsRemaining = 0;
 		}
-		g_missionElapsedClock.seconds = 0;
+		g_missionElapsedClock.time[2] = 0;
 		if (g_yardContext.countdownSecondsRemaining > 5) {
 			msg_emitInFlightMessage(MSG_YARD_COUNTDOWN_GETREADY, g_localPlayer);
 		} else {
@@ -4624,7 +4598,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 						g_yardContext.playerChallengeStates[playerIdx].currentCourseSide = 1;
 						if (!g_yardCompactorHintShown &&
 #ifdef XWA_MODERN
-							Yard_ModernIsLegacyCadenceDue() &&
+							XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 							(uint16_t)GameRand2() % 10 == 1 && !g_flightSimSideEffectsSuppressed &&
 							playerIdx == g_localPlayer && g_yardChallengeMode >= 4 &&
@@ -4670,7 +4644,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 						}
 						if (!g_yardWatchLasersHintShown &&
 #ifdef XWA_MODERN
-							Yard_ModernIsLegacyCadenceDue() &&
+							XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 							(uint16_t)GameRand2() % 10 == 1 && !g_flightSimSideEffectsSuppressed &&
 							playerIdx == g_localPlayer && g_yardChallengeMode >= 4) {
@@ -4706,7 +4680,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 						}
 						if (!g_flightSimSideEffectsSuppressed && !g_yardDontStayLongHintShown &&
 #ifdef XWA_MODERN
-							Yard_ModernIsLegacyCadenceDue() &&
+							XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 							(uint16_t)GameRand2() % 10 == 1 && playerIdx == g_localPlayer &&
 							g_yardChallengeMode >= 4) {
@@ -4825,8 +4799,8 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 						}
 					}
 				} else if (g_yardChallengeMode > 2 && g_yardChallengeMode <= 7 &&
-						   Xwa_Abs32(prevCourseState -
-									 g_yardContext.playerChallengeStates[playerIdx].courseState) > 1) {
+						   abs(prevCourseState - g_yardContext.playerChallengeStates[playerIdx].courseState) >
+							   1) {
 					penaltyLevel = 2;
 				}
 
@@ -5000,7 +4974,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 						g_localPlayer == playerIdx && g_yardChallengeMode == 6) {
 						if (g_yardContext.playerChallengeStates[g_localPlayer].carriedObjectPickedUp != 0 &&
 #ifdef XWA_MODERN
-							Yard_ModernIsLegacyCadenceDue() &&
+							XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 							((uint16_t)GameRand2() % 20) == 0) {
 							g_pendingHudMessageVoiceSfxId = 207;
@@ -5263,7 +5237,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 						if (!g_yardAlmostDoneHintShown &&
 							g_yardContext.playerChallengeStates[g_localPlayer].ringCheckpointHit != 0 &&
 #ifdef XWA_MODERN
-							Yard_ModernIsLegacyCadenceDue() &&
+							XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 							((uint16_t)GameRand2() % 20) == 0) {
 							g_pendingHudMessageVoiceSfxId = 207;
@@ -5279,7 +5253,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 							g_yardContext.playerChallengeStates[g_localPlayer].ringCheckpointHit &&
 							g_yardContext.playerChallengeStates[g_localPlayer].carriedObjectPickedUp != 0 &&
 #ifdef XWA_MODERN
-							Yard_ModernIsLegacyCadenceDue() &&
+							XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 							((uint16_t)GameRand2() % 20) == 0) {
 							g_pendingHudMessageVoiceSfxId = 207;
@@ -5298,7 +5272,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 						 g_yardChallengeMode == 7)) {
 						if (g_yardChallengeEventTimer > 1888 &&
 #ifdef XWA_MODERN
-							Yard_ModernIsLegacyCadenceDue() &&
+							XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 							((uint16_t)GameRand2() % 80) == 0 &&
 							!g_yardContext.playerChallengeStates[playerIdx].carriedObjectPickedUp) {
@@ -5437,7 +5411,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 					if (g_yardChallengeEventTimer > 1888 &&
 						g_yardContext.playerChallengeStates[playerIdx].carriedObjectPickedUp &&
 #ifdef XWA_MODERN
-						Yard_ModernIsLegacyCadenceDue() &&
+						XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 						((uint16_t)GameRand2() % 120) == 0) {
 						switch (g_yardContext.playerChallengeStates[playerIdx].courseState) {
@@ -5599,9 +5573,9 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 					if (g_yardContext.playerChallengeStates[playerIdx].finished) {
 						if (!g_yardContext.playerChallengeStates[playerIdx].finishTimeSeconds) {
 							int playerIff;
-							int finishSec = Mission_GameTimeToSeconds(g_missionElapsedClock.hours,
-																	  g_missionElapsedClock.minutes,
-																	  g_missionElapsedClock.seconds);
+							int finishSec = Mission_GameTimeToSeconds(g_missionElapsedClock.time[0],
+																	  g_missionElapsedClock.time[1],
+																	  g_missionElapsedClock.time[2]);
 							g_yardContext.playerChallengeStates[playerIdx].finishTimeSeconds = finishSec;
 							playerIff = (uint16_t)g_players[playerIdx].playerIff;
 							g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_PRIMARY] = 1;
@@ -5649,7 +5623,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 	}
 	if (allFinishedGate && !g_flightSimSideEffectsSuppressed) {
 		int doneSeconds = Mission_GameTimeToSeconds(
-			g_missionElapsedClock.hours, g_missionElapsedClock.minutes, g_missionElapsedClock.seconds);
+			g_missionElapsedClock.time[0], g_missionElapsedClock.time[1], g_missionElapsedClock.time[2]);
 		if (doneSeconds > maxFinishTime + 3) {
 			int slot;
 			YardHighScoreTable* table = Yard_LoadOrCreateHighScoreTable();
@@ -5763,17 +5737,13 @@ int Yard_UpdateChallengeTick(int deltaTicks) {
 	}
 
 	if (g_yardChallengeMode > 3u) {
-		int i;
 		Yard_UpdateRubbleChunkMotion(deltaTicks);
 		Yard_UpdateCompactorCycle(deltaTicks);
 		Yard_UpdateSmeltingJunkStates(deltaTicks);
 		Yard_UpdatePeriodicRubbleSpawner(deltaTicks);
 
-		for (i = 0; i < g_flightPlayerCount; ++i) {
-			if (g_players[i].connectedFlag && g_yardContext.playerChallengeStates[i].courseState == 4) {
-				Yard_UpdateSmeltingRoomTurrets(deltaTicks);
-				break;
-			}
+		if (Yard_HasConnectedPlayerInCourseState(4)) {
+			Yard_UpdateSmeltingRoomTurrets(deltaTicks);
 		}
 
 		if (g_yardChallengeMode != 6u) {

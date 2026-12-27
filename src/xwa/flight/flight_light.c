@@ -8,13 +8,13 @@
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/player/player.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/trig2.h"
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer.h"
 #include "xwa/render/renderer_internal.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/engine_glows.h"
@@ -48,10 +48,10 @@ ObjectRecord* g_swFaceLightCachedObject;
 // GLOBAL: XWA 0x63D0A0
 void* g_swFaceLightCachedFace;
 
-// GLOBAL: XWA 0x5FF5B4
 /* Non-static (deviation from the original's internal linkage): the
  * remaster snapshot side accessor mirrors the point-light source laws
  * and reads these tables as the single source of truth. */
+// GLOBAL: XWA 0x5FF5B4
 const int g_flightLightSparkIntensityBySubtype[16] = {
 	30, 16, 24, 48, 64, 96, 96, 96, 96, 64, 48, 32, 16, 15, 100, 250,
 };
@@ -66,10 +66,8 @@ const int g_explosionPointLightIntensityOffsetBySubtype[15] = {
 	0, 15, 100, 250, 350, 350, 350, 350, 300, 320, 250, 192, 96, 48, 16,
 };
 
-// GLOBAL: XWA 0x5A9EC8
-const float flt_5A9EC8 = 9.0000001e31f;
 // GLOBAL: XWA 0x5A9F54
-const float flt_5A9F54 = 0.000030518499f;
+const float g_lightDirQ15ToFloatScale = 0.000030518499f;
 // GLOBAL: XWA 0x5A9494
 const float g_directionalLightVectorScale = 32768.0f;
 // GLOBAL: XWA 0x5A9498
@@ -101,110 +99,6 @@ ObjectRecord* Craft_ClearEffectiveAiObjectLink(CraftData* craft) {
 		craft->effectiveAiObjectLink = NULL;
 	}
 	return linkedObject;
-}
-
-// FUNCTION: XWA 0x4E0FA0
-unsigned int Craft_ApplyEngineEmitterDamage(uint16_t objIdx, uint16_t engineEmitterIdx, unsigned int damage) {
-	uint8_t* health;
-	unsigned int remainingDamage;
-	unsigned int scaledHealth;
-
-	health = &g_curCraft->engineEmitterHealth[engineEmitterIdx];
-	if (*health == 0 || *health == 0xffu) {
-		return damage;
-	}
-
-	remainingDamage = damage;
-	if (remainingDamage == 0) {
-		remainingDamage = 1;
-	}
-
-	scaledHealth = 16u * (unsigned int)*health;
-	if (scaledHealth <= remainingDamage) {
-		unsigned int destroyedCount;
-		unsigned int engineGlowCount;
-		unsigned int glowIndex;
-
-		destroyedCount = 0;
-		remainingDamage -= scaledHealth;
-		*health = (uint8_t)destroyedCount;
-		engineGlowCount = g_modelDefs[g_curCraft->modelDefIndex].engineGlowCount;
-		for (glowIndex = 0; glowIndex < engineGlowCount; ++glowIndex) {
-			if (g_curCraft->engineEmitterHealth[glowIndex] == 0) {
-				++destroyedCount;
-			}
-		}
-
-		g_curCraft->engineOutputScale =
-			(uint16_t)(int)((g_engineWashFullIntensity - (float)destroyedCount / (float)engineGlowCount) *
-							g_engineOutputScaleMax);
-		if (g_useHardware3D) {
-			GlowMark_CreateEngineKnockoutBlastMark(objIdx, engineEmitterIdx);
-		}
-	} else {
-		int newHealth;
-
-		newHealth = (int)(scaledHealth - remainingDamage) >> 4;
-		if (newHealth == 0) {
-			newHealth = 1;
-		}
-		*health = (uint8_t)newHealth;
-		remainingDamage = 0;
-	}
-
-	return remainingDamage;
-}
-
-// FUNCTION: XWA 0x4E0E10
-unsigned int Craft_DamageNearestEngineEmitterForMesh(uint16_t objIdx, int16_t componentId,
-													 unsigned int damage) {
-	ModelDefIndex modelIndex;
-	float nearestDistSq;
-	int emitterIdx;
-	int meshIdx;
-	int selectedEmitter;
-	uint16_t engineGlowCount;
-
-	selectedEmitter = -1;
-	modelIndex = GetModelDefIndexFromType(g_objectTable[objIdx].objectType);
-	nearestDistSq = flt_5A9EC8;
-	meshIdx = componentId;
-	meshIdx += 0xffff;
-	engineGlowCount = g_modelDefs[modelIndex].engineGlowCount;
-
-	for (emitterIdx = 0; emitterIdx < engineGlowCount; ++emitterIdx) {
-		if (g_curCraft->engineEmitterHealth[emitterIdx] != 0 &&
-			(uint16_t)g_modelDefs[modelIndex].engineGlowMeshIdx[emitterIdx] == (uint16_t)meshIdx) {
-			OptEngineGlow* glow;
-			float distSq;
-			float radius;
-
-			glow = g_modelDefs[modelIndex].engineGlows[emitterIdx];
-			distSq = (g_glowMarkPlaneScratch.center.x - glow->position.x) *
-					 (g_glowMarkPlaneScratch.center.x - glow->position.x);
-			distSq += (g_glowMarkPlaneScratch.center.y - glow->position.y) *
-					  (g_glowMarkPlaneScratch.center.y - glow->position.y);
-			distSq += (g_glowMarkPlaneScratch.center.z - glow->position.z) *
-					  (g_glowMarkPlaneScratch.center.z - glow->position.z);
-			if (distSq < nearestDistSq) {
-				radius = (double)glow->dimensions.z < ((double)glow->dimensions.x > (double)glow->dimensions.y
-														   ? glow->dimensions.x
-														   : glow->dimensions.y)
-							 ? ((double)glow->dimensions.x > (double)glow->dimensions.y ? glow->dimensions.x
-																						: glow->dimensions.y)
-							 : glow->dimensions.z;
-				if (distSq < radius * radius) {
-					nearestDistSq = distSq;
-					selectedEmitter = emitterIdx;
-				}
-			}
-		}
-	}
-
-	if ((uint16_t)selectedEmitter != 0xffffu) {
-		return Craft_ApplyEngineEmitterDamage(objIdx, (uint16_t)selectedEmitter, damage);
-	}
-	return damage;
 }
 
 // FUNCTION: XWA 0x438EF0
@@ -926,10 +820,6 @@ void FlightLight_AppendScenePointLightForObject(ObjectRecord* obj) {
 	}
 }
 
-static inline int FlightLight_Dot3Q15ReuseFirstSlot(int x, int y, int z, int rowX, int rowY, int rowZ) {
-	return Xwa_Dot3Q15ReuseXSlot(rowX, rowY, rowZ, x, y, z);
-}
-
 // FUNCTION: XWA 0x4F2F60
 void FlightLight_BuildObjectPointLights(ObjectRecord* obj) {
 	int sceneLightIdx;
@@ -944,7 +834,6 @@ void FlightLight_BuildObjectPointLights(ObjectRecord* obj) {
 	int worldY;
 	int worldZ;
 	int objectIndex;
-	PointLight* dstLight;
 
 	sceneLightIdx = 0;
 	lightScale = 1.0f;
@@ -960,7 +849,6 @@ void FlightLight_BuildObjectPointLights(ObjectRecord* obj) {
 
 		sceneLightIter = 0;
 		if (g_scenePointLightCount > 0) {
-			dstLight = g_objectPointLights;
 			while (1) {
 				deltaY = g_scenePointLights[sceneLightIdx].fixed.y - worldY;
 				cullDistance = g_objectTypes[(uint16_t)obj->objectType].maxBoundsExtent +
@@ -970,36 +858,40 @@ void FlightLight_BuildObjectPointLights(ObjectRecord* obj) {
 
 				if (collide_roughdistance3d(deltaX, deltaY, deltaZ) < cullDistance) {
 					if (obj->mobj != NULL) {
-						dstLight->fixed.x =
-							FlightLight_Dot3Q15ReuseFirstSlot(deltaX, deltaY, deltaZ, obj->mobj->cachedSideX,
-															  obj->mobj->cachedSideY, obj->mobj->cachedSideZ);
-						dstLight->fixed.y =
-							-FlightLight_Dot3Q15ReuseFirstSlot(deltaX, deltaY, deltaZ, obj->mobj->cachedFwdX,
-															   obj->mobj->cachedFwdY, obj->mobj->cachedFwdZ);
-						dstLight->fixed.z =
-							FlightLight_Dot3Q15ReuseFirstSlot(deltaX, deltaY, deltaZ, obj->mobj->cachedUpX,
-															  obj->mobj->cachedUpY, obj->mobj->cachedUpZ);
+						g_objectPointLights[outLightCount].fixed.x =
+							Math_Dot3Q15(deltaX, deltaY, deltaZ, obj->mobj->cachedSideX,
+										 obj->mobj->cachedSideY, obj->mobj->cachedSideZ);
+						g_objectPointLights[outLightCount].fixed.y =
+							-Math_Dot3Q15(deltaX, deltaY, deltaZ, obj->mobj->cachedFwdX,
+										  obj->mobj->cachedFwdY, obj->mobj->cachedFwdZ);
+						g_objectPointLights[outLightCount].fixed.z =
+							Math_Dot3Q15(deltaX, deltaY, deltaZ, obj->mobj->cachedUpX, obj->mobj->cachedUpY,
+										 obj->mobj->cachedUpZ);
 					} else {
 						FVIEW_SetObjectTransform(obj->roll, obj->pitch, obj->yaw, obj->angleD, NULL);
-						dstLight->fixed.x = FlightLight_Dot3Q15ReuseFirstSlot(
+						g_objectPointLights[outLightCount].fixed.x = Math_Dot3Q15(
 							deltaX, deltaY, deltaZ, g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15);
-						dstLight->fixed.y = -FlightLight_Dot3Q15ReuseFirstSlot(
+						g_objectPointLights[outLightCount].fixed.y = -Math_Dot3Q15(
 							deltaX, deltaY, deltaZ, g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15);
-						dstLight->fixed.z = FlightLight_Dot3Q15ReuseFirstSlot(
+						g_objectPointLights[outLightCount].fixed.z = Math_Dot3Q15(
 							deltaX, deltaY, deltaZ, g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15);
 					}
 
-					dstLight->x = (float)dstLight->fixed.x;
+					g_objectPointLights[outLightCount].x = (float)g_objectPointLights[outLightCount].fixed.x;
+					g_objectPointLights[outLightCount].y = (float)g_objectPointLights[outLightCount].fixed.y;
+					g_objectPointLights[outLightCount].z = (float)g_objectPointLights[outLightCount].fixed.z;
+					g_objectPointLights[outLightCount].intensity =
+						g_scenePointLights[sceneLightIdx].intensity * lightScale;
+					g_objectPointLights[outLightCount].field20 =
+						g_scenePointLights[sceneLightIdx].field20 * lightScale;
+					g_objectPointLights[outLightCount].colorR =
+						g_scenePointLights[sceneLightIdx].colorR * lightScale;
+					g_objectPointLights[outLightCount].colorG =
+						g_scenePointLights[sceneLightIdx].colorG * lightScale;
+					g_objectPointLights[outLightCount].colorB =
+						g_scenePointLights[sceneLightIdx].colorB * lightScale;
 					++outLightCount;
-					++dstLight;
-					dstLight[-1].y = (float)dstLight[-1].fixed.y;
-					dstLight[-1].z = (float)dstLight[-1].fixed.z;
-					dstLight[-1].intensity = g_scenePointLights[sceneLightIdx].intensity * lightScale;
-					dstLight[-1].field20 = g_scenePointLights[sceneLightIdx].field20 * lightScale;
-					dstLight[-1].colorR = g_scenePointLights[sceneLightIdx].colorR * lightScale;
-					dstLight[-1].colorG = g_scenePointLights[sceneLightIdx].colorG * lightScale;
-					dstLight[-1].colorB = g_scenePointLights[sceneLightIdx].colorB * lightScale;
-					if (dstLight == &g_objectPointLights[XWA_OBJECT_POINT_LIGHT_COUNT]) {
+					if (outLightCount == XWA_OBJECT_POINT_LIGHT_COUNT) {
 						break;
 					}
 				}
@@ -1031,23 +923,20 @@ void FlightLight_SetupObjectLighting(ObjectRecord* obj) {
 	lightIdx = 0;
 	if (g_dirLightCount > 0) {
 		do {
-			dot_Q15 = g_curMatR0_X;
-			dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * g_directionalLights[lightIdx].worldDirX_Q15 +
-												  g_curMatR0_Y * g_directionalLights[lightIdx].worldDirY_Q15 +
-												  g_curMatR0_Z * g_directionalLights[lightIdx].worldDirZ_Q15);
-			g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * flt_5A9F54;
+			dot_Q15 = Math_Dot3Q15Wrapped(
+				g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, g_directionalLights[lightIdx].worldDirX_Q15,
+				g_directionalLights[lightIdx].worldDirY_Q15, g_directionalLights[lightIdx].worldDirZ_Q15);
+			g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-			dot_Q15 = g_curMatR2_X;
-			dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * g_directionalLights[lightIdx].worldDirX_Q15 +
-												  g_curMatR2_Y * g_directionalLights[lightIdx].worldDirY_Q15 +
-												  g_curMatR2_Z * g_directionalLights[lightIdx].worldDirZ_Q15);
-			g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * flt_5A9F54;
+			dot_Q15 = Math_Dot3Q15Wrapped(
+				g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, g_directionalLights[lightIdx].worldDirX_Q15,
+				g_directionalLights[lightIdx].worldDirY_Q15, g_directionalLights[lightIdx].worldDirZ_Q15);
+			g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-			dot_Q15 = g_curMatR1_X;
-			dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * g_directionalLights[lightIdx].worldDirX_Q15 +
-												  g_curMatR1_Y * g_directionalLights[lightIdx].worldDirY_Q15 +
-												  g_curMatR1_Z * g_directionalLights[lightIdx].worldDirZ_Q15);
-			g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * flt_5A9F54;
+			dot_Q15 = Math_Dot3Q15Wrapped(
+				g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, g_directionalLights[lightIdx].worldDirX_Q15,
+				g_directionalLights[lightIdx].worldDirY_Q15, g_directionalLights[lightIdx].worldDirZ_Q15);
+			g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 			++lightIdx;
 		} while (lightIdx < g_dirLightCount);
@@ -1082,23 +971,20 @@ void FlightLight_SetupTargetInsetObjectLighting(unsigned int objectIdx) {
 	if (g_dirLightCount > 0) {
 		light = g_directionalLights;
 		do {
-			objectIdx = (unsigned int)g_curMatR0_X;
-			objectIdx = (unsigned int)Xwa_SaturateWrappedQ30ToQ15((int)objectIdx * light->worldDirX_Q15 +
-																  g_curMatR0_Y * light->worldDirY_Q15 +
-																  g_curMatR0_Z * light->worldDirZ_Q15);
-			light->localDirX = (float)(int)objectIdx * flt_5A9F54;
+			objectIdx = (unsigned int)Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z,
+														  light->worldDirX_Q15, light->worldDirY_Q15,
+														  light->worldDirZ_Q15);
+			light->localDirX = (float)(int)objectIdx * g_lightDirQ15ToFloatScale;
 
-			objectIdx = (unsigned int)g_curMatR2_X;
-			objectIdx = (unsigned int)Xwa_SaturateWrappedQ30ToQ15((int)objectIdx * light->worldDirX_Q15 +
-																  g_curMatR2_Y * light->worldDirY_Q15 +
-																  g_curMatR2_Z * light->worldDirZ_Q15);
-			light->localDirY = (float)(int)objectIdx * flt_5A9F54;
+			objectIdx = (unsigned int)Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z,
+														  light->worldDirX_Q15, light->worldDirY_Q15,
+														  light->worldDirZ_Q15);
+			light->localDirY = (float)(int)objectIdx * g_lightDirQ15ToFloatScale;
 
-			objectIdx = (unsigned int)g_curMatR1_X;
-			objectIdx = (unsigned int)Xwa_SaturateWrappedQ30ToQ15((int)objectIdx * light->worldDirX_Q15 +
-																  g_curMatR1_Y * light->worldDirY_Q15 +
-																  g_curMatR1_Z * light->worldDirZ_Q15);
-			light->localDirZ = (float)(int)objectIdx * flt_5A9F54;
+			objectIdx = (unsigned int)Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z,
+														  light->worldDirX_Q15, light->worldDirY_Q15,
+														  light->worldDirZ_Q15);
+			light->localDirZ = (float)(int)objectIdx * g_lightDirQ15ToFloatScale;
 
 			++lightIdx;
 			++light;

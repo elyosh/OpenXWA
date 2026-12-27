@@ -1,11 +1,15 @@
 #ifndef XWA_RUNTIME_AI_LEAD_H
 #define XWA_RUNTIME_AI_LEAD_H
 
+#include "xwa_runtime/runtime/state_cursor.h"
+
 #include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+struct XwaObjectSlotList; /* object_list.h */
 
 /* The target movement for the AI shot lead in high-rate mode.
  *
@@ -29,6 +33,12 @@ extern "C" {
 /* Drops the recorded movement. The first AI step after this uses the
    original lead. */
 void XwaAiLead_Reset(void);
+
+/* Saves and restores the recorded movement of the regions' objects, for a
+   multiplayer flight (flight_checkpoint.h). */
+size_t XwaAiLead_StateMaximum(void);
+void XwaAiLead_PutState(XwaStateCursor* cursor, const struct XwaObjectSlotList* objects);
+void XwaAiLead_RestoreState(XwaStateCursor* cursor);
 /* Called by the object step just before it sets the prevWorld of object
    `slot` to its world position. */
 void XwaAiLead_AddMovement(uint32_t slot);

@@ -15,17 +15,21 @@
 #include "xwa/flight/player/player.h"
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_mission.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/random.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #define RENDER_DATAPOOL_TAG "DATAPOOL"
 
@@ -76,7 +80,6 @@ extern uint16_t g_std3DPaletteScratch16[256];
 extern uint16_t g_texConvBuf1555[256];
 extern uint16_t g_texConvBuf4444[256];
 extern XwaMissionHeader g_missionHeader;
-extern uint16_t g_targetAngleScore;
 
 extern int g_drawSceneEffects;
 extern int g_frameBytesPurged;
@@ -153,21 +156,12 @@ extern int16_t g_flightClipRight;
 extern uint8_t g_flightColorEscapeBypassChar;
 extern const uint8_t g_flightCharToColorLut[32];
 
-void RenderScene_EnsureMeshBatches(void);
 int RenderScene_AppendMeshFacesNoCull(SceneMesh* mesh);
-void RenderScene_SetMeshGapInt(SceneMesh* mesh, int offset, intptr_t value);
-void RenderScene_ApplyRotationScale(SceneMesh* mesh, Vec3f* pivot, Vec3f* axis, float angle);
 int sw3d_ProjectPreviewVisibleFaceVertices(SceneMesh* mesh);
 
 void LensFlare_InitQueue(void);
 void LensFlare_QueueSource(int argbColor);
 void LensFlare_RenderQueuedSources(void);
-int Targeting_GetObjectBoxExtent(int objectIdx);
-int Craft_IsSelectableDamageComponentMesh(ObjectTypeId objectType, int meshIndex);
-int16_t Targeting_ScoreCandidate(uint16_t candidateObjIdx, int16_t mode, int playerIdx,
-								 uint16_t subSystemIdx);
-void Targeting_DrawObjectBox(uint16_t objectIdx, uint16_t componentIdx, uint8_t colorIndex);
-void Targeting_DrawSceneObjectBoxes(void);
 void FlightText_FlushQueue(void);
 extern char g_flightTextScratchBuffer[256];
 void FlightText_SetScratch(const char* text);
@@ -193,5 +187,9 @@ char FlightText_SetFontTier(int tier);
 uint16_t FlightText_SelectHardwareFontForLineHeight(uint16_t lineHeight);
 void FlightText_SetHardwareGlyphDepth(float depthZ);
 uint8_t FlightText_SetShadowEnabled(uint8_t enabled);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

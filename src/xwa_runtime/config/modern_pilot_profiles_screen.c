@@ -2,7 +2,6 @@
 
 #include "aeron/log.h"
 #include "xwa/assets/file_io.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/config/game_config.h"
 #include "xwa/config/pilot.h"
 #include "xwa/frontend/frontend_color.h"
@@ -11,12 +10,14 @@
 #include "xwa/frontend/frontend_file_list.h"
 #include "xwa/frontend/frontend_mission_session.h"
 #include "xwa/frontend/frontend_scrollbar.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/string.h"
 #include "xwa_runtime/config/modern_options_menu.h"
 #include "xwa_runtime/config/pilot_folder.h"
+#include "xwa_runtime/frontend/modal_dialogs.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -142,7 +143,7 @@ static int XwaModernPilotProfiles_Refresh(const char* preferred_name) {
 		entry->active = 0;
 		entry->duplicate = 0;
 		for (i = 0; i < g_pilotProfilesScreen.count - 1; ++i) {
-			if (!Xwa_Stricmp(g_pilotProfilesScreen.entries[i].name, entry->name)) {
+			if (!Xwa_CrtStricmp(g_pilotProfilesScreen.entries[i].name, entry->name)) {
 				entry->duplicate = 1;
 				break;
 			}
@@ -154,12 +155,12 @@ static int XwaModernPilotProfiles_Refresh(const char* preferred_name) {
 	for (i = 0; i < g_pilotProfilesScreen.count; ++i) {
 		XwaPilotProfileEntry* entry = &g_pilotProfilesScreen.entries[i];
 
-		if (!entry->duplicate && !active_found && !Xwa_Stricmp(entry->name, g_pilotData.name)) {
+		if (!entry->duplicate && !active_found && !Xwa_CrtStricmp(entry->name, g_pilotData.name)) {
 			entry->active = 1;
 			active_found = 1;
 		}
 		if (selected_index < 0 && preferred_name && !entry->duplicate &&
-			!Xwa_Stricmp(entry->name, preferred_name)) {
+			!Xwa_CrtStricmp(entry->name, preferred_name)) {
 			selected_index = i;
 		}
 	}
@@ -183,7 +184,7 @@ static int XwaModernPilotProfiles_NameExists(const char* name) {
 	int i;
 
 	for (i = 0; i < g_pilotProfilesScreen.count; ++i) {
-		if (!Xwa_Stricmp(g_pilotProfilesScreen.entries[i].name, name)) {
+		if (!Xwa_CrtStricmp(g_pilotProfilesScreen.entries[i].name, name)) {
 			return 1;
 		}
 	}
@@ -213,7 +214,7 @@ static const char* XwaModernPilotProfiles_ValidateName(const char* name) {
 }
 
 static void XwaModernPilotProfiles_ShowNotice(const char* line1, const char* line2) {
-	if (FrontendDialog_BeginConfirmDialog(line1, line2, NULL, FrontendString_Get(STR_OKAY), NULL)) {
+	if (XwaModalDialog_BeginConfirm(line1, line2, NULL, FrontendString_Get(STR_OKAY), NULL)) {
 		g_pilotProfilesScreen.pending_action = XWA_PILOT_PROFILE_PENDING_NOTICE;
 	}
 }
@@ -230,8 +231,8 @@ static void XwaModernPilotProfiles_BeginSwitch(void) {
 	entry = &g_pilotProfilesScreen.entries[g_pilotProfilesScreen.selected_index];
 	snprintf(current_line, sizeof(current_line), "Current: %s", g_pilotData.name);
 	snprintf(new_line, sizeof(new_line), "New: %s", entry->name);
-	if (FrontendDialog_BeginConfirmDialog("Switch to this pilot?", current_line, new_line,
-										  FrontendString_Get(STR_OKAY), FrontendString_Get(STR_CANCEL))) {
+	if (XwaModalDialog_BeginConfirm("Switch to this pilot?", current_line, new_line,
+									FrontendString_Get(STR_OKAY), FrontendString_Get(STR_CANCEL))) {
 		g_pilotProfilesScreen.pending_profile_index = g_pilotProfilesScreen.selected_index;
 		g_pilotProfilesScreen.pending_action = XWA_PILOT_PROFILE_PENDING_SWITCH;
 	}
@@ -247,8 +248,8 @@ static void XwaModernPilotProfiles_BeginDelete(void) {
 	}
 	entry = &g_pilotProfilesScreen.entries[g_pilotProfilesScreen.selected_index];
 	snprintf(pilot_line, sizeof(pilot_line), "Pilot: %s", entry->name);
-	if (FrontendDialog_BeginConfirmDialog("Delete this pilot?", pilot_line, "This cannot be undone.",
-										  FrontendString_Get(STR_OKAY), FrontendString_Get(STR_CANCEL))) {
+	if (XwaModalDialog_BeginConfirm("Delete this pilot?", pilot_line, "This cannot be undone.",
+									FrontendString_Get(STR_OKAY), FrontendString_Get(STR_CANCEL))) {
 		g_pilotProfilesScreen.pending_profile_index = g_pilotProfilesScreen.selected_index;
 		g_pilotProfilesScreen.pending_action = XWA_PILOT_PROFILE_PENDING_DELETE;
 	}
@@ -258,9 +259,9 @@ static void XwaModernPilotProfiles_BeginCreateConfirm(void) {
 	char pilot_line[64];
 
 	snprintf(pilot_line, sizeof(pilot_line), "Pilot: %s", g_pilotProfilesScreen.create_name);
-	if (FrontendDialog_BeginConfirmDialog("Create and switch to this pilot?", pilot_line,
-										  "The current pilot will be saved first.",
-										  FrontendString_Get(STR_OKAY), FrontendString_Get(STR_CANCEL))) {
+	if (XwaModalDialog_BeginConfirm("Create and switch to this pilot?", pilot_line,
+									"The current pilot will be saved first.", FrontendString_Get(STR_OKAY),
+									FrontendString_Get(STR_CANCEL))) {
 		g_pilotProfilesScreen.pending_action = XWA_PILOT_PROFILE_PENDING_CREATE;
 	}
 }
@@ -280,7 +281,7 @@ static void XwaModernPilotProfiles_SwitchConfirmed(void) {
 	}
 	entry = &g_pilotProfilesScreen.entries[g_pilotProfilesScreen.pending_profile_index];
 	if (!XwaModernPilotProfiles_Read(entry->file_name, &candidate) ||
-		Xwa_Stricmp(entry->name, candidate.name)) {
+		Xwa_CrtStricmp(entry->name, candidate.name)) {
 		Aeron_LogError("xwa.pilot", "Pilot profile '%s' changed or could not be read", entry->file_name);
 		XwaModernPilotProfiles_ShowNotice("The selected pilot could not be loaded.",
 										  "The active pilot was not changed.");
@@ -380,7 +381,7 @@ static int XwaModernPilotProfiles_HandlePending(void) {
 		XwaModernPilotProfiles_BeginCreateConfirm();
 		return 1;
 	}
-	if (!FrontendDialog_TakeConfirmDialogResult(&confirmed)) {
+	if (!XwaModalDialog_TakeConfirmResult(&confirmed)) {
 		return 1;
 	}
 	g_pilotProfilesScreen.pending_action = XWA_PILOT_PROFILE_PENDING_NONE;

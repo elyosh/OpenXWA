@@ -10,7 +10,6 @@
 extern "C" {
 #endif
 
-#pragma pack(push, 1)
 typedef struct FrontendFileStreamRequest {
 	char path[256];
 	int startChunkIndex;
@@ -19,10 +18,11 @@ typedef struct FrontendFileStreamRequest {
 	uint8_t fileOpened;
 	struct FrontendFileStreamRequest* next;
 } FrontendFileStreamRequest;
-#pragma pack(pop)
 
+#ifdef _M_IX86
 typedef char
 	frontend_file_stream_request_next_offset[(offsetof(FrontendFileStreamRequest, next) == 0x10a) ? 1 : -1];
+#endif
 
 extern int g_frontendFileStreamState[2];
 extern int g_frontendFileStreamChunkCount[2];

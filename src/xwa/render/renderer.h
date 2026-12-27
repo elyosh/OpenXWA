@@ -63,19 +63,23 @@ typedef struct Std3DZBufferSurfaceBlock {
  * only stores a pointer to it, so a forward declaration suffices here. */
 typedef struct ParticleEffect ParticleEffect;
 typedef void (*FlightInitLineBufferFn)(void);
+#ifdef XWA_MODERN
 typedef int (*FlightDebugPrintFn)(const char* format, ...);
+#else
+typedef int (*FlightDebugPrintFn)();
+#endif
 typedef char (*FlightResetPaletteFn)(void);
 typedef void (*FlightSetPaletteRangeFn)(RgbTriplet* rgbTriples, int startIdx, uint16_t count);
-typedef char* (*FlightGetPaletteFn)(char* dst768);
+typedef void (*FlightGetPaletteFn)(RgbTriplet* dstRgb);
 typedef void (*FlightSetPaletteFn)(RgbTriplet* srcRgb);
 typedef int (*FlightComputePixelOffsetFn)(int x, int y);
 typedef int (*FlightBlitSpriteFn)(uint8_t* rleData, int16_t x, int16_t y, int endMarker, int mirror);
 typedef int (*FlightBlitSpriteFadedFn)(uint8_t* rleData, int16_t x, int16_t y, int endMarker,
 									   char paletteShift, int16_t fadeAmount);
 typedef uint8_t (*FlightDrawCharFn)(uint8_t ch);
-typedef int (*FlightFillClipRectFn)(void);
-typedef int16_t (*FlightFillRectClippedFn)(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
-										   uint16_t borderThickness);
+typedef void (*FlightFillClipRectFn)(void);
+typedef void (*FlightFillRectClippedFn)(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
+										uint16_t borderThickness);
 typedef int (*FlightSaveScreenRectFn)(int16_t* dst, int srcX, int srcY, int width, int height);
 typedef void (*FlightRestoreScreenRectFn)(const int16_t* src, int dstX, int dstY, int width, int height);
 typedef void (*FlightDrawPointArrayFn)(uint16_t* points, uint16_t count);
@@ -164,15 +168,15 @@ typedef struct MeshExtraTextureLayer {
 	uint16_t* faceEnabled;
 } MeshExtraTextureLayer;
 
-#pragma pack(push, 1)
 typedef struct GlowMarkVertexProjection {
 	float planeDistance;
 	float planeSide;
 	uint8_t clipMask;
 } GlowMarkVertexProjection;
-#pragma pack(pop)
 
+#ifdef _M_IX86
 typedef char glow_mark_vertex_projection_size[(sizeof(GlowMarkVertexProjection) == 0x09) ? 1 : -1];
+#endif
 
 typedef struct ObjectMeshTextureLayerBlock {
 	uint16_t facePatchCount;
@@ -222,18 +226,12 @@ typedef struct GlowMarkSegmentGeometry {
 	uint8_t reserved18[24];
 } GlowMarkSegmentGeometry;
 
-typedef union GlowMarkRequestGeometry {
-	GlowMarkPlaneGeometry plane;
-	GlowMarkSegmentGeometry segment;
-	float values[12];
-} GlowMarkRequestGeometry;
-
-#pragma pack(push, 1)
 typedef struct GlowMarkRequest {
 	int objectIndex;
 	int worldSegmentMode;
 	uint16_t effectParam;
-	GlowMarkRequestGeometry geom;
+	/* Holds a GlowMarkSegmentGeometry when worldSegmentMode is set. */
+	GlowMarkPlaneGeometry plane;
 	uint16_t deriveUvAxesFromReference;
 	uint16_t objectType;
 	uint8_t persistentUntilCleared;
@@ -241,12 +239,13 @@ typedef struct GlowMarkRequest {
 	float scaleV;
 	struct GlowMarkRequest* next;
 } GlowMarkRequest;
-#pragma pack(pop)
 
+#ifdef _M_IX86
 typedef char
 	glow_mark_request_size_check[(sizeof(GlowMarkRequest) == 0x47 + sizeof(GlowMarkRequest*)) ? 1 : -1];
-typedef char glow_mark_request_geom_offset_check[(offsetof(GlowMarkRequest, geom) == 0x0A) ? 1 : -1];
+typedef char glow_mark_request_geom_offset_check[(offsetof(GlowMarkRequest, plane) == 0x0A) ? 1 : -1];
 typedef char glow_mark_request_next_offset_check[(offsetof(GlowMarkRequest, next) == 0x47) ? 1 : -1];
+#endif
 
 typedef struct ObjectRenderState {
 	int drawnThisFrame;
@@ -327,7 +326,6 @@ typedef struct FlightTexQuad {
 	uint16_t screenSize;
 } FlightTexQuad;
 
-#pragma pack(push, 1)
 typedef struct SceneBillboardQueueEntry {
 	uint16_t objectOrTypeIndex;
 	uint16_t objectType;
@@ -338,9 +336,10 @@ typedef struct SceneBillboardQueueEntry {
 	int32_t depthZ;
 	int16_t rotationAngle;
 } SceneBillboardQueueEntry;
-#pragma pack(pop)
 
+#ifdef _M_IX86
 typedef char scene_billboard_queue_entry_size_check[(sizeof(SceneBillboardQueueEntry) == 0x12) ? 1 : -1];
+#endif
 
 typedef struct LensFlareSource {
 	int argbColor;
@@ -401,11 +400,6 @@ typedef struct SoftwareLightSample {
 	float intensity;
 	float rowDelta;
 } SoftwareLightSample;
-
-typedef union Sw3dFloatInt {
-	float asFloat;
-	int asInt;
-} Sw3dFloatInt;
 
 typedef struct ProjVertex {
 	float sx;
@@ -593,9 +587,6 @@ struct D3DInfoNode {
 	Std3DTextureSurface* lightmapMipSurfaces[6];
 	struct D3DInfoNode* next;
 	struct D3DInfoNode* prev;
-#ifdef XWA_MODERN
-	uint32_t bridgeRefId;
-#endif
 };
 
 #define XWA_D3DINFO_POOL_COUNT 1624
@@ -853,11 +844,11 @@ extern uint8_t* g_pSceneSpanDataCur;
 extern uint8_t* g_pSceneSpanDataEnd;
 extern int g_sceneSpanPtrMax;
 extern int g_sceneSpanPtrAvail;
+extern int g_phongSlotStride;
 extern int g_phongSlotIndex;
 extern int g_visFaceCount;
 extern int g_visFaceDrawStartIndex;
 extern int g_meshQueueIndex;
-extern int g_phongSlotStride;
 extern uint8_t* g_scenePhongData;
 extern uint16_t g_scenePhongDataHandle;
 extern int g_sw3dLightSampleBlockSize;
@@ -878,11 +869,6 @@ extern int g_sw3dCurrentLightSampleCacheStamp;
 extern int g_sw3dLightSampleCacheSceneStampBase;
 extern uint16_t g_sw3dFpuControlWordScratch;
 extern SceneFace g_sw3dCockpitMaskSentinelFace;
-extern float g_sw3dCockpitMaskSentinelMaxX;
-extern float g_sw3dCockpitMaskSentinelMaxY;
-extern float g_sw3dCockpitMaskSentinelStartX;
-extern float g_sw3dCockpitMaskSentinelEndX;
-extern float g_sw3dCockpitMaskSentinelDepthZ;
 extern uint32_t g_renderSceneVirtualProtectOldProtect;
 extern SceneMesh* g_sw3dSpanSceneMesh;
 extern float g_sw3dSpanTextureWidthFloat;
@@ -896,14 +882,14 @@ extern int g_sw3dSpanShadeDitherAccum;
 extern int g_sw3dShadeDitherInitialByScanlineParity[2];
 extern int g_sw3dSpanStartX;
 extern int g_sw3dSpanLength;
-extern Sw3dFloatInt g_sw3dSpanStepUQ8;
-extern Sw3dFloatInt g_sw3dSpanStepVQ8;
-extern Sw3dFloatInt g_sw3dSpanShadeQ8;
-extern Sw3dFloatInt g_sw3dSpanShadeStepQ8;
-extern Sw3dFloatInt g_sw3dSpanUQ8;
-extern Sw3dFloatInt g_sw3dSpanVQ8;
-extern const Sw3dFloatInt g_sw3dTexCoordBiasByShift[12];
-extern const Sw3dFloatInt g_sw3dFloatToIntRoundBias;
+extern int g_sw3dSpanStepUQ8;
+extern int g_sw3dSpanStepVQ8;
+extern int g_sw3dSpanShadeQ8;
+extern int g_sw3dSpanShadeStepQ8;
+extern int g_sw3dSpanUQ8;
+extern int g_sw3dSpanVQ8;
+extern const float g_sw3dTexCoordBiasByShift[12];
+extern const float g_sw3dFloatToIntRoundBias;
 extern const float g_sw3dOneFloat;
 extern const float g_sw3dLightSampleInvBlockSize;
 extern const float g_sw3dLightSampleBlockSizeFloat;
@@ -918,8 +904,6 @@ extern uint8_t g_bBackdropMeshMode;
 extern int g_curLayerId;
 extern int g_faceIdCounter;
 extern void* g_curTextureDesc;
-/* XWA_MODERN: runtime palette pointer tracked alongside g_curTextureDesc. */
-extern void* g_curTexturePalette;
 extern intptr_t g_curMeshFlags;
 extern intptr_t g_curVertNormals;
 extern uint16_t g_curTextureId;
@@ -1029,9 +1013,6 @@ extern D3DInfoNode* g_d3dInfoFreeListHead;
 extern D3DInfoNode* g_d3dInfoListHead;
 extern int g_d3dInfoActiveCount;
 extern D3DInfoNode g_d3dInfoPool[XWA_D3DINFO_POOL_COUNT];
-#ifdef XWA_MODERN
-extern uint32_t g_nextD3DInfoBridgeRefId;
-#endif
 extern int g_meshRenderFlags;
 extern int16_t g_renderSceneForceDefaultTexture;
 extern int g_d3dRenderStatePreset0_unused;
@@ -1085,14 +1066,8 @@ void FVIEW_BuildCameraOrientNoTurret(int16_t rollQ16, int16_t pitchQ16, int16_t 
 									 int16_t extraPitchQ16, int16_t extraYawQ16, ObjectRecord* objRecord,
 									 int playerIdx);
 int FVIEW_ComputeObjectViewMatrix(void);
-#ifdef XWA_MODERN
-void FVIEW_CopyRenderCameraRows(float rows[9]);
-void FVIEW_SaveRenderCameraStateForViewport(void);
-void FVIEW_RestoreRenderCameraStateForViewport(void);
-#endif
 int FlightView_FinishCameraFocusTransition(int playerIdx, uint16_t transitionDuration);
 void FlightView_ComputeObjectViewPosition(uint16_t objectIdx);
-void USER_calcdeltapitch(int16_t pitchQ16, int16_t negYawQ16, uint16_t shipObjIdx);
 void FlightView_RotateViewByInput(int pitchDeltaQ16, int negYawDeltaQ16, int playerIdx);
 void FlightView_RotateFilmOverlayFreeCameraByInput(int pitchDeltaQ16, int negYawDeltaQ16, int playerIdx);
 void FlightView_UpdatePlaybackCamera(int playerIdx);
@@ -1179,6 +1154,72 @@ void RenderClip_ClipPolyBottom(int prevVert, int curVert, ProjVertex* vertBuf);
 void RenderClip_ClipPolyLeft(int prevVert, int curVert, ProjVertex* vertBuf);
 void RenderClip_ClipPolyRight(int prevVert, int curVert, ProjVertex* vertBuf);
 void RenderClip_ClipPolyNear(int prevVert, int curVert, ProjVertex* vertBuf);
+
+/* Clips the polygon in g_clipIdxA at the four screen edges. The result is in
+ * g_clipIdxA again. The exe has this code in 11 functions. With an empty list,
+ * the original reads the entry before the list, but doesn't use it. */
+static __inline void RenderBillboard_ClipScreenAlignedQuad(ProjVertex* vertBuf) {
+	int prevVert;
+	int curVert;
+	int i;
+
+	g_clipCountB = 0;
+#ifdef XWA_MODERN
+	if (g_clipCountA <= 0) {
+		g_clipCountA = 0;
+		return;
+	}
+#endif
+	prevVert = g_clipIdxA[g_clipCountA - 1];
+	for (i = 0; i < g_clipCountA; ++i) {
+		curVert = g_clipIdxA[i];
+		RenderClip_ClipPolyTop(prevVert, curVert, vertBuf);
+		prevVert = curVert;
+	}
+
+	g_clipCountA = 0;
+#ifdef XWA_MODERN
+	if (g_clipCountB <= 0) {
+		g_clipCountA = 0;
+		return;
+	}
+#endif
+	prevVert = g_clipIdxB[g_clipCountB - 1];
+	for (i = 0; i < g_clipCountB; ++i) {
+		curVert = g_clipIdxB[i];
+		RenderClip_ClipPolyBottom(prevVert, curVert, vertBuf);
+		prevVert = curVert;
+	}
+
+	g_clipCountB = 0;
+#ifdef XWA_MODERN
+	if (g_clipCountA <= 0) {
+		g_clipCountA = 0;
+		return;
+	}
+#endif
+	prevVert = g_clipIdxA[g_clipCountA - 1];
+	for (i = 0; i < g_clipCountA; ++i) {
+		curVert = g_clipIdxA[i];
+		RenderClip_ClipPolyLeft(prevVert, curVert, vertBuf);
+		prevVert = curVert;
+	}
+
+	g_clipCountA = 0;
+#ifdef XWA_MODERN
+	if (g_clipCountB <= 0) {
+		g_clipCountA = 0;
+		return;
+	}
+#endif
+	prevVert = g_clipIdxB[g_clipCountB - 1];
+	for (i = 0; i < g_clipCountB; ++i) {
+		curVert = g_clipIdxB[i];
+		RenderClip_ClipPolyRight(prevVert, curVert, vertBuf);
+		prevVert = curVert;
+	}
+}
+
 int RenderScene_ClipAndEmitFace(SceneMesh* mesh);
 int RenderScene_EmitFlightVertex(int vertIdx, ProjVertex* verts);
 int RenderScene_EmitClippedFaceD3DVertex(int projVertexIdx, ProjVertex* projVerts);
@@ -1216,7 +1257,7 @@ void sw3d_DrawVisibleFacesToSurface(void* surfacePixels, int surfacePitchBytes, 
 void sw3d_DrawTexturedShadeSpan(int startX, int endX, float startViewZ);
 char std3D_ClearZBuffer(void);
 void* std3D_GetZBufferSurface(void);
-int std3D_BuildViewportQuad(const Std3DViewportRect* rect);
+void std3D_BuildViewportQuad(const Std3DViewportRect* rect);
 void RenderScene_InitHardwareFrame(void);
 void RenderScene_Initialize(int resetFlag);
 char RenderScene_ClearFrameBuffers(void);
@@ -1233,7 +1274,7 @@ void FlightPalette_BuildRgbRange(RgbTriplet* srcRgb, RgbTriplet* dstRgb, int sta
 void FlightPalette_Build16BppRange(RgbTriplet* srcRgb, uint16_t* dst16, int startIndex, int count);
 char FlightPalette_Reset(void);
 void FlightPalette_SetRange(RgbTriplet* rgbTriples, int startIdx, uint16_t count);
-char* FlightPalette_GetFull(char* dst768);
+void FlightPalette_GetFull(RgbTriplet* dstRgb);
 void FlightPalette_SetFull(RgbTriplet* srcRgb);
 int FlightSw_GetLineBufferAddr(int line);
 int FlightSw_GetLinePitch(void);
@@ -1243,9 +1284,9 @@ int FlightSw_BlitSpriteRleFaded(uint8_t* rleData, int16_t x, int16_t y, int endM
 								int16_t fadeAmount);
 uint8_t FlightText_DrawHardwareGlyph(uint8_t ch);
 uint8_t FlightText_DrawSoftwareGlyph(uint8_t ch);
-int FlightSw_FillClipRect(void);
-int16_t FlightSw_FillRectClipped(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
-								 uint16_t borderThickness);
+void FlightSw_FillClipRect(void);
+void FlightSw_FillRectOrBorder(uint16_t borderThickness);
+void FlightSw_FillRectClipped(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t borderThickness);
 int FlightSw_SaveScreenRect(int16_t* dst, int srcX, int srcY, int width, int height);
 void FlightSw_RestoreScreenRect(const int16_t* src, int dstX, int dstY, int width, int height);
 void FlightSw_DrawPointArray(uint16_t* points, uint16_t count);
@@ -1254,9 +1295,6 @@ int FlightSw_DrawPixel(uint16_t x, uint16_t y, char colorIdx);
 void FlightSw_DrawRadarTargetMarker(void);
 int FlightSw_RestoreRadarTargetMarker(void);
 void FlightSw_DrawLine(int x1, int y1, int x2, int y2, uint8_t colorIdx);
-void Renderer_InitD3DRenderStatePresets(void);
-void Renderer_InitFrontendHardwareSettings(void);
-void Renderer_InitHardwareMaxQualitySettings(void);
 char std3D_SetMipmapFilter(char filterType);
 int std3D_GetPal8Available(void);
 int16_t Renderer_IsTextureClampSupported(void);
@@ -1267,7 +1305,6 @@ void std3D_Shutdown(void);
 int16_t RenderScene_DrawObjectModel(ObjectRecord* obj);
 int RenderScene_DrawObjectModelHardware(ObjectRecord* obj);
 void RenderScene_DrawNoAssetSourceModel(ObjectRecord* obj, int nodeSwitchIndex);
-void RenderNonCraftSceneObject(uint16_t objectIndex);
 void EngineGlow_RenderForObject(unsigned int objIdx);
 void EngineGlow_RenderSceneGlows(void);
 GlowMarkRequest* GlowMark_QueueRequest(uint16_t objectIndex, int16_t effectParam, int16_t objectType,
@@ -1317,7 +1354,7 @@ int16_t EngineGlow_BuildProjectedQuad(unsigned int objIdx, const OptEngineGlow* 
 int EngineGlow_AdjustSuperStarDestroyerDepth(int objIdx, int sortDepth, const OptEngineGlow* glow);
 void RenderQuad_SubmitClippedTriangle(ProjVertex* verts3, Std3DTexCacheNode* cacheNode, float depthZ,
 									  int nearFlag);
-void RenderQuad_DrawTextured3D(const int* corners, TexLevel* texLevel, int d3dFlags);
+void RenderQuad_DrawTextured3D(const Vec3i* corners, TexLevel* texLevel, int d3dFlags);
 int RenderQuad_DrawRotatedSprite(FlightTexQuad* quad, TexLevel* texLevel, int d3dFlags);
 void RenderQuad_DrawGlow(int* corners5, int depthZ, Std3DTextureSurface* tex, int edgeColor, int centerColor);
 void* sw3d_AllocSceneBuffers(void);

@@ -5,7 +5,7 @@
 #include "xwa/flight/ai/paiman.h"
 #include "xwa/flight/fediskio.h"
 #include "xwa/flight/mission/mission.h"
-#include "xwa/flight/object/laser.h"
+#include "xwa/flight/object/collision_opt.h"
 #include "xwa/render/effects.h"
 
 #include <stdint.h>

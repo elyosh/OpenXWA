@@ -149,6 +149,10 @@ typedef struct XwaModsPage {
 	size_t mod_next;          /* the mod that the next start uses: mod_chosen, or the original game */
 	size_t mod_running;       /* the mod in use */
 	size_t mod_selected;
+	/* The name of the mod `mod_labelled`, with the start of its checksum
+	   (XwaModChecksum_Label). */
+	size_t mod_labelled;
+	char mod_label[256 + 8];
 	int mods_scanned;
 	char mods_message[512];
 	char mods_folder_message[512];             /* why the mods folder field isn't used */
@@ -178,10 +182,6 @@ void XwaModsPage_LoadConfig(void);
 /* Makes OpenXWA list the mods of the mods folder field, if it names a
    folder. */
 void XwaModsPage_ApplyModsFolder(void);
-/* Saves `path` as the mod that OpenXWA uses at its next start, or the
-   original game when it is empty. Writes the error into `message` when it
-   can't, and empties it when it can. */
-bool XwaModsPage_UseMod(const char* path, char* message, size_t capacity);
 /* A path field with a Browse button. Returns nonzero when it changed. */
 int XwaModsPage_PathRow(const char* label, XwaModsBrowse browse, const char* title);
 /* The height left for the tab's content above the window's Close button. */

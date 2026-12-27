@@ -3,6 +3,7 @@
 #include "aeron/aeron.h"
 #include "aeron/log.h"
 #include "xwa/assets/file_io.h"
+#include "xwa_runtime/runtime/fatal_error.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,7 +13,7 @@
    it, so that one broken file that several modules read shows one
    message. */
 static void ModFiles_Fatal(char* message) {
-	if (File_HasFatalError()) {
+	if (g_fileFatalErrorPending) {
 		Aeron_LogError("xwa.models", "%s", message);
 		return;
 	}
