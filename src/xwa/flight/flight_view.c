@@ -1290,7 +1290,6 @@ ViewportCullFlags FlightView_CullObjectSphereToViewport(int objectIdx, int spher
 ViewportCullFlags FlightView_CullWorldSphereToViewport(int worldX, int worldY, int worldZ, int sphereRadius,
 													   int* projectedRadiusOut) {
 	ViewportCullFlags clipFlags;
-	int camZ;
 	int zPlusRadius;
 	int absCamX;
 	int absCamY;
@@ -1298,22 +1297,22 @@ ViewportCullFlags FlightView_CullWorldSphereToViewport(int worldX, int worldY, i
 	int screenY;
 	int depthDivisor;
 	int projectedRadius;
-	int paddedProjectedRadius;
 	uint32_t projectedRadiusProduct;
+
+	clipFlags = VIEWPORT_CULL_NONE;
 
 	g_camRelWorldX = worldX - g_players[g_localPlayer].viewState.savedTargetX;
 	g_camRelWorldY = worldY - g_players[g_localPlayer].viewState.savedTargetY;
 	g_camRelWorldZ = worldZ - g_players[g_localPlayer].viewState.savedTargetZ;
 
-	clipFlags = VIEWPORT_CULL_NONE;
-	camZ = TRANSFM2_CamMatDotRow2(g_camRelWorldX, g_camRelWorldY, g_camRelWorldZ);
-	zPlusRadius = camZ + sphereRadius;
-	viewZ = camZ;
+	zPlusRadius = TRANSFM2_CamMatDotRow2(g_camRelWorldX, g_camRelWorldY, g_camRelWorldZ);
+	viewZ = zPlusRadius;
+	zPlusRadius += sphereRadius;
 	if (zPlusRadius < 0) {
 		return VIEWPORT_CULL_NONE;
 	}
 
-	if (camZ < sphereRadius) {
+	if (viewZ < sphereRadius) {
 		clipFlags = VIEWPORT_CULL_NEAR;
 	}
 
@@ -1352,37 +1351,37 @@ ViewportCullFlags FlightView_CullWorldSphereToViewport(int worldX, int worldY, i
 		return VIEWPORT_CULL_NONE;
 	}
 
-	paddedProjectedRadius = projectedRadius + 2;
+	projectedRadius += 2;
 
-	if (screenX - paddedProjectedRadius <= 0) {
+	if (screenX - projectedRadius <= 0) {
 		clipFlags = (ViewportCullFlags)(clipFlags + VIEWPORT_CULL_LEFT);
-		if (screenX + 2 * paddedProjectedRadius < 0) {
+		if (screenX + 2 * projectedRadius < 0) {
 			return VIEWPORT_CULL_NONE;
 		}
 	}
 
-	if (screenX + paddedProjectedRadius >= g_flightVpWidth) {
+	if (screenX + projectedRadius >= g_flightVpWidth) {
 		clipFlags = (ViewportCullFlags)(clipFlags + VIEWPORT_CULL_RIGHT);
-		if (screenX - 2 * paddedProjectedRadius > g_flightVpWidth) {
+		if (screenX - 2 * projectedRadius > g_flightVpWidth) {
 			return VIEWPORT_CULL_NONE;
 		}
 	}
 
-	if (screenY - paddedProjectedRadius < 0) {
+	if (screenY - projectedRadius < 0) {
 		clipFlags = (ViewportCullFlags)(clipFlags + VIEWPORT_CULL_TOP);
-		if (screenY + 2 * paddedProjectedRadius < 0) {
+		if (screenY + 2 * projectedRadius < 0) {
 			return VIEWPORT_CULL_NONE;
 		}
 	}
 
-	if (screenY + paddedProjectedRadius > g_flightVpMaxY) {
+	if (screenY + projectedRadius > g_flightVpMaxY) {
 		clipFlags = (ViewportCullFlags)(clipFlags + VIEWPORT_CULL_BOTTOM);
-		if (screenY - 2 * paddedProjectedRadius > g_flightVpHeight) {
+		if (screenY - 2 * projectedRadius > g_flightVpHeight) {
 			return VIEWPORT_CULL_NONE;
 		}
 	}
 
-	*projectedRadiusOut = paddedProjectedRadius;
+	*projectedRadiusOut = projectedRadius;
 
 	if (clipFlags == VIEWPORT_CULL_NONE) {
 		clipFlags = VIEWPORT_CULL_INSIDE;
