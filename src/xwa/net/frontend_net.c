@@ -2172,6 +2172,12 @@ int FrontendNet_RefreshSessionList(void) {
 	/* The lobby server gives the complete list, with the details of each game. */
 	g_frontendNetSessionCount =
 		XwaNetworkBrowser_ReadList(g_frontendNetSessionList, 32, &g_frontendNetSelectedSessionIdx);
+	/* The list shows 6 games. Show the last ones when the games at the scroll position are gone. */
+	if (g_frontendNetSessionCount <= 6) {
+		g_frontendNetSessionListScrollOffset = 0;
+	} else if (g_frontendNetSessionListScrollOffset >= g_frontendNetSessionCount) {
+		g_frontendNetSessionListScrollOffset = g_frontendNetSessionCount - 6;
+	}
 	if (g_frontendNetSelectedSessionIdx != -1) {
 		FrontendNet_ProbeSessionByIndex(g_frontendNetSelectedSessionIdx);
 	} else {
