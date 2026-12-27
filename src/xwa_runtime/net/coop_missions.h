@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+struct ObjectRecord;
 struct XwaFlightGroup;
 
 #ifdef __cplusplus
@@ -52,6 +53,10 @@ void XwaCoop_ShowGunnerLabel(void);
 /* Returns 1 if a slot of a tour mission has a gunner but no pilot. The game
  * creates no craft for such a slot. */
 int XwaCoop_IsPilotMissing(void);
+/* Returns 1 if the setup screen lets players change "Number of Waves" in this
+ * tour mission. In a mission with added players, this is the number of craft of
+ * each player. */
+int XwaCoop_CanChooseCraftCount(void);
 
 /* Adds the groups of the added players to a list of flight groups that has room
  * for `capacity` groups, and returns the new number of groups. Nothing is added
@@ -95,17 +100,36 @@ int XwaCoop_ObjectMatchesCondition(uint16_t objectIdx, int variableType, int var
  * added players, a goal can't fail because a player's craft is destroyed. The
  * other players continue the mission. */
 int XwaCoop_IgnoresLoss(int objIdx, int flightGroupIdx);
-/* Returns the region where the next craft of this flight group appears.
- * `missionRegion` is the region that the mission gives. */
-int XwaCoop_SpawnRegion(int flightGroupIdx, int missionRegion);
-/* Changes the start point of the added player's craft that is about to be
- * created. At the start of the mission, it is near the start point of the
- * mission's player group. Later, it is behind the first player's craft. */
-void XwaCoop_PlaceAddedPlayer(int missionRunning);
+/* Returns 1 if this is a player's flight group in a mission with added players.
+ * These missions count the craft of each player here, instead of using the
+ * waves of the flight group. More waves would raise the number of craft that
+ * the mission's goals expect, and the AI craft of player 1's group would come
+ * back too. */
+int XwaCoop_CountsCraft(int flightGroupIdx);
+/* Gives each player the number of extra craft from the setup screen. Call this
+ * after the first craft have been created. The number is stored in the
+ * wavesRemaining of the flight group, which is part of the saved world. */
+void XwaCoop_SetExtraCraft(void);
+/* Takes the extra craft away from a player whose flight ends without the loss
+ * of the craft. */
+void XwaCoop_ClearExtraCraft(int flightGroupIdx);
+/* Creates the player's next craft if the current one is gone and some are
+ * left. */
+void XwaCoop_ReplaceCraft(int flightGroupIdx);
+/* Returns 1 if the AI flies this craft in the flight group of a player whose
+ * craft are counted here. The player doesn't get it as the next craft. */
+int XwaCoop_IsAiCraftOfPlayer(const struct ObjectRecord* object);
+/* Changes the start point of the player's craft that is about to be created. At
+ * the start of the mission, an added player starts near player 1. Later, a new
+ * craft appears behind another player, first in the region where the craft was
+ * lost. When nobody else flies, it appears in that region at the start point of
+ * the mission or where jumps arrive. */
+void XwaCoop_PlaceCraft(int missionRunning);
 /* Ends the flight of the craft that this player has landed on a mothership, as
  * X-Wing vs. TIE Fighter does. The player gets the next craft of the flight
- * group. Without one, the player watches the others. Returns 0 outside of a
- * session, where the player enters the hangar. */
+ * group. Without one, and always in a mission with added players, the player
+ * watches the others. Returns 0 outside of a session, where the player enters
+ * the hangar. */
 int XwaCoop_LandPlayer(int playerIdx, int mothershipObjIdx);
 /* A gunner jumps to another region with the pilot. The original ends the
  * gunner's flight there and removes the craft that the pilot flies.

@@ -1213,8 +1213,14 @@ int MissionSetup_SyncSlotLoadoutSelection(int slotIdx) {
 						g_combatSimSlots[slotIdx].craftType &&
 					g_combatSimLoadoutOptions[slotIdx].craftCountOptions[optionIdx] ==
 						g_combatSimSlots[slotIdx].numberOfCraft &&
+#ifdef XWA_MODERN
+					(XwaCoop_CanChooseCraftCount() ||
+					 g_combatSimLoadoutOptions[slotIdx].craftWaveOptions[optionIdx] ==
+						 g_combatSimSlots[slotIdx].numberOfWaves)) {
+#else
 					g_combatSimLoadoutOptions[slotIdx].craftWaveOptions[optionIdx] ==
 						g_combatSimSlots[slotIdx].numberOfWaves) {
+#endif
 					g_combatSimLoadoutOptions[slotIdx].selectedCraftOption = optionIdx;
 					break;
 				}
@@ -3548,8 +3554,12 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 						(uint16_t)loadoutOptions->craftTypeOptions[loadoutOptions->selectedCraftOption];
 					g_selectedCombatSimSlot.numberOfCraft =
 						(uint8_t)loadoutOptions->craftCountOptions[loadoutOptions->selectedCraftOption];
-					g_selectedCombatSimSlot.numberOfWaves =
-						(uint8_t)loadoutOptions->craftWaveOptions[loadoutOptions->selectedCraftOption];
+#ifdef XWA_MODERN
+					/* Another craft doesn't change the number that the player has chosen. */
+					if (!XwaCoop_CanChooseCraftCount())
+#endif
+						g_selectedCombatSimSlot.numberOfWaves =
+							(uint8_t)loadoutOptions->craftWaveOptions[loadoutOptions->selectedCraftOption];
 				}
 			}
 		} else {
@@ -3601,8 +3611,15 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 			}
 		}
 
+#ifdef XWA_MODERN
+		if (!canSelectCraft ||
+			(g_pilotData.missionDirectoryId != MISSION_DIRECTORY_SKIRMISH &&
+			 !XwaCoop_CanChooseCraftCount()) ||
+			noCraftCountChange || noWaveChange || unlimitedWaves) {
+#else
 		if (!canSelectCraft || g_pilotData.missionDirectoryId != MISSION_DIRECTORY_SKIRMISH ||
 			noCraftCountChange || noWaveChange || unlimitedWaves) {
+#endif
 			FrontendText_Draw(10, g_frontendScratchBuffer, valueLeft, y, g_colorLightBlue);
 		} else {
 			buttonResult = FrontendButton_DrawMenuButton(valueLeft, y, g_frontendScratchBuffer, 10,

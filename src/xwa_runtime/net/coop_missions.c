@@ -19,6 +19,7 @@
 #include "xwa/frontend/frontend_mission_session.h"
 #include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/mission_setup.h"
+#include "xwa/math/trig2.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/time.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
@@ -34,12 +35,14 @@
 /* The space kept free around the sides of every craft, about 50 m. */
 #define COOP_PLACE_MARGIN 0x800
 #define COOP_PLACE_COLUMNS 5
-/* A new craft appears at least this many steps behind the leader. */
+/* A new craft appears at least this many steps behind the craft that it
+ * joins. */
 #define COOP_NEW_CRAFT_FIRST_ROW 4
 /* Enough to get past the largest stations, about 2.5 km. */
 #define COOP_PLACE_ROWS 20
 
-/* The outcomes of Mission_RecordCraftOutcome for a craft that has landed. */
+/* These are outcomes of Mission_RecordCraftOutcome. */
+#define COOP_OUTCOME_DESTROYED 2
 #define COOP_OUTCOME_LANDED 18
 #define COOP_OUTCOME_LANDED_ON_ALTERNATE 19
 
@@ -72,6 +75,9 @@ enum {
 static int s_sourceGroup;
 static int s_firstAddedGroup;
 static int s_addedGroupCount;
+/* This is 1 if the mission that was loaded last, for the menus or the flight,
+ * got added players. */
+static int s_missionHasAddedPlayers;
 
 static int XwaCoop_InSession(void) {
 	return g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_NET_HOST ||
@@ -179,6 +185,8 @@ int XwaCoop_IsPilotMissing(void) {
 	return 0;
 }
 
+int XwaCoop_CanChooseCraftCount(void) { return XwaCoop_IsTourSession() && s_missionHasAddedPlayers; }
+
 static XwaFlightGroup* Coop_Group(XwaFlightGroup* groups, size_t stride, int index) {
 	return (XwaFlightGroup*)((unsigned char*)groups + (size_t)index * stride);
 }
@@ -206,7 +214,6 @@ static void Coop_MakeAddedGroup(XwaFlightGroup* group, const XwaFlightGroup* sou
 	group->arriveOnlyIfHuman = 1;
 	group->numberOfCraft = 1;
 	group->playerCraft = 0;
-	group->numberOfWaves = 0;
 	for (int i = 0; i < 10; ++i) {
 		group->numberOfOptionalCraft[i] = 1;
 		group->numberOfOptionalCraftWaves[i] = 0;
@@ -262,6 +269,7 @@ static void Coop_MakeAddedGroup(XwaFlightGroup* group, const XwaFlightGroup* sou
 int XwaCoop_AddPlayers(XwaFlightGroup* groups, size_t stride, int count, int capacity) {
 	int source;
 
+	s_missionHasAddedPlayers = 0;
 	if (!XwaCoop_IsTourSession()) {
 		return count;
 	}
@@ -269,6 +277,7 @@ int XwaCoop_AddPlayers(XwaFlightGroup* groups, size_t stride, int count, int cap
 	if (source < 0) {
 		return count;
 	}
+	s_missionHasAddedPlayers = 1;
 	for (int playerNumber = 2; playerNumber <= XWA_PLAYER_COUNT && count < capacity; ++playerNumber) {
 		Coop_MakeAddedGroup(Coop_Group(groups, stride, count), Coop_Group(groups, stride, source),
 							playerNumber);
@@ -454,45 +463,22 @@ static const ObjectRecord* Coop_FlyingCraft(int playerIdx) {
 	return object;
 }
 
-/* Returns the player who has the mission's own slot, or -1. When the pilot
- * leaves, the gunner gets the craft and takes the pilot's place. */
-static int Coop_LeaderPlayer(void) {
-	const int pilot = g_missionFlightGroups[s_sourceGroup].playerOwnerIdx;
+/* Returns the craft that this player's next craft joins, or NULL when nobody
+ * else flies. A craft in `region` comes first. */
+static const ObjectRecord* Coop_FindCraftToJoin(int playerIdx, int region) {
+	const ObjectRecord* found = NULL;
 
-	if (pilot < 0 || g_players[pilot].connectedFlag == 1) {
-		return pilot;
-	}
-	for (int i = 0; i < XWA_PLAYER_COUNT; ++i) {
-		if (g_players[i].connectedFlag == 1 && !g_players[i].hasCheckpointFlag &&
-			g_players[i].boundFlightGroupIdx == s_sourceGroup) {
-			return i;
+	for (int i = 0; i < g_flightPlayerCount; ++i) {
+		const ObjectRecord* craft = i != playerIdx ? Coop_FlyingCraft(i) : NULL;
+
+		if (craft != NULL && craft->regionIdx == region) {
+			return craft;
+		}
+		if (found == NULL) {
+			found = craft;
 		}
 	}
-	return pilot;
-}
-
-/* Returns the craft that a new craft of this added player joins: the first
- * player's, or another player's when the first player isn't in flight. */
-static const ObjectRecord* Coop_FindLeader(int flightGroupIdx) {
-	const int first = Coop_LeaderPlayer();
-	const ObjectRecord* leader = first >= 0 ? Coop_FlyingCraft(first) : NULL;
-
-	for (int i = 0; leader == NULL && i < g_flightPlayerCount; ++i) {
-		if (i != g_missionFlightGroups[flightGroupIdx].playerOwnerIdx) {
-			leader = Coop_FlyingCraft(i);
-		}
-	}
-	return leader;
-}
-
-int XwaCoop_SpawnRegion(int flightGroupIdx, int missionRegion) {
-	const ObjectRecord* leader;
-
-	if (!XwaCoop_IsAddedPlayer(flightGroupIdx)) {
-		return missionRegion;
-	}
-	leader = Coop_FindLeader(flightGroupIdx);
-	return leader != NULL ? leader->regionIdx : missionRegion;
+	return found;
 }
 
 static int Coop_IsInside(int distance, int size, int space) {
@@ -549,25 +535,61 @@ static int Coop_NewCraftRadius(void) {
 	return (size << model->boundSizeShift) / 2;
 }
 
-void XwaCoop_PlaceAddedPlayer(int missionRunning) {
+/* Moves the start point of the next craft to the place where jumps to this
+ * region arrive. */
+static void Coop_StartAtArrivalPoint(int region) {
+	const XwaFlightGroup* group = &g_missionFlightGroups[g_currentFlightGroupIdx].fg;
+
+	g_spawnRegionIdx = (uint8_t)region;
+	g_spawnWorldX = 0;
+	g_spawnWorldY = 0;
+	g_spawnWorldZ = 0;
+	for (int from = 0; from < 5; ++from) {
+		if (g_missionRegionHyperPoints.arrivalPointValid[region][from]) {
+			g_spawnWorldX = g_missionRegionHyperPoints.arrivalPoint[region][from].x;
+			g_spawnWorldY = g_missionRegionHyperPoints.arrivalPoint[region][from].y;
+			g_spawnWorldZ = g_missionRegionHyperPoints.arrivalPoint[region][from].z;
+			break;
+		}
+	}
+	/* The direction is the same as after a jump. */
+	g_spawnYaw = 0;
+	g_spawnPitch = 0x4000;
+	if (group->orders[4 * region].waypoints[0].enabled) {
+		Mission_ResolveObjectOrMissionPointWorldLoc(0x8004u, g_currentFlightGroupIdx, region, 0);
+		trig2_ctop(worldlocx - g_spawnWorldX, worldlocy - g_spawnWorldY, worldlocz - g_spawnWorldZ);
+		g_spawnYaw = trig2_xyangle;
+		g_spawnPitch = targetPitch;
+	}
+}
+
+void XwaCoop_PlaceCraft(int missionRunning) {
 	static const int8_t columns[COOP_PLACE_COLUMNS] = { 0, 1, -1, 2, -2 };
-	const ObjectRecord* leader;
+	const int isReplacement = missionRunning && XwaCoop_CountsCraft(g_currentFlightGroupIdx);
+	const ObjectRecord* leader = NULL;
 	int space, firstRow, rowStep;
 	int originX, originY, originZ;
 	int sideX, sideY, sideZ, fwdX, fwdY, fwdZ;
 	int hasPlace = 0;
 
-	if (!XwaCoop_IsAddedPlayer(g_currentFlightGroupIdx)) {
+	if (!isReplacement && !XwaCoop_IsAddedPlayer(g_currentFlightGroupIdx)) {
 		return;
 	}
-	leader = missionRunning ? Coop_FindLeader(g_currentFlightGroupIdx) : NULL;
-	if (leader != NULL) {
-		g_spawnRegionIdx = leader->regionIdx;
-		g_spawnWorldX = leader->world_x;
-		g_spawnWorldY = leader->world_y;
-		g_spawnWorldZ = leader->world_z;
-		g_spawnYaw = leader->yaw;
-		g_spawnPitch = leader->pitch;
+	if (isReplacement) {
+		const int player = g_missionFlightGroups[g_currentFlightGroupIdx].playerOwnerIdx;
+		const int region = g_players[player].regionIndex;
+
+		leader = Coop_FindCraftToJoin(player, region);
+		if (leader != NULL) {
+			g_spawnRegionIdx = leader->regionIdx;
+			g_spawnWorldX = leader->world_x;
+			g_spawnWorldY = leader->world_y;
+			g_spawnWorldZ = leader->world_z;
+			g_spawnYaw = leader->yaw;
+			g_spawnPitch = leader->pitch;
+		} else if (region != g_spawnRegionIdx) {
+			Coop_StartAtArrivalPoint(region);
+		}
 	}
 	originX = g_spawnWorldX;
 	originY = g_spawnWorldY;
@@ -594,7 +616,8 @@ void XwaCoop_PlaceAddedPlayer(int missionRunning) {
 		const int z = originZ + Math_MulQ15(sideZ, side) + Math_MulQ15(fwdZ, forward);
 		int isFree;
 
-		if (forward == 0 && side == 0) {
+		/* Player 1 has this place at the start of the mission. */
+		if (forward == 0 && side == 0 && !isReplacement) {
 			continue;
 		}
 		isFree = Coop_IsPlaceFree(x, y, z, space);
@@ -609,6 +632,125 @@ void XwaCoop_PlaceAddedPlayer(int missionRunning) {
 		}
 	}
 	Aeron_LogWarn("xwa.network", "no free place found for flight group %d", g_currentFlightGroupIdx);
+}
+
+int XwaCoop_CountsCraft(int flightGroupIdx) {
+	return s_addedGroupCount > 0 && g_missionFlightGroups[flightGroupIdx].playerOwnerIdx != -1;
+}
+
+int XwaCoop_IsAiCraftOfPlayer(const ObjectRecord* object) {
+	return XwaCoop_CountsCraft(object->flightGroupIdx) &&
+		   object->mobj->pCraft->waveNumber != g_missionFlightGroups[object->flightGroupIdx].fg.playerCraft;
+}
+
+void XwaCoop_SetExtraCraft(void) {
+	for (int i = 0; i < XWA_PLAYER_COUNT; ++i) {
+		const PilotNetworkPlayer* player = &g_pilotData.networkPlayers[i];
+
+		if (player->directPlayId != 0 && player->m20 == 0 && XwaCoop_CountsCraft(player->flightGroupId)) {
+			g_missionFgStats[player->flightGroupId].wavesRemaining = (uint8_t)player->wavesCount;
+		}
+	}
+}
+
+void XwaCoop_ClearExtraCraft(int flightGroupIdx) {
+	if (XwaCoop_CountsCraft(flightGroupIdx)) {
+		g_missionFgStats[flightGroupIdx].wavesRemaining = 0;
+	}
+}
+
+/* Returns 1 if the player's own craft of this group still exists. */
+static int Coop_HasOwnCraft(int flightGroupIdx) {
+	const uint32_t regionSlots = g_regionObjectSlotEnd / (uint32_t)g_missionRegionCount;
+	const uint32_t craftSlots = g_craftObjectSlotsTotal / (uint32_t)g_missionRegionCount;
+
+	for (int region = 0; region < g_missionRegionCount - 1; ++region) {
+		for (uint32_t slot = region * regionSlots; slot < region * regionSlots + craftSlots; ++slot) {
+			const ObjectRecord* object = &g_objectTable[slot];
+
+			if (object->objectType != OBJ_None && object->flightGroupIdx == flightGroupIdx &&
+				object->mobj->state == 0 && !XwaCoop_IsAiCraftOfPlayer(object) &&
+				object->mobj->pCraft->craftState != CRAFT_STATE_DYING &&
+				object->mobj->pCraft->craftState != CRAFT_STATE_DESTROYED) {
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
+
+/* Frees a craft slot of the active region if all are in use. It takes an
+ * explosion or else a craft that is breaking up, as the original does for a new
+ * wave. */
+static void Coop_FreeCraftSlot(void) {
+	int explosion = -1;
+	int wreck = -1;
+	int slot;
+
+	for (slot = (int)g_activeRegionObjectSlotStart; slot < (int)g_activeRegionCraftObjectSlotEnd; ++slot) {
+		const ObjectRecord* object = &g_objectTable[slot];
+
+		if (object->objectType == OBJ_None) {
+			return;
+		}
+		if (object->playerOwnerIdx != -1) {
+			continue;
+		}
+		if (object->genusId == GENUS_Explosion) {
+			explosion = explosion == -1 ? slot : explosion;
+		} else if (wreck == -1 && object->mobj->state == 0 &&
+				   (object->mobj->pCraft->craftState == CRAFT_STATE_DYING ||
+					object->mobj->pCraft->craftState == CRAFT_STATE_DESTROYED)) {
+			wreck = slot;
+		}
+	}
+	slot = explosion != -1 ? explosion : wreck;
+	if (slot == -1) {
+		return;
+	}
+	g_objectTable[slot].objectType = OBJ_None;
+	if (slot == wreck) {
+		Craft_ClearEffectiveAiObjectLink(g_objectTable[slot].mobj->pCraft);
+	}
+	Mission_RecordCraftOutcome((uint16_t)slot, g_objectTable[slot].flightGroupIdx, COOP_OUTCOME_DESTROYED);
+}
+
+void XwaCoop_ReplaceCraft(int flightGroupIdx) {
+	const XwaFlightGroup* group = &g_missionFlightGroups[flightGroupIdx].fg;
+	const int player = g_missionFlightGroups[flightGroupIdx].playerOwnerIdx;
+	const uint8_t* goals = g_missionFlightRuntimeState.teamGoalStatus[group->team];
+	MissionFgRuntimeStats* stats = &g_missionFgStats[flightGroupIdx];
+	const int savedRegion = regionIdx;
+	const uint16_t savedFlightGroup = g_currentFlightGroupIdx;
+	const uint16_t arrived = stats->outcomeCount[1];
+	const uint8_t arrivedSpecialCargo = stats->specialCargoOutcome[1];
+	const ObjectRecord* leader;
+
+	if (g_flightSimSideEffectsSuppressed || stats->wavesRemaining == 0 ||
+		g_players[player].connectedFlag != 1 || Coop_HasOwnCraft(flightGroupIdx)) {
+		return;
+	}
+	/* As in the original, no craft arrives any more once the mission is
+	 * decided. */
+	if (goals[TEAM_GOAL_PRIMARY] != 0 && goals[TEAM_GOAL_SECONDARY] != 0 &&
+		(goals[TEAM_GOAL_PRIMARY] == 1 || goals[TEAM_GOAL_SECONDARY] == 1)) {
+		return;
+	}
+
+	leader = Coop_FindCraftToJoin(player, g_players[player].regionIndex);
+	Mission_SetActiveRegionObjectRanges(leader != NULL ? leader->regionIdx : g_players[player].regionIndex);
+	Coop_FreeCraftSlot();
+	g_currentFlightGroupIdx = (uint16_t)flightGroupIdx;
+	/* The mission doesn't expect another craft in this group, so it counts this
+	 * one as the same craft. */
+	stats->outcomeCount[1] = 0;
+	if (Mission_SpawnFlightGroupWaveCraft(group->playerCraft)) {
+		--stats->wavesRemaining;
+	}
+	stats->outcomeCount[1] = arrived;
+	stats->specialCargoOutcome[1] = arrivedSpecialCargo;
+	g_currentFlightGroupIdx = savedFlightGroup;
+	Mission_SetActiveRegionObjectRanges(savedRegion);
 }
 
 int XwaCoop_LandPlayer(int playerIdx, int mothershipObjIdx) {
@@ -645,6 +787,7 @@ int XwaCoop_LandPlayer(int playerIdx, int mothershipObjIdx) {
 	g_objectTable[objIdx].objectType = OBJ_None;
 	Player_SaveCraftSettings(playerIdx);
 	Craft_ClearEffectiveAiObjectLink(craft);
+	XwaCoop_ClearExtraCraft(flightGroupIdx);
 	Mission_ProcessFlightGroupWaveCompletion(flightGroupIdx);
 	if (Player_BindToAvailableCraft((unsigned int)playerIdx, 0xFFFFu, 0, 0) == 0) {
 		if (playerIdx == g_localPlayer) {

@@ -3479,6 +3479,9 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 						FlightLight_SetCockpitLightEnabled(COCKPIT_LIGHT_HYPERSPACE_ARRIVAL, 0);
 						FlightLight_SetCockpitLightEnabled(COCKPIT_LIGHT_HYPERSPACE_JUMP, 0);
 					}
+#ifdef XWA_MODERN
+					XwaCoop_ClearExtraCraft(flightGroupIdx);
+#endif
 					Mission_ProcessFlightGroupWaveCompletion(flightGroupIdx);
 
 					if (g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH ||

@@ -676,8 +676,14 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 			unsigned int i;
 
 			Mission_ProcessFlightGroupWaveCompletion(g_players[playerIdx].boundFlightGroupIdx);
+#ifdef XWA_MODERN
+			if ((g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH &&
+				 !XwaCoop_CountsCraft(g_players[playerIdx].boundFlightGroupIdx)) ||
+				Player_BindToAvailableCraft(playerIdx, 0xffffu, 0, 0)) {
+#else
 			if (g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH ||
 				Player_BindToAvailableCraft(playerIdx, 0xffffu, 0, 0)) {
+#endif
 				Player_EndFlightParticipation((int)playerIdx);
 				if (playerIdx != (unsigned int)g_localPlayer) {
 					msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
@@ -7225,7 +7231,12 @@ int Player_HasAvailableOwnedCraft(int playerIdx) {
 						CraftData* craft;
 
 						craft = obj->mobj->pCraft;
+#ifdef XWA_MODERN
+						if (g_missionFlightGroups[obj->flightGroupIdx].playerOwnerIdx == playerIdx &&
+							!XwaCoop_IsAiCraftOfPlayer(obj)) {
+#else
 						if (g_missionFlightGroups[obj->flightGroupIdx].playerOwnerIdx == playerIdx) {
+#endif
 							uint8_t craftState;
 
 							craftState = craft->craftState;
@@ -7287,6 +7298,7 @@ void Player_UpdateParticipationState(void) {
 #ifdef XWA_MODERN
 							if ((g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH &&
 								 !XwaMissionSettings_PlayerWavesAnyMission() &&
+								 !XwaCoop_CountsCraft(pl->boundFlightGroupIdx) &&
 								 !g_provingGroundsModeActive) ||
 								Player_BindToAvailableCraft(p, 0xFFFFu, 0, 0)) {
 #else
@@ -7433,6 +7445,9 @@ void Player_UpdateParticipationState(void) {
 				if (p == g_localPlayer)
 					g_flightMissionEndPending = 1;
 				g_players[p].connectedFlag = 0;
+#ifdef XWA_MODERN
+				XwaCoop_ClearExtraCraft(g_players[p].boundFlightGroupIdx);
+#endif
 				Flight_UpdateActivePlayerCount();
 				if (NetSession_GetHostDplayId() != g_players[p].network.directPlayId)
 					FlightNet_MarkPilotNetworkPlayerLeft(p);

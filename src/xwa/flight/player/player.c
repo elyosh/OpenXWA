@@ -24,6 +24,7 @@
 #include "xwa_runtime/models/articulation.h"
 #include "xwa_runtime/models/craft_sounds.h"
 #include "xwa_runtime/models/stats_profiles.h"
+#include "xwa_runtime/net/coop_missions.h"
 #endif
 
 #include <stddef.h>
@@ -137,8 +138,14 @@ int Player_BindToAvailableCraft(unsigned int playerIdx, unsigned int previousObj
 						candidate = &g_objectTable[scanObjIdx];
 						if (candidate->objectType != OBJ_None) {
 							candidateMobj = candidate->mobj;
+#ifdef XWA_MODERN
+							if (g_missionFlightGroups[candidate->flightGroupIdx].playerOwnerIdx ==
+									(int)playerIdx &&
+								(previousObjIdx != 0xffffu || !XwaCoop_IsAiCraftOfPlayer(candidate))) {
+#else
 							if (g_missionFlightGroups[candidate->flightGroupIdx].playerOwnerIdx ==
 								(int)playerIdx) {
+#endif
 								uint8_t craftState;
 
 								craftState = candidateMobj->pCraft->craftState;

@@ -2877,7 +2877,14 @@ char paiorder_waitforallcreateorder(void) {
 			fgIdx != g_paiContext.curOrderCoord.flightGroupIdx &&
 			g_missionFlightGroups[fgIdx].fg.arrivalMethod != 0 &&
 			g_missionFlightGroups[fgIdx].fg.arrivalMothership == g_paiContext.curOrderCoord.flightGroupIdx &&
+#ifdef XWA_MODERN
+			/* The mothership doesn't launch the players' extra craft, so it doesn't
+			 * wait for them. */
+			(!g_missionFgStats[fgIdx].hasArrived ||
+			 (g_missionFgStats[fgIdx].wavesRemaining && !XwaCoop_CountsCraft(fgIdx)))) {
+#else
 			(!g_missionFgStats[fgIdx].hasArrived || g_missionFgStats[fgIdx].wavesRemaining)) {
+#endif
 			return 0;
 		}
 	}

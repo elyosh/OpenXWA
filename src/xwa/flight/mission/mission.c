@@ -4297,6 +4297,12 @@ void Mission_ProcessFlightGroupWaveCompletion(uint16_t flightGroupIdx) {
 	char clear;
 	int savedRegion;
 	unsigned int slot;
+#ifdef XWA_MODERN
+	if (XwaCoop_CountsCraft(flightGroupIdx)) {
+		XwaCoop_ReplaceCraft(flightGroupIdx);
+		return;
+	}
+#endif
 	if (!g_missionFgStats[flightGroupIdx].wavesRemaining || !g_missionFgStats[flightGroupIdx].outcomeCount[0])
 		return;
 
@@ -4411,9 +4417,6 @@ void Mission_ProcessFlightGroupWaveCompletion(uint16_t flightGroupIdx) {
 		spawnRegion = g_missionFlightGroups[flightGroupIdx].fg.missionPointRegions[XWA_FG_POINT_START_2];
 	else
 		spawnRegion = g_missionFlightGroups[flightGroupIdx].fg.missionPointRegions[XWA_FG_POINT_START_1];
-#ifdef XWA_MODERN
-	spawnRegion = XwaCoop_SpawnRegion(flightGroupIdx, spawnRegion);
-#endif
 	Mission_SetActiveRegionObjectRanges(spawnRegion);
 
 	start = g_activeRegionObjectSlotStart;
@@ -4833,6 +4836,9 @@ void Mission_InitFlightRuntimeState(void) {
 			g_missionFlightRuntimeState
 				.teamHasCountableCraft[g_missionFlightGroups[g_currentFlightGroupIdx].fg.team] = 1;
 	}
+#ifdef XWA_MODERN
+	XwaCoop_SetExtraCraft();
+#endif
 
 	// Re-anchor linked carried objects to their parent mount points.
 	{
@@ -5582,7 +5588,7 @@ short Mission_SpawnFlightGroupWaveCraft(uint16_t instanceFilter) {
 			}
 		}
 #ifdef XWA_MODERN
-		XwaCoop_PlaceAddedPlayer(missionRunning);
+		XwaCoop_PlaceCraft(missionRunning);
 #endif
 
 		// Arrival method 2: orient toward the mothership and, if it lives in a
@@ -7883,6 +7889,11 @@ uint16_t Mission_Init(char* fileName) {
 							(uint8_t)networkPlayer->craftsCount;
 						g_missionFlightGroups[flightGroupId].fg.numberOfWaves =
 							(uint8_t)networkPlayer->wavesCount;
+#ifdef XWA_MODERN
+						if (XwaCoop_CountsCraft(flightGroupId)) {
+							g_missionFlightGroups[flightGroupId].fg.numberOfWaves = 0;
+						}
+#endif
 					}
 				}
 			}

@@ -663,8 +663,19 @@ the player's flight group for each extra player:
   arrives there.
 - Goals and triggers don't count the loss of a player's craft, so a goal to
   keep the player's craft alive can't fail.
-- A player who loses their craft is out of the mission. The mission ends when
-  no player is left.
+- The number of waves of the first player's flight group sets how many lives
+  each player has. With 3 waves, a player can lose two craft and still fly a
+  third. Players can change this with "Number of Waves" on the setup screen,
+  except when the mission gives unlimited waves.
+- Only the players' craft are replaced. AI craft in the first player's flight
+  group only arrive once.
+- A new craft appears behind another player. If nobody else is flying, it
+  appears in the region where the last one was lost. In the region with the
+  start point, it appears at that point, or at start point 2 when the mission
+  enables it. In other regions, it appears where jumps arrive.
+- These lives don't need the [`player_waves_any_mission`](flight.md#rules)
+  rule.
+- The mission ends when no player is flying any more.
 
 A mission can have up to 192 flight groups. Leave 7 free for the extra
 players.
