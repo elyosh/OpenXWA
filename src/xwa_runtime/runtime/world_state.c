@@ -900,6 +900,41 @@ size_t XwaWorldState_Serialize(uint8_t* buffer, size_t capacity, XwaWorldStateSe
 	return writer.size;
 }
 
+void XwaWorldState_FindRecords(const uint8_t* slot, XwaWorldStateRecords* records) {
+	const uint16_t type = Aeron_ReadU16Le(slot);
+	const uint8_t* next = slot + 2;
+
+	memset(records, 0, sizeof(*records));
+	if (type != OBJ_None) {
+		records->object = next;
+		next += sizeof(FlightSerializedObjectRecord);
+		if (Aeron_ReadU32Le(records->object + offsetof(FlightSerializedObjectRecord, mobj)) != 0) {
+			records->mobile = next;
+			next += sizeof(FlightSerializedMobileObject);
+		}
+	}
+	if (records->mobile != NULL) {
+		const uint8_t* mobile = records->mobile;
+
+		/* Another computer's world can have a wrong type. */
+		if (type < sizeof(g_objectTypes) / sizeof(g_objectTypes[0]) &&
+			(g_objectTypes[type].recordFlags & 4u) == 0 &&
+			Aeron_ReadU32Le(mobile + offsetof(FlightSerializedMobileObject, pCraft)) != 0) {
+			records->craft = next;
+			next += sizeof(FlightSerializedCraftData);
+		}
+		if (Aeron_ReadU32Le(mobile + offsetof(FlightSerializedMobileObject, pWarheadGuidance)) != 0) {
+			records->warhead = next;
+			next += sizeof(FlightSerializedWarheadGuidanceState);
+		}
+		if (Aeron_ReadU32Le(mobile + offsetof(FlightSerializedMobileObject, pCharData)) != 0) {
+			records->character = next;
+			next += sizeof(FlightSerializedMobileObjectCharData);
+		}
+	}
+	records->size = (size_t)(next - slot);
+}
+
 int XwaWorldState_Save(void) {
 	size_t size;
 

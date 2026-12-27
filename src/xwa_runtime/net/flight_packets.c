@@ -9,6 +9,7 @@
 #include "xwa/net/net_session.h"
 #include "xwa_runtime/net/flight_checksum.h"
 #include "xwa_runtime/net/flight_inputs.h"
+#include "xwa_runtime/net/flight_resync.h"
 
 #include <limits.h>
 #include <string.h>
@@ -209,6 +210,12 @@ static int XwaFlightPackets_Handle(int sender, const uint32_t* packet, int size)
 		case NET_PACKET_WORLD_CHECKSUM:
 			XwaFlightChecksum_HandlePacket(player, packet, size);
 			break;
+		case NET_PACKET_RESYNC_CHECKSUMS:
+		case NET_PACKET_RESYNC_CHUNK:
+		case NET_PACKET_RESYNC_CHUNK_ACK:
+		case NET_PACKET_RESYNC_APPLY:
+			XwaFlightResync_HandlePacket(player, packet, size);
+			break;
 		case NET_PACKET_STILL_LOADING:
 			if (sender == NetSession_GetHostDplayId())
 				g_flightNetHostTimeoutElapsedMs = 0;
@@ -258,12 +265,17 @@ const XwaFlightWorldMessage* XwaFlightPackets_Read(void) {
 	int sender;
 	int size;
 
-	while (g_players[g_localPlayer].connectedFlag &&
-		   (packet = NetSession_ReceiveGamePacket(&sender, &size)) != NULL) {
-		if (XwaFlightPackets_Handle(sender, (const uint32_t*)packet, size))
+	for (;;) {
+		if (XwaFlightResync_NextMessage(&g_packets.world))
 			return &g_packets.world;
+		if (!g_players[g_localPlayer].connectedFlag ||
+			(packet = NetSession_ReceiveGamePacket(&sender, &size)) == NULL)
+			return NULL;
+		if (XwaFlightPackets_Handle(sender, (const uint32_t*)packet, size)) {
+			XwaFlightResync_KeepMessage(&g_packets.world);
+			return &g_packets.world;
+		}
 	}
-	return NULL;
 }
 
 /* As in the original: every 8 ticks, once the inputs of all players for this

@@ -363,6 +363,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/net/flight_inputs.c
     src/xwa_runtime/net/flight_network.c
     src/xwa_runtime/net/flight_packets.c
+    src/xwa_runtime/net/flight_resync.c
     src/xwa_runtime/net/network_browser.c
     src/xwa_runtime/net/network_metadata.c
     src/xwa_runtime/net/network_packets.c

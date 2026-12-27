@@ -2,6 +2,7 @@
 #include "xwa/flight/hangar.h"
 #include "xwa_runtime/net/flight_frame.h"
 #include "xwa_runtime/net/flight_network.h"
+#include "xwa_runtime/net/flight_resync.h"
 #include "xwa_runtime/net/network_session.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
 #include "xwa_runtime/runtime/film_state.h"
@@ -1944,6 +1945,7 @@ static void XwaFlightTask_TickPhases(int now) {
 					}
 					if (directWorldCleanup || g_flightPlayerCount > 1) {
 						Flight_FreeWorldStateBuffers();
+						XwaFlightResync_End();
 					}
 					Sound_StopAllInstances();
 					if (!g_filmPlaybackMode && g_filmRecording) {

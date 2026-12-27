@@ -7,12 +7,16 @@
  *
  * Every XWA_FLIGHT_CHECKSUM_TICKS each computer calculates one checksum for
  * each part of its saved world. The host sends its checksums to all players,
- * and each client sends its own to the host. A difference is only written to
- * the log, with the names of the parts.
+ * and each client sends its own to the host. The log gets the names of the
+ * parts that are different, and the client asks for a repair (flight_resync.h).
  *
  * Packet (NET_PACKET_SERVER_CHECKSUM from the host, NET_PACKET_WORLD_CHECKSUM from a client):
  *   u32 type, i32 tick, then one u32 per part */
 
+#include "xwa_runtime/net/flight_checkpoint.h"
+#include "xwa_runtime/runtime/world_state.h"
+
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -20,7 +24,19 @@ extern "C" {
 #endif
 
 /* About 2 seconds. A multiple of XWA_FLIGHT_WORLD_TICKS. */
-enum { XWA_FLIGHT_CHECKSUM_TICKS = 472 };
+enum { XWA_FLIGHT_CHECKSUM_TICKS = 472, XWA_FLIGHT_CHECKSUM_PARTS = 13 };
+
+/* A saved world and its layout. */
+typedef struct XwaFlightWorldImage {
+	const uint8_t* data;
+	size_t size;
+	XwaWorldStateSections sections;
+	XwaFlightCheckpointLayout port;
+} XwaFlightWorldImage;
+
+/* Calculates one checksum per part. Returns 0 if the image doesn't have the
+ * expected layout. */
+int XwaFlightChecksum_Calculate(const XwaFlightWorldImage* image, uint32_t* parts);
 
 /* Call it when the clocks start. */
 void XwaFlightChecksum_Begin(void);

@@ -1,9 +1,7 @@
 #include "xwa_runtime/net/flight_checksum.h"
 
-#include "aeron/byte_order.h"
 #include "aeron/collision/hash.h"
 #include "aeron/log.h"
-#include "xwa/assets/object_type_info.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/object.h"
@@ -11,9 +9,8 @@
 #include "xwa/flight/yard.h"
 #include "xwa/net/net_packets.h"
 #include "xwa/net/net_session.h"
-#include "xwa_runtime/net/flight_checkpoint.h"
 #include "xwa_runtime/net/flight_packets.h"
-#include "xwa_runtime/runtime/world_state.h"
+#include "xwa_runtime/net/flight_resync.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -41,6 +38,8 @@ static const char* const s_partNames[PART_COUNT] = { "objects",     "mobile obje
 													 "mission",     "proving grounds", "timers and AI plans",
 													 "random seed", "players",         "craft extension",
 													 "port state" };
+
+typedef char checksum_parts_match[(int)PART_COUNT == (int)XWA_FLIGHT_CHECKSUM_PARTS ? 1 : -1];
 
 enum {
 	PACKET_SIZE = 8 + 4 * PART_COUNT,
@@ -75,35 +74,23 @@ static size_t XwaFlightChecksum_AddObjects(uint64_t* hashes, const uint8_t* imag
 	size_t at = 0;
 
 	for (uint32_t slot = 0; slot < g_regionObjectSlotEnd && at < end; ++slot) {
-		const uint16_t type = Aeron_ReadU16Le(image + at);
-		const uint8_t* mobile;
+		XwaWorldStateRecords records;
 
+		XwaWorldState_FindRecords(image + at, &records);
 		XwaFlightChecksum_Add(&hashes[PART_OBJECTS], image + at, 2);
-		at += 2;
-		if (type == OBJ_None)
-			continue;
-		XwaFlightChecksum_Add(&hashes[PART_OBJECTS], image + at, OBJECT_BYTES);
-		at += sizeof(FlightSerializedObjectRecord);
-		if (Aeron_ReadU32Le(image + at - 4) == 0)
-			continue;
-		mobile = image + at;
-		XwaFlightChecksum_Add(&hashes[PART_MOBILE_OBJECTS], mobile, MOBILE_OBJECT_BYTES);
-		at += sizeof(FlightSerializedMobileObject);
-		if ((g_objectTypes[type].recordFlags & 4u) == 0 &&
-			Aeron_ReadU32Le(mobile + offsetof(FlightSerializedMobileObject, pCraft)) != 0) {
-			XwaFlightChecksum_Add(&hashes[PART_CRAFT], image + at, CRAFT_BYTES);
-			at += sizeof(FlightSerializedCraftData);
-		}
-		if (Aeron_ReadU32Le(mobile + offsetof(FlightSerializedMobileObject, pWarheadGuidance)) != 0) {
-			XwaFlightChecksum_Add(&hashes[PART_WARHEADS], image + at,
+		if (records.object != NULL)
+			XwaFlightChecksum_Add(&hashes[PART_OBJECTS], records.object, OBJECT_BYTES);
+		if (records.mobile != NULL)
+			XwaFlightChecksum_Add(&hashes[PART_MOBILE_OBJECTS], records.mobile, MOBILE_OBJECT_BYTES);
+		if (records.craft != NULL)
+			XwaFlightChecksum_Add(&hashes[PART_CRAFT], records.craft, CRAFT_BYTES);
+		if (records.warhead != NULL)
+			XwaFlightChecksum_Add(&hashes[PART_WARHEADS], records.warhead,
 								  sizeof(FlightSerializedWarheadGuidanceState));
-			at += sizeof(FlightSerializedWarheadGuidanceState);
-		}
-		if (Aeron_ReadU32Le(mobile + offsetof(FlightSerializedMobileObject, pCharData)) != 0) {
-			XwaFlightChecksum_Add(&hashes[PART_CHARACTERS], image + at,
+		if (records.character != NULL)
+			XwaFlightChecksum_Add(&hashes[PART_CHARACTERS], records.character,
 								  sizeof(FlightSerializedMobileObjectCharData));
-			at += sizeof(FlightSerializedMobileObjectCharData);
-		}
+		at += records.size;
 	}
 	return at;
 }
@@ -114,17 +101,17 @@ static void XwaFlightChecksum_AddNext(uint64_t* hash, const uint8_t* image, size
 	*at += size;
 }
 
-/* Calculates the checksums of the world in g_worldStateBuffer. Returns 0 if
- * the image doesn't have the expected layout. */
-static int XwaFlightChecksum_Calculate(uint32_t* parts) {
-	const uint8_t* image = g_worldStateBuffer;
-	const XwaWorldStateSections* sections = &g_xwaWorldStateSections;
-	const XwaFlightCheckpointLayout* port = XwaFlightCheckpoint_Layout();
-	const size_t size = (size_t)g_worldStateSize;
+int XwaFlightChecksum_Calculate(const XwaFlightWorldImage* world, uint32_t* parts) {
+	const uint8_t* image = world->data;
+	const XwaWorldStateSections* sections = &world->sections;
+	const XwaFlightCheckpointLayout* port = &world->port;
 	uint64_t hashes[PART_COUNT] = { 0 };
 	size_t at;
 
-	if (port->start < sections->playersEnd || port->end != size)
+	if (sections->missionEnd < sections->objectsEnd || sections->playersEnd < sections->missionEnd ||
+		port->start < sections->playersEnd || port->explosionsStart < port->start ||
+		port->explosionsEnd < port->explosionsStart || port->end < port->explosionsEnd ||
+		port->end != world->size)
 		return 0;
 	at = XwaFlightChecksum_AddObjects(hashes, image, sections->objectsEnd);
 	if (at != sections->objectsEnd)
@@ -157,17 +144,20 @@ void XwaFlightChecksum_Begin(void) {
 }
 
 void XwaFlightChecksum_WorldSaved(void) {
+	const XwaFlightWorldImage image = { g_worldStateBuffer, (size_t)g_worldStateSize, g_xwaWorldStateSections,
+										*XwaFlightCheckpoint_Layout() };
 	uint32_t packet[PACKET_SIZE / 4];
 
 	if (g_serverTickTime % XWA_FLIGHT_CHECKSUM_TICKS != 0)
 		return;
-	if (!XwaFlightChecksum_Calculate(g_checksum.parts)) {
+	if (!XwaFlightChecksum_Calculate(&image, g_checksum.parts)) {
 		Aeron_LogError("xwa.network", "world image: unexpected layout at tick %d, no checksums",
 					   g_serverTickTime);
 		g_checksum.tick = -1;
 		return;
 	}
 	g_checksum.tick = g_serverTickTime;
+	XwaFlightResync_WorldCompared(g_checksum.tick, &image, g_checksum.parts);
 	packet[1] = (uint32_t)g_serverTickTime;
 	memcpy(&packet[2], g_checksum.parts, sizeof(g_checksum.parts));
 	if (NetSession_GetLocalPlayerId()) {
@@ -214,6 +204,8 @@ void XwaFlightChecksum_HandlePacket(int player, const uint32_t* packet, int size
 	if (different != g_checksum.different_parts[player])
 		XwaFlightChecksum_LogDifference(player, different);
 	g_checksum.different_parts[player] = different;
+	if (different && !NetSession_GetLocalPlayerId())
+		XwaFlightResync_Request(g_checksum.tick);
 }
 
 void XwaFlightChecksum_Counts(int* compared, int* different) {

@@ -14,6 +14,7 @@
 #include "xwa_runtime/net/flight_checksum.h"
 #include "xwa_runtime/net/flight_inputs.h"
 #include "xwa_runtime/net/flight_packets.h"
+#include "xwa_runtime/net/flight_resync.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 
 #include <string.h>
@@ -63,6 +64,7 @@ void XwaFlightFrame_Begin(void) {
 	memset(&g_frame, 0, sizeof(g_frame));
 	XwaFlightPackets_Begin();
 	XwaFlightChecksum_Begin();
+	XwaFlightResync_Begin();
 }
 
 static void XwaFlightFrame_StartBudget(void) {
@@ -251,6 +253,7 @@ static void XwaFlightFrame_Predict(void) {
 static XwaFlightFrameResult XwaFlightFrame_RunStages(void) {
 	g_inputTimestamp += (int)Time_GetFrameDelta();
 	XwaFlightPackets_SendInputs();
+	XwaFlightResync_Send();
 	/* An unfinished prediction ends before the next message is used.
 	 * Otherwise its steps are lost, and a slow computer needs longer until its
 	 * next picture. */

@@ -164,6 +164,28 @@ typedef struct FlightSerializedMissionStateBlock {
 } FlightSerializedMissionStateBlock;
 #pragma pack(pop)
 
+/* The records of one object slot in a world state: its type, and for a used
+   slot the object with its other records. NULL: the object doesn't have this
+   record. */
+typedef struct XwaWorldStateRecords {
+	const uint8_t* object;
+	const uint8_t* mobile;
+	const uint8_t* craft;
+	const uint8_t* warhead;
+	const uint8_t* character;
+	size_t size; /* of all records, with the type */
+} XwaWorldStateRecords;
+
+enum {
+	XWA_WORLD_STATE_RECORDS_MAXIMUM =
+		2 + sizeof(FlightSerializedObjectRecord) + sizeof(FlightSerializedMobileObject) +
+		sizeof(FlightSerializedCraftData) + sizeof(FlightSerializedWarheadGuidanceState) +
+		sizeof(FlightSerializedMobileObjectCharData)
+};
+
+/* `slot` is where the slot starts in the world state. */
+void XwaWorldState_FindRecords(const uint8_t* slot, XwaWorldStateRecords* records);
+
 /* The size of g_worldStateBuffer, for reading a film's world state. */
 extern size_t g_xwaWorldStateBufferCapacity;
 
