@@ -2010,7 +2010,13 @@ void FlightObject_UpdateSpecialBehavior(void) {
 	}
 
 	// ---- Phase 3: Death Star superlaser sequencing ----
+#ifdef XWA_MODERN
+	/* Going back to the confirmed world doesn't undo this state, so a predicted step must not
+	   change it. */
+	if (g_deathStarSuperlaserRegions[regionIdx].enabled && !g_flightSimSideEffectsSuppressed) {
+#else
 	if (g_deathStarSuperlaserRegions[regionIdx].enabled) {
+#endif
 		if (g_deathStarSuperlaserRegions[regionIdx].shotActive) {
 			int elapsed = g_gameTime - g_deathStarSuperlaserRegions[regionIdx].shotStartGameTime;
 			int warmupTicks = g_deathStarSuperlaserRegions[regionIdx].warmupTicks;
@@ -4850,7 +4856,7 @@ void Flight_StepSimToTime(int targetTimestamp) {
 				collide_collisions();
 #ifdef XWA_MODERN
 				/* Moves the articulated parts of the world: the
-				   local player's warheads bay, then the region's cargo clamps
+				   players' warheads bays, then the region's cargo clamps
 				   and hangar doors. */
 				XwaArticulation_StepWorld();
 #endif

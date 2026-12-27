@@ -1319,14 +1319,17 @@ int XwaArticulation_StepShuttleBlock(unsigned int objIdx, XwaArticulationShuttle
 	return 1;
 }
 
-/* The local player's warheads bay opens while warheads are armed. */
-static void Articulation_StepWarheadsBay(void) {
-	const int objIdx = g_players[g_localPlayer].objectIndex;
+/* A player's warheads bay opens while warheads are armed. The angle is part of
+   the craft, so all computers move it for every player. */
+static void Articulation_StepWarheadsBay(int playerIdx) {
+	const int objIdx = g_players[playerIdx].objectIndex;
 	ArticulationModel view;
 	const ArticulationModel* model;
 	CraftData* craft;
 
-	if (objIdx == 0xffff || (craft = Articulation_Craft((unsigned int)objIdx)) == NULL) {
+	/* This runs once per region. */
+	if (objIdx == 0xffff || g_objectTable[objIdx].regionIdx != regionIdx ||
+		(craft = Articulation_Craft((unsigned int)objIdx)) == NULL) {
 		return;
 	}
 	model = Articulation_Model((unsigned int)objIdx, &view);
@@ -1334,7 +1337,7 @@ static void Articulation_StepWarheadsBay(void) {
 		return;
 	}
 	Articulation_StepGroup(model, craft, XWA_ARTICULATION_GROUP_WARHEADS_BAY,
-						   g_players[g_localPlayer].selectedWeaponMode == 1,
+						   g_players[playerIdx].selectedWeaponMode == 1,
 						   Articulation_StepUnit(model, craft, ARTICULATION_CLOCK_WARHEADS_BAY));
 }
 
@@ -1514,7 +1517,9 @@ void XwaArticulation_StepWorld(void) {
 	if (g_objectTable == NULL) {
 		return;
 	}
-	Articulation_StepWarheadsBay();
+	for (int playerIdx = 0; playerIdx < g_flightPlayerCount; ++playerIdx) {
+		Articulation_StepWarheadsBay(playerIdx);
+	}
 	for (objIdx = g_activeRegionObjectSlotStart; objIdx < XwaCraftSlots_End(); ++objIdx) {
 		Articulation_StepCargoClamps(objIdx);
 	}

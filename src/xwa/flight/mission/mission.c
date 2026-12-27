@@ -3480,9 +3480,16 @@ void Mission_UpdateLogic(void) {
 						g_missionFlightRuntimeState.teamGoalStatus[teamIdx][TEAM_GOAL_SECONDARY] == 1) {
 						aggregateState = 0;
 					}
+#ifdef XWA_MODERN
+					/* In a tour mission, this also applies with several players. */
+					if ((g_flightPlayerCount == 1 || XwaCoop_IsTourSession()) &&
+						g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH &&
+						goalKind == TEAM_GOAL_SECONDARY && aggregateState == 1 &&
+#else
 					if (g_flightPlayerCount == 1 &&
 						g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH &&
 						goalKind == g_flightPlayerCount && aggregateState == g_flightPlayerCount &&
+#endif
 						g_missionFlightRuntimeState.teamGoalStatus[teamIdx][TEAM_GOAL_PRIMARY] == 1) {
 						g_missionFlightRuntimeState.teamGoalStatus[teamIdx][TEAM_GOAL_PRIMARY] = 2;
 					}
@@ -3524,6 +3531,16 @@ void Mission_UpdateLogic(void) {
 									g_players[g_localPlayer].playerIff == teamIdx) {
 									g_players[g_localPlayer].missionStats.missionScore += 250;
 								}
+#ifdef XWA_MODERN
+								if (g_flightPlayerCount > 1 && XwaCoop_IsTourSession()) {
+									for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
+										if (g_players[playerIdx].connectedFlag &&
+											g_players[playerIdx].playerIff == teamIdx) {
+											g_players[playerIdx].missionStats.missionScore += 250;
+										}
+									}
+								}
+#endif
 								g_missionFlightRuntimeState.globalPrimaryGoalStatus = 1;
 							} else if (goalKind == 2) {
 								g_missionFlightRuntimeState.globalBonusGoalStatus = 1;

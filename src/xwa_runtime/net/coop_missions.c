@@ -520,3 +520,22 @@ void XwaCoop_WatchNextRegion(int playerIdx) {
 		FlightLight_AddCurrentRegionBackdropLights();
 	}
 }
+
+void XwaCoop_SuperlaserOrigin(int region, int* x, int* y, int* z) {
+	if (!XwaCoop_InSession()) {
+		return;
+	}
+	*x = 0;
+	*y = 0;
+	*z = 0;
+	for (int i = 0; i < g_flightPlayerCount; ++i) {
+		const ObjectRecord* object = Coop_FlyingCraft(i);
+
+		if (object != NULL && object->regionIdx == region) {
+			*x = object->world_x;
+			*y = object->world_y;
+			*z = object->world_z;
+			return;
+		}
+	}
+}

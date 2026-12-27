@@ -51,6 +51,7 @@
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/turret_hardpoints.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/net/coop_missions.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 
 #include <stdio.h>
@@ -2539,7 +2540,13 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 		placement = campaignModeZero;
 	}
 
+#ifdef XWA_MODERN
+	/* The original doesn't save tour missions with several players, because it doesn't offer
+	   them. */
+	if (connectedHumans == 1 || (missionCategory < 2 && XwaCoop_IsTourSession())) {
+#else
 	if (connectedHumans == 1) {
+#endif
 		PilotMission* mission;
 		int playerTeam;
 		uint8_t primary;

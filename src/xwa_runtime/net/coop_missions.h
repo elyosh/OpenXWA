@@ -76,6 +76,10 @@ int XwaCoop_LandPlayer(int playerIdx, int mothershipObjIdx);
  * craft to the side by its player's number, so that players who jump together
  * don't collide. */
 void XwaCoop_SpreadArrival(int playerIdx, int objIdx);
+/* In a session, returns the point that the Death Star's superlaser beam starts
+ * from, before its own offset. The original uses the local player's camera,
+ * and all computers need the same point. */
+void XwaCoop_SuperlaserOrigin(int region, int* x, int* y, int* z);
 /* Moves the view of a player whose flight has ended to the next region that
  * has craft. */
 void XwaCoop_WatchNextRegion(int playerIdx);

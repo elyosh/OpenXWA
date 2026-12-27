@@ -35,6 +35,7 @@
 #include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/skins.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/net/coop_missions.h"
 #include "xwa_runtime/runtime/death_star_state.h"
 #include "xwa_runtime/timing/host_clock.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
@@ -5009,6 +5010,9 @@ void DeathStar_FireSuperlaser(void) {
 	savedTargetX = player->viewState.savedTargetX;
 	savedTargetY = player->viewState.savedTargetY;
 	savedTargetZ = player->viewState.savedTargetZ;
+#ifdef XWA_MODERN
+	XwaCoop_SuperlaserOrigin(regionIdx, &savedTargetX, &savedTargetY, &savedTargetZ);
+#endif
 
 	g_deathStarSuperlaserRegions[regionIdx].beamStartX =
 		savedTargetX + g_deathStarSuperlaserRegions[regionIdx].emitterOffsetX;
@@ -5077,12 +5081,18 @@ void DeathStar_FireSuperlaser(void) {
 	g_objectTable[laserObjIdx].mobj->sourceObjIdx = -1;
 	g_objectTable[laserObjIdx].mobj->sourceObjectType = OBJ_DeathStarFireTextureGroup6250_Sprite000;
 	g_objectTable[laserObjIdx].mobj->iff = 1;
+#ifdef XWA_MODERN
+	g_objectTable[laserObjIdx].world_x = g_deathStarSuperlaserRegions[regionIdx].beamStartX;
+	g_objectTable[laserObjIdx].world_y = g_deathStarSuperlaserRegions[regionIdx].beamStartY;
+	g_objectTable[laserObjIdx].world_z = g_deathStarSuperlaserRegions[regionIdx].beamStartZ;
+#else
 	g_objectTable[laserObjIdx].world_x = g_players[g_localPlayer].viewState.savedTargetX +
 										 g_deathStarSuperlaserRegions[regionIdx].emitterOffsetX;
 	g_objectTable[laserObjIdx].world_y = g_players[g_localPlayer].viewState.savedTargetY +
 										 g_deathStarSuperlaserRegions[regionIdx].emitterOffsetY;
 	g_objectTable[laserObjIdx].world_z = g_players[g_localPlayer].viewState.savedTargetZ +
 										 g_deathStarSuperlaserRegions[regionIdx].emitterOffsetZ;
+#endif
 	moveX = (int)(deltaX * 32767.0f);
 	moveY = (int)(deltaY * 32767.0f);
 	moveZ = (int)(deltaZ * 32767.0f);

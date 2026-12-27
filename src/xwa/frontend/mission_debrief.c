@@ -7,6 +7,7 @@
 #include "xwa_runtime/frontend/concourse_layout.h"
 #include "xwa_runtime/frontend/modal_dialogs.h"
 #include "xwa_runtime/models/craft_names.h"
+#include "xwa_runtime/net/coop_missions.h"
 #endif
 
 #include "xwa/assets/file_io.h"
@@ -268,6 +269,9 @@ int MissionDebrief_Update(int frameCounter) {
 		g_frontendLeftBarAnimState = 0;
 		FrontImage_SetSpriteFrame("leftbar1", 0);
 		FrontImage_SetSpriteFrame("leftbar2", 0);
+#ifdef XWA_MODERN
+		FrontImage_SetSpriteFrame("leftbar3", 0);
+#endif
 		g_frontendRightBarAnimState = 0;
 		if (g_pilotData.campaignMode) {
 			if (g_pilotData.skipMissionsRemaining &&
@@ -2102,7 +2106,12 @@ int MissionDebrief_DrawTabBar(void) {
 		showPlayerStats = 0;
 	}
 
+#ifdef XWA_MODERN
+	/* The original only has tour missions in single player, where the overview isn't shown. */
+	if ((g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER || XwaCoop_IsTourSession()) &&
+#else
 	if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER &&
+#endif
 		(g_pilotData.missionDirectoryId == 4 || g_pilotData.missionDirectoryId == 5)) {
 		if (g_missionOutcome != 1) {
 			showHints = 1;
@@ -3124,7 +3133,13 @@ int MissionDebrief_Prepare(void) {
 		if (completedTeamCount && completedTeamCount <= 1) {
 			outcome = g_pilotData.teamsStatistics[g_pilotData.team].isMissionCompleted != 0;
 		} else {
+#ifdef XWA_MODERN
+			/* Outcome 2 is for teams that play against each other. A lost tour mission is a
+			   defeat for all players. */
+			if (Net_GetPlayerCount() > 1 && !XwaCoop_IsTourSession()) {
+#else
 			if (Net_GetPlayerCount() > 1) {
+#endif
 				if (!g_frontendMission->header.missionType) {
 					outcome = g_pilotData.teamsStatistics[g_pilotData.team].missionTime ==
 								  g_pilotData.teamsStatistics[g_debriefSortedTeamIds[0]].missionTime &&

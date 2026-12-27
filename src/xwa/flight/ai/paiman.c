@@ -4494,11 +4494,21 @@ static char paiman_boardmaneuver(void) {
 				if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
 					uint16_t k;
 
+#ifdef XWA_MODERN
+					/* The original only repairs the local player's craft here. The mask is part of the
+					   craft, so all computers must change it for every player. */
+					{
+						int playerObjIdx;
+						int isRebelFighter;
+
+						playerObjIdx = g_players[g_objectTable[targetObjIdx].playerOwnerIdx].objectIndex;
+#else
 					if (g_objectTable[targetObjIdx].playerOwnerIdx == g_localPlayer) {
 						int playerObjIdx;
 						int isRebelFighter;
 
 						playerObjIdx = g_players[g_localPlayer].objectIndex;
+#endif
 						if (playerObjIdx != 0xffff) {
 							uint16_t objectType;
 
