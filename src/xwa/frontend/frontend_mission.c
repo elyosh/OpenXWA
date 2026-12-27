@@ -31,6 +31,7 @@
 #include "xwa_runtime/models/model_swaps.h"
 #include "xwa_runtime/models/object_profiles.h"
 #include "xwa_runtime/models/skins.h"
+#include "xwa_runtime/net/coop_missions.h"
 #include "xwa_runtime/runtime/fatal_error.h"
 #endif
 
@@ -848,6 +849,14 @@ int FrontendMission_LoadCurrentMissionData(void) {
 	File_Close(stream);
 	FrontendMission_Localize(g_frontendMission, &g_frontendBriefingContent, briefingTeamIndex,
 							 g_missionList[g_selectedMissionListIndex].fileName);
+#ifdef XWA_MODERN
+	if (g_frontendMission != NULL) {
+		g_frontendMission->flightGroupCount = (int16_t)XwaCoop_AddWingmen(
+			g_frontendMission->flightGroups, sizeof(g_frontendMission->flightGroups[0]),
+			g_frontendMission->flightGroupCount,
+			(int)(sizeof(g_frontendMission->flightGroups) / sizeof(g_frontendMission->flightGroups[0])));
+	}
+#endif
 	return 1;
 }
 
@@ -926,6 +935,10 @@ void FrontendMission_LoadFile(char* fileName) {
 	File_Close(stream);
 	FrontendMission_Localize(g_frontendMission, NULL, 0, g_missionList[g_selectedMissionListIndex].fileName);
 #ifdef XWA_MODERN
+	g_frontendMission->flightGroupCount = (int16_t)XwaCoop_AddWingmen(
+		g_frontendMission->flightGroups, sizeof(g_frontendMission->flightGroups[0]),
+		g_frontendMission->flightGroupCount,
+		(int)(sizeof(g_frontendMission->flightGroups) / sizeof(g_frontendMission->flightGroups[0])));
 	return 1;
 #endif
 }

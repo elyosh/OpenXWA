@@ -11,6 +11,7 @@
 #include "xwa_runtime/models/model_roles.h"
 #include "xwa_runtime/models/names.h"
 #include "xwa_runtime/models/opt_synth.h"
+#include "xwa_runtime/net/coop_missions.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -334,6 +335,7 @@ static int ObjectProfiles_CollectHidden(uint16_t objectType, int flightGroupIdx,
 	}
 
 	/* The flight group's profile. */
+	flightGroupIdx = XwaCoop_SourceFlightGroup(flightGroupIdx);
 	selected = flightGroupIdx >= 0 && flightGroupIdx < OBJECT_PROFILE_FLIGHT_GROUPS
 				   ? s_profiles[flightGroupIdx]
 				   : NULL;

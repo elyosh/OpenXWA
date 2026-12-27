@@ -16,6 +16,7 @@
 #include "xwa_runtime/models/hangars.h"
 #include "xwa_runtime/models/mission_file.h"
 #include "xwa_runtime/models/opt_synth.h"
+#include "xwa_runtime/net/coop_missions.h"
 #include "xwa_runtime/runtime/craft_slots.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
@@ -256,9 +257,9 @@ static const ArticulationModel* Articulation_Model(unsigned int objIdx, Articula
 	if (synth->articulationCount != 0) {
 		/* Hangar scene objects take a flight group past the mission's, which
 		   selects nothing. */
-		variant = g_objectTable[objIdx].flightGroupIdx < ARTICULATION_FLIGHT_GROUPS
-					  ? s_flightGroups[g_objectTable[objIdx].flightGroupIdx].variant
-					  : "";
+		const int fgIdx = XwaCoop_SourceFlightGroup(g_objectTable[objIdx].flightGroupIdx);
+
+		variant = fgIdx < ARTICULATION_FLIGHT_GROUPS ? s_flightGroups[fgIdx].variant : "";
 		view->articulations = Articulation_Merged(synth, variant, &view->articulationCount);
 	}
 	return view;
@@ -1694,7 +1695,8 @@ void XwaArticulation_InitMissionStart(unsigned int objIdx) {
 	const ArticulationModel* model = Articulation_Model(objIdx, &view);
 	CraftData* craft = Articulation_Craft(objIdx);
 	const unsigned int fgIdx =
-		craft != NULL ? g_objectTable[objIdx].flightGroupIdx : ARTICULATION_FLIGHT_GROUPS;
+		craft != NULL ? (unsigned int)XwaCoop_SourceFlightGroup(g_objectTable[objIdx].flightGroupIdx)
+					  : ARTICULATION_FLIGHT_GROUPS;
 
 	/* The start lines set the meshes at their angle;
 	   sFoilState stays as it is. */

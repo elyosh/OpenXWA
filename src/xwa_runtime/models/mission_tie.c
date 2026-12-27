@@ -7,6 +7,7 @@
 #include "xwa_runtime/models/skins.h"
 #include "xwa_runtime/models/warhead_pools.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/net/coop_missions.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -174,6 +175,7 @@ void XwaMissionTie_LoadMission(const char* missionPath, XwaFlightGroup* flightGr
 int XwaMissionTie_CraftMarkings(int flightGroupIdx, int craft) {
 	int index;
 
+	flightGroupIdx = XwaCoop_SourceFlightGroup(flightGroupIdx);
 	for (index = 0; index < s_craftMarkingCount; ++index) {
 		if (s_craftMarkings[index].flightGroup == flightGroupIdx && s_craftMarkings[index].craft == craft) {
 			return s_craftMarkings[index].markings;

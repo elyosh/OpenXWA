@@ -342,6 +342,13 @@ int Player_BindToAvailableCraft(unsigned int playerIdx, unsigned int previousObj
 	g_players[playerIdx].missileLockState = 0;
 	if (g_players[playerIdx].regionIndex != originalRegionIdx) {
 		g_players[playerIdx].currentTargetObjectIdx = 0xffffu;
+#ifdef XWA_MODERN
+		/* The original keeps the lights of the previous region. */
+		if (playerIdx == (unsigned int)g_localPlayer) {
+			FlightLight_ClearDirectionalLights();
+			FlightLight_AddCurrentRegionBackdropLights();
+		}
+#endif
 	}
 	selectedCraft->aiController.pendingPlanId = (uint8_t)pai_findplanbyname("nullpln");
 	selectedCraft->aiController.targetObjIdx = -1;

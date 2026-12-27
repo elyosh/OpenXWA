@@ -2,7 +2,15 @@
 #define XWA_RUNTIME_NET_COOP_MISSIONS_H
 
 /* Tour of Duty missions in a multiplayer session. The original game only
- * offers them in single player. */
+ * offers them in single player.
+ *
+ * Most of these missions have one player group. OpenXWA then adds copies of
+ * that group for the other players: the wingmen. A copy that no player takes
+ * never appears. */
+
+#include <stddef.h>
+
+struct XwaFlightGroup;
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,6 +37,35 @@ void XwaCoop_LoadSlotOptions(void);
  * put the player in the turret while the autopilot flies, and only this player
  * gets that. */
 int XwaCoop_IsFirstPlayer(int playerIdx);
+
+/* Adds the wingmen to a list of flight groups that has room for `capacity`
+ * groups, and returns the new number of groups. Nothing is added outside of a
+ * session, or when the mission already has several player groups. */
+int XwaCoop_AddWingmen(struct XwaFlightGroup* groups, size_t stride, int count, int capacity);
+/* Adds the wingmen to the mission that was loaded for the flight. Call this at
+ * every mission load, because it also forgets the previous mission's wingmen.
+ * It must run after the mod's flight-group values have been read, so that the
+ * wingmen get them too. */
+void XwaCoop_AddFlightWingmen(void);
+int XwaCoop_IsWingman(int flightGroupIdx);
+/* Returns the player group that a wingman was copied from, and any other
+ * group unchanged. Mods set some values by flight group, and a wingman uses
+ * those of the player group. */
+int XwaCoop_SourceFlightGroup(int flightGroupIdx);
+/* Call this when a wingman's craft is destroyed, before the flight group's
+ * next wave is started. Wingmen have no waves of their own, so that the AI
+ * doesn't get a craft when a player jumps out, lands or quits. */
+void XwaCoop_AllowNewCraft(int flightGroupIdx);
+/* Returns the region where the next craft of this flight group appears.
+ * `missionRegion` is the region that the mission gives. */
+int XwaCoop_SpawnRegion(int flightGroupIdx, int missionRegion);
+/* Changes the start point of the wingman that is about to be created. At the
+ * start of the mission, it is near the player group's start point. Later, it
+ * is behind the first player's craft. */
+void XwaCoop_PlaceWingman(int missionRunning);
+/* Returns 1 if this team's mission depends on a player who is no longer
+ * flying. With wingmen, that is the player who has the mission's own slot. */
+int XwaCoop_IsLeaderLost(int team);
 
 #ifdef __cplusplus
 }

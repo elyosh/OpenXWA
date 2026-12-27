@@ -3493,6 +3493,12 @@ void Mission_UpdateLogic(void) {
 						aggregateState = 0;
 					}
 
+#ifdef XWA_MODERN
+					if (goalKind == 0 && aggregateState != 1 && XwaCoop_IsLeaderLost(teamIdx)) {
+						aggregateState = 2;
+					}
+#endif
+
 					oldStatus = g_missionFlightRuntimeState.teamGoalStatus[teamIdx][goalKind];
 					if (oldStatus != aggregateState && aggregateState != 0 && oldStatus != 1 &&
 						!g_missionHeader.body.goalsUnimportant) {
@@ -4367,6 +4373,9 @@ void Mission_ProcessFlightGroupWaveCompletion(uint16_t flightGroupIdx) {
 		spawnRegion = g_missionFlightGroups[flightGroupIdx].fg.missionPointRegions[XWA_FG_POINT_START_2];
 	else
 		spawnRegion = g_missionFlightGroups[flightGroupIdx].fg.missionPointRegions[XWA_FG_POINT_START_1];
+#ifdef XWA_MODERN
+	spawnRegion = XwaCoop_SpawnRegion(flightGroupIdx, spawnRegion);
+#endif
 	Mission_SetActiveRegionObjectRanges(spawnRegion);
 
 	start = g_activeRegionObjectSlotStart;
@@ -5534,6 +5543,9 @@ short Mission_SpawnFlightGroupWaveCraft(uint16_t instanceFilter) {
 				g_spawnPitch = 0x4000;
 			}
 		}
+#ifdef XWA_MODERN
+		XwaCoop_PlaceWingman(missionRunning);
+#endif
 
 		// Arrival method 2: orient toward the mothership and, if it lives in a
 		// different active region, switch to that region (after confirming the
@@ -7775,6 +7787,7 @@ uint16_t Mission_Init(char* fileName) {
 	XwaCraftNames_Apply();
 	XwaHeadlights_LoadMission(fileName);
 	XwaMissionSounds_LoadMission(fileName);
+	XwaCoop_AddFlightWingmen();
 #endif
 
 	if (g_pilotData.campaignMode) {

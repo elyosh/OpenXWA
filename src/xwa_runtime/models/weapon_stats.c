@@ -13,6 +13,7 @@
 #include "xwa_runtime/models/model_settings.h"
 #include "xwa_runtime/models/names.h"
 #include "xwa_runtime/models/units.h"
+#include "xwa_runtime/net/coop_missions.h"
 
 #include <ctype.h>
 #include <stdint.h>
@@ -762,9 +763,10 @@ static const WeaponStatsProfile* WeaponStats_FindProfile(const WeaponStatsSet* s
 static void WeaponStats_Profiles(unsigned int objectType, int fgIdx, int group,
 								 const WeaponStatsProfile** model, const WeaponStatsProfile** global) {
 	const WeaponStatsSet* set = WeaponStats_Model(objectType);
-	const char* name =
-		fgIdx >= 0 && fgIdx < WEAPON_STATS_FLIGHT_GROUPS ? s_flightGroupProfiles[fgIdx][group] : "";
+	const char* name;
 
+	fgIdx = XwaCoop_SourceFlightGroup(fgIdx);
+	name = fgIdx >= 0 && fgIdx < WEAPON_STATS_FLIGHT_GROUPS ? s_flightGroupProfiles[fgIdx][group] : "";
 	*model = WeaponStats_FindProfile(set, name, group);
 	*global = WeaponStats_FindProfile(&s_defaults, name, group);
 	if (name[0] != '\0' && *model == NULL && *global == NULL &&
