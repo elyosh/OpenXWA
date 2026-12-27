@@ -24,9 +24,9 @@ void XwaCameraMotion_Init(void);
 /* Whether the feature is on. */
 int XwaCameraMotion_Enabled(void);
 
-/* Updates the lag. Called at the start of each camera update. It only
-   follows the local player, and does nothing for the other players. */
-void XwaCameraMotion_Update(int playerIdx);
+/* Updates the lag. Call it only once per picture, because the game time goes
+   back between two pictures in multiplayer. */
+void XwaCameraMotion_Update(void);
 
 /* The exterior camera's extra pitch and yaw, in Q16 units, for
    FVIEW_BuildCameraOrient. They turn the camera toward where the craft was

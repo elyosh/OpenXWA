@@ -662,7 +662,6 @@ void FlightView_UpdatePlayerCamera(int playerIdx) {
 	int16_t exteriorYawQ16;
 
 	XwaSnapshotCamera_BeginUpdate(playerIdx);
-	XwaCameraMotion_Update(playerIdx);
 #endif
 	if (g_players[playerIdx].mapCameraState) {
 		FlightMap_UpdateCamera(playerIdx);

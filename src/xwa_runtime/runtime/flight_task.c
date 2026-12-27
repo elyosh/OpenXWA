@@ -60,6 +60,7 @@
 #include "xwa/util/memory.h"
 #include "xwa/util/random.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/camera/camera_motion.h"
 #include "xwa_runtime/config/game_config_load.h"
 #include "xwa_runtime/frontend/frontend_fonts.h"
 #include "xwa_runtime/models/articulation.h"
@@ -840,6 +841,7 @@ static void XwaFlightTask_RenderFrameAndAudio(const XwaFlightTaskLoopTiming* tim
 	/* While classic rendering is suppressed, nothing shows this frame, so the
 	   back-buffer clear in it can wait (AeronDx5_SetClassicFlightFrameActive). */
 	XwaPort_SetClassicFlightFrameActive(1);
+	XwaCameraMotion_Update();
 	if (g_inHangarReady) {
 		Hangar_RenderReadyScreen();
 	} else {
@@ -1917,6 +1919,7 @@ static void XwaFlightTask_TickPhases(int now) {
 				ForceFeedback_EnableEffects();
 				Flight_UpdateFighterWarnings(1);
 				g_renderFlags = 31;
+				XwaCameraMotion_Update();
 				FlightView_RenderStartupFrame();
 				XwaFlightTask_Log("startup-frame-rendered");
 				NetSession_StubReturnTrue();
