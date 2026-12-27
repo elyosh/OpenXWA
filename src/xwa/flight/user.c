@@ -3256,7 +3256,15 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 								}
 							}
 						} else {
+#ifdef XWA_MODERN
+							/* The hangar scene is only for the local player, so it isn't shown in a
+							   session. */
+							if (!g_players[playerIdx].hasCheckpointFlag &&
+								!XwaCoop_LandPlayer((int)playerIdx,
+													(uint16_t)g_players[playerIdx].pendingActionParam)) {
+#else
 							if (!g_players[playerIdx].hasCheckpointFlag) {
+#endif
 								if (g_filmPlaybackMode && g_filmOverlayActive == 1) {
 									Hud_SetHudViewState(g_players[g_localPlayer].viewState.hudStateLive,
 														g_localPlayer);
@@ -4706,6 +4714,10 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 							} else {
 								g_players[playerIdx].mapCameraState = (uint8_t)oldMapCameraState;
 							}
+#ifdef XWA_MODERN
+						} else {
+							XwaCoop_WatchNextRegion((int)playerIdx);
+#endif
 						}
 					} else {
 						uint16_t mapTargetObjIdx;

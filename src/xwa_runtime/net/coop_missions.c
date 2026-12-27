@@ -3,10 +3,14 @@
 #include "xwa/assets/model_def.h"
 #include "xwa/assets/object_type.h"
 #include "xwa/assets/object_type_info.h"
+#include "xwa/audio/fsfx.h"
 #include "xwa/flight/flight.h"
+#include "xwa/flight/flight_light.h"
+#include "xwa/flight/hud/hud.h"
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
+#include "xwa/flight/user.h"
 #include "xwa/frontend/frontend_mission_session.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/render/renderer.h"
@@ -27,6 +31,10 @@
 #define COOP_NEW_CRAFT_FIRST_ROW 4
 /* Enough to get past the largest stations, about 2.5 km. */
 #define COOP_PLACE_ROWS 20
+
+/* The outcomes of Mission_RecordCraftOutcome for a craft that has landed. */
+#define COOP_OUTCOME_LANDED 18
+#define COOP_OUTCOME_LANDED_ON_ALTERNATE 19
 
 /* The mission's own player group, and the wingmen added after its groups. The
  * count is 0 when the mission has no wingmen. */
@@ -393,4 +401,122 @@ int XwaCoop_IsLeaderLost(int team) {
 	}
 	leader = g_missionFlightGroups[s_sourceGroup].playerOwnerIdx;
 	return leader >= 0 && g_players[leader].connectedFlag != 1;
+}
+
+int XwaCoop_LandPlayer(int playerIdx, int mothershipObjIdx) {
+	PlayerData* player = &g_players[playerIdx];
+	const int objIdx = player->objectIndex;
+	const int flightGroupIdx = player->boundFlightGroupIdx;
+	const XwaFlightGroup* group = &g_missionFlightGroups[flightGroupIdx].fg;
+	const int gunner = Player_FindLinkedGunnerForFlightGroup(playerIdx);
+	CraftData* craft;
+	uint16_t modelIndex;
+
+	if (!XwaCoop_InSession()) {
+		return 0;
+	}
+	if (objIdx == 0xFFFF || g_objectTable[objIdx].objectType == OBJ_None) {
+		return 1;
+	}
+	craft = g_objectTable[objIdx].mobj->pCraft;
+	Player_ReleaseCarriedObject((unsigned int)playerIdx);
+	Mission_RecordCraftOutcome((uint16_t)objIdx, (uint16_t)flightGroupIdx,
+							   g_objectTable[mothershipObjIdx].flightGroupIdx == group->departureMothership
+								   ? COOP_OUTCOME_LANDED
+								   : COOP_OUTCOME_LANDED_ON_ALTERNATE);
+	modelIndex = (uint16_t)GetModelDefIndexFromType(g_objectTable[objIdx].objectType);
+	/* The points are the same as for a jump out of the mission. */
+	if (g_missionHeader.body.missionType != XWA_MISSION_TYPE_QUICK_START &&
+		g_playerFlightGroupWaveMode == 1 && group->numberOfWaves != 99 && modelIndex != 0xFFFF) {
+		player->missionStats.missionScore += g_modelDefs[modelIndex].craftPointValue;
+	}
+	fsfx_UpdateBeamSystemLoop(0, (unsigned int)playerIdx);
+	if (playerIdx == g_localPlayer) {
+		fsfx_UpdateIncomingMissileWarning(0);
+	}
+	g_objectTable[objIdx].objectType = OBJ_None;
+	Player_SaveCraftSettings(playerIdx);
+	Craft_ClearEffectiveAiObjectLink(craft);
+	Mission_ProcessFlightGroupWaveCompletion(flightGroupIdx);
+	if (Player_BindToAvailableCraft((unsigned int)playerIdx, 0xFFFFu, 0, 0) == 0) {
+		if (playerIdx == g_localPlayer) {
+			msg_emitLocalPlayerCraftMessage(MSG_PREVIOUS_ENTERED_HANGAR);
+		}
+		return 1;
+	}
+	Player_EndFlightParticipation(playerIdx);
+	Player_EmitRemotePlayerDepartedMessages((unsigned int)playerIdx);
+	if (gunner != -1) {
+		Player_EndFlightParticipation(gunner);
+		Player_EmitRemotePlayerDepartedMessages((unsigned int)gunner);
+	}
+	return 1;
+}
+
+void XwaCoop_SpreadArrival(int playerIdx, int objIdx) {
+	ObjectRecord* object = &g_objectTable[objIdx];
+	/* 0, 1, -1, 2, -2 and so on */
+	const int column = (playerIdx & 1) != 0 ? (playerIdx + 1) / 2 : -(playerIdx / 2);
+	const int side = column * COOP_PLACE_STEP;
+
+	if (!XwaCoop_InSession()) {
+		return;
+	}
+	object->world_x += Math_MulQ15(g_fviewSideX_Q15, side);
+	object->world_y += Math_MulQ15(g_fviewSideY_Q15, side);
+	object->world_z += Math_MulQ15(g_fviewSideZ_Q15, side);
+	object->mobj->prevWorldX = object->world_x;
+	object->mobj->prevWorldY = object->world_y;
+	object->mobj->prevWorldZ = object->world_z;
+}
+
+static int Coop_RegionHasCraft(int region) {
+	for (uint32_t slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
+		const ObjectRecord* object = &g_objectTable[slot];
+
+		if (object->objectType != OBJ_None && object->genusId != GENUS_Explosion &&
+			object->regionIdx == region && object->mobj != NULL && object->mobj->pCraft != NULL) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+void XwaCoop_WatchNextRegion(int playerIdx) {
+	PlayerData* player = &g_players[playerIdx];
+	/* The last region is the hangar's. */
+	const int regionCount = g_missionRegionCount - 1;
+	int region = player->regionIndex;
+
+	if (!XwaCoop_InSession() || region >= regionCount) {
+		return;
+	}
+	/* Some missions leave a region between two others empty. */
+	do {
+		region = (region + 1) % regionCount;
+	} while (region != player->regionIndex && !Coop_RegionHasCraft(region));
+	if (region == player->regionIndex) {
+		return;
+	}
+	player->regionIndex = (uint8_t)region;
+	player->currentTargetObjectIdx = 0xFFFF;
+	player->viewState.cameraFocusObjIdx = 0xFFFF;
+	player->viewState.aimTargetIdx = 0xFFFF;
+	player->viewState.savedTargetX = 0;
+	player->viewState.savedTargetY = 0;
+	player->viewState.savedTargetZ = 0x40000;
+	player->viewState.cameraDistance = 0x40000;
+	for (int i = 0; i < g_flightPlayerCount; ++i) {
+		const ObjectRecord* object = Coop_FlyingCraft(i);
+
+		if (object != NULL && object->regionIdx == player->regionIndex) {
+			player->viewState.savedTargetX = object->world_x;
+			player->viewState.savedTargetY = object->world_y;
+			break;
+		}
+	}
+	if (playerIdx == g_localPlayer) {
+		FlightLight_ClearDirectionalLights();
+		FlightLight_AddCurrentRegionBackdropLights();
+	}
 }

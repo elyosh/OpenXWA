@@ -67,6 +67,19 @@ void XwaCoop_PlaceWingman(int missionRunning);
  * flying. With wingmen, that is the player who has the mission's own slot. */
 int XwaCoop_IsLeaderLost(int team);
 
+/* Ends the flight of the craft that this player has landed on a mothership, as
+ * X-Wing vs. TIE Fighter does. The player gets the next craft of the flight
+ * group. Without one, the player watches the others. Returns 0 outside of a
+ * session, where the player enters the hangar. */
+int XwaCoop_LandPlayer(int playerIdx, int mothershipObjIdx);
+/* All craft that jump to a region arrive at the same point. This moves the
+ * craft to the side by its player's number, so that players who jump together
+ * don't collide. */
+void XwaCoop_SpreadArrival(int playerIdx, int objIdx);
+/* Moves the view of a player whose flight has ended to the next region that
+ * has craft. */
+void XwaCoop_WatchNextRegion(int playerIdx);
+
 #ifdef __cplusplus
 }
 #endif

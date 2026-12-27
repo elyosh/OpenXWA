@@ -63,6 +63,7 @@
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/stats_profiles.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/net/coop_missions.h"
 #include "xwa_runtime/runtime/craft_slots.h"
 #include "xwa_runtime/runtime/death_star_state.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
@@ -3373,7 +3374,13 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 
 	switch (g_players[playerIdx].hyperspacePhase) {
 		case PLAYER_HYPERSPACE_OUTBOUND:
+#ifdef XWA_MODERN
+			/* The effects below are only for the local player. When another player jumps at
+			   about the same time, they must not start again. */
+			if (playerIdx == (unsigned int)g_localPlayer && g_hyperspaceFxPhaseLatch != 2) {
+#else
 			if (g_hyperspaceFxPhaseLatch != 2) {
+#endif
 				g_hyperspaceFxPhaseLatch = 2;
 				if (playerIdx == (unsigned int)g_localPlayer) {
 					int li;
@@ -3510,7 +3517,11 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 			return;
 
 		case PLAYER_HYPERSPACE_INBOUND:
+#ifdef XWA_MODERN
+			if (playerIdx == (unsigned int)g_localPlayer && g_hyperspaceFxPhaseLatch != 3) {
+#else
 			if (g_hyperspaceFxPhaseLatch != 3) {
+#endif
 				g_hyperspaceFxPhaseLatch = 3;
 				if (playerIdx == (unsigned int)g_localPlayer) {
 					int li;
@@ -3615,7 +3626,11 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 			break;
 
 		case PLAYER_HYPERSPACE_REGION_TRANSFER:
+#ifdef XWA_MODERN
+			if (playerIdx == (unsigned int)g_localPlayer && g_hyperspaceFxPhaseLatch != 4) {
+#else
 			if (g_hyperspaceFxPhaseLatch != 4) {
+#endif
 				g_hyperspaceFxPhaseLatch = 4;
 				if (playerIdx == (unsigned int)g_localPlayer && g_players[g_localPlayer].iff == 1)
 					Sound_StopOldestInstance(g_sfxIds[115]);
@@ -3701,6 +3716,9 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 										 &g_objectTable[newSlot]);
 					FVIEW_calcrotateorient(g_objectTable[newSlot].roll, g_objectTable[newSlot].angleD,
 										   &g_objectTable[newSlot]);
+#ifdef XWA_MODERN
+					XwaCoop_SpreadArrival((int)playerIdx, (int)newSlot);
+#endif
 					g_objectTable[oldObjIdx].objectType = OBJ_None;
 
 					g_players[playerIdx].objectIndex = newSlot;
@@ -3719,6 +3737,11 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 					}
 
 					// Move any carried object into the target region alongside it.
+#ifdef XWA_MODERN
+					/* The original uses the craft that was processed or drawn last, which isn't the
+					   same on all computers. */
+					g_curCraft = craft;
+#endif
 					if (g_curCraft->carriedObjectIndex != 0xFFFF) {
 						unsigned int carrySlot = g_activeRegionObjectSlotStart;
 						while (carrySlot < g_activeRegionCraftObjectSlotEnd &&
