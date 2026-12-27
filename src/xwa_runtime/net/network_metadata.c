@@ -5,6 +5,8 @@
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/net/frontend_net.h"
 #include "xwa/net/net.h"
+#include "xwa_runtime/net/mod_checksum.h"
+#include "xwa_runtime/runtime/port.h"
 #include <string.h>
 
 static const uint16_t g_windows1252[32] = { 0x20ac, 0,      0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021,
@@ -96,6 +98,25 @@ static void XwaNetworkMetadata_Add(XwaNetworkMetadata* out, const NetPlayerInfo*
 	++out->room.players;
 }
 
+/* The lobby server accepts no control characters, and at most 63 bytes. */
+static void XwaNetworkMetadata_ModName(char* out, size_t capacity, const char* name) {
+	size_t written = 0;
+	while (*name) {
+		const uint8_t* source = (const uint8_t*)name;
+		size_t bytes = source[0] < 0xc0 ? 1 : source[0] < 0xe0 ? 2 : source[0] < 0xf0 ? 3 : 4;
+		const int control = source[0] < 32 || source[0] == 127 ||
+							(source[0] == 0xc2 && source[1] >= 0x80 && source[1] < 0xa0);
+		if (!control && written + bytes >= capacity)
+			break;
+		while (bytes-- && *name) {
+			if (!control)
+				out[written++] = *name;
+			++name;
+		}
+	}
+	out[written] = 0;
+}
+
 void XwaNetworkMetadata_Build(XwaNetworkMetadata* out, int accepting) {
 	memset(out, 0, sizeof(*out));
 	out->room.max_players = 8;
@@ -104,6 +125,9 @@ void XwaNetworkMetadata_Build(XwaNetworkMetadata* out, int accepting) {
 							  sizeof(g_frontState.netSessionName));
 	if (!out->room.name[0])
 		strcpy(out->room.name, "Internet game.");
+	out->room.mod.present = 1;
+	XwaNetworkMetadata_ModName(out->room.mod.name, sizeof(out->room.mod.name), XwaPort_ModName());
+	strcpy(out->room.mod.checksum, XwaModChecksum_Running());
 	int directory = g_pilotData.missionDirectoryId;
 	if ((unsigned)directory < 6 && g_pilotData.missionDescriptionIds[directory] >= 0) {
 		out->room.mission.present = 1;

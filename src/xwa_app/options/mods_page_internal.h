@@ -149,6 +149,10 @@ typedef struct XwaModsPage {
 	size_t mod_next;          /* the mod that the next start uses: mod_chosen, or the original game */
 	size_t mod_running;       /* the mod in use */
 	size_t mod_selected;
+	/* The name of the mod `mod_labelled`, with the start of its checksum
+	   (XwaModChecksum_Label). */
+	size_t mod_labelled;
+	char mod_label[256 + 8];
 	int mods_scanned;
 	char mods_message[512];
 	char mods_folder_message[512];             /* why the mods folder field isn't used */

@@ -6,6 +6,7 @@
 #include "mod_update.h"
 #include "options/mods_page_internal.h"
 #include "options/options_window.h"
+#include "xwa_runtime/net/mod_checksum.h"
 #include "xwa_runtime/runtime/port.h"
 
 #include <math.h>
@@ -197,6 +198,7 @@ static void scan_mods(void) {
 	p->mod_chosen = SIZE_MAX;
 	p->mod_next = SIZE_MAX;
 	p->mod_running = SIZE_MAX;
+	p->mod_labelled = SIZE_MAX;
 	p->mods_notice[0] = '\0';
 	p->mods_scanned = 1;
 	/* A mod outside the mods folder is listed too: the --mod folder, or else
@@ -383,6 +385,28 @@ static void finish_delete(void) {
 	p->checked = 0;
 }
 
+/* The name of the selected mod. A mod that can be played also shows the start
+   of its checksum, as in the list of multiplayer games. The files of the mod
+   are read once, when it is selected. */
+static const char* selected_label(void) {
+	XwaModsPage* p = &g_xwaModsPage;
+	const XwaModEntry* entry = &p->mods.entries[p->mod_selected];
+	char checksum[XWA_MOD_CHECKSUM_SIZE];
+
+	if (!entry->path[0] || entry->state != XWA_MOD_READY)
+		return entry->name;
+	if (p->mod_labelled != p->mod_selected) {
+		p->mod_labelled = p->mod_selected;
+		if (p->mod_selected == p->mod_running)
+			XwaModChecksum_Label(p->mod_label, sizeof p->mod_label, entry->name, XwaModChecksum_Running());
+		else if (XwaModChecksum_Folder(entry->path, checksum))
+			XwaModChecksum_Label(p->mod_label, sizeof p->mod_label, entry->name, checksum);
+		else
+			snprintf(p->mod_label, sizeof p->mod_label, "%s", entry->name);
+	}
+	return p->mod_label;
+}
+
 static void draw_list(void) {
 	XwaModsPage* p = &g_xwaModsPage;
 	AeronUiContext* ui = p->ui;
@@ -418,7 +442,7 @@ static void draw_list(void) {
 	if (selected) {
 		char text[XWA_MODS_PATH_CAP + 64];
 		const char* advice = XwaModList_Advice(selected, XWA_MOD_ADVICE_MODS_TAB);
-		AeronUi_Label(ui, selected->name);
+		AeronUi_Label(ui, selected_label());
 		if (folder[0]) {
 			snprintf(text, sizeof text, "Folder: %s", folder);
 			AeronUi_Help(ui, text);
