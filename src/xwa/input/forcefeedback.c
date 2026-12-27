@@ -899,20 +899,21 @@ uint8_t ForceFeedback_SetStrength(unsigned int strength) {
 unsigned int ForceFeedback_GetStrength(void) { return g_forceFeedbackStrength; }
 
 // FUNCTION: XWA 0x436DB0
-int ForceFeedback_SetCenteringStrength(unsigned int centerStrength) {
+void ForceFeedback_SetCenteringStrength(unsigned int centerStrength) {
 	DIEFFECT eff;
 	DICONDITION cond[2];
 	unsigned int coefficient;
 	HRESULT hr;
 
 	if (!g_forceFeedbackDevice || !g_forceFeedbackEffectsEnabled || !g_forceFeedbackStrength) {
-		return (int)(intptr_t)g_forceFeedbackDevice;
+		return;
 	}
 
 	g_gameConfig.ffCenter = (uint8_t)(centerStrength / 1250u);
 	g_forceFeedbackCenterStrength = centerStrength;
 	coefficient = centerStrength ? centerStrength : 1;
 
+	memset(cond, 0, sizeof(cond));
 	cond[0].lOffset = 0;
 	cond[0].lPositiveCoefficient = coefficient;
 	cond[0].lNegativeCoefficient = coefficient;
@@ -928,7 +929,7 @@ int ForceFeedback_SetCenteringStrength(unsigned int centerStrength) {
 
 	ForceFeedback_StopEffect(0);
 	if (!g_forceFeedbackDevice) {
-		return (int)(intptr_t)g_forceFeedbackEffects[0].effect;
+		return;
 	}
 	if (g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[0].effect && g_forceFeedbackStrength) {
 		hr = g_forceFeedbackEffects[0].effect->lpVtbl->SetParameters(g_forceFeedbackEffects[0].effect, &eff,
@@ -939,7 +940,6 @@ int ForceFeedback_SetCenteringStrength(unsigned int centerStrength) {
 		}
 	}
 	ForceFeedback_StartEffect(0);
-	return (int)(intptr_t)g_forceFeedbackEffects[0].effect;
 }
 
 // FUNCTION: XWA 0x436F50
@@ -960,12 +960,11 @@ void ForceFeedback_StopAllEffects(void) {
 }
 
 // FUNCTION: XWA 0x437010
-int ForceFeedback_EnableEffects(void) {
+void ForceFeedback_EnableEffects(void) {
 	if (g_forceFeedbackDevice && g_forceFeedbackStrength) {
 		g_forceFeedbackEffectsEnabled = 1;
-		return ForceFeedback_SetCenteringStrength(g_forceFeedbackCenterStrength);
+		ForceFeedback_SetCenteringStrength(g_forceFeedbackCenterStrength);
 	}
-	return (int)(intptr_t)g_forceFeedbackDevice;
 }
 
 // FUNCTION: XWA 0x437040
