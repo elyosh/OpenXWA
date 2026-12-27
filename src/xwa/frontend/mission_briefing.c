@@ -796,8 +796,19 @@ int MissionBriefing_PlayTextBlockVoice(int textBlockIndex) {
 	char separator;
 	char waveId[12];
 
+#ifdef XWA_MODERN
+	battleNumber = -1;
+	missionNumber = -1;
+#endif
 	sscanf(g_missionList[g_selectedMissionListIndex].fileName, "%d%c%d%c%d", &missionPrefix, &separator,
 		   &battleNumber, &separator, &missionNumber);
+#ifdef XWA_MODERN
+	/* A file name such as 8YARDA.TIE doesn't have these numbers. The original game doesn't check them here,
+	   and can write past the end of waveId. */
+	if ((unsigned int)battleNumber > 99u || (unsigned int)missionNumber > 99u) {
+		return 0;
+	}
+#endif
 	sprintf(waveId, "%2d%2d%2d", battleNumber, missionNumber, textBlockIndex + 1);
 	if (waveId[0] == ' ') {
 		waveId[0] = '0';
