@@ -362,7 +362,7 @@ int FrontImage_FlicChunkDeltaFlc(XwaFile* stream, const FlicChunkHeader* chunkHe
 }
 
 // FUNCTION: XWA 0x574A20
-static int FrontImage_FlicChunkDeltaFli(XwaFile* stream, const unsigned char* chunkHeader,
+static int FrontImage_FlicChunkDeltaFli(XwaFile* stream, const FlicChunkHeader* chunkHeader,
 										ImageResource* image) {
 	unsigned char* pixels = image->pixels;
 	uint16_t firstLine;

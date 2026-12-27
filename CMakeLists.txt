@@ -22,7 +22,8 @@ endif()
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     # GCC before 14 only warns about these.
     add_compile_options($<$<COMPILE_LANGUAGE:C>:-Werror=implicit-function-declaration>
-                        $<$<COMPILE_LANGUAGE:C>:-Werror=int-conversion>)
+                        $<$<COMPILE_LANGUAGE:C>:-Werror=int-conversion>
+                        $<$<COMPILE_LANGUAGE:C>:-Werror=incompatible-pointer-types>)
 endif()
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT APPLE AND NOT WIN32)
     # A section per function and variable, so that the linker of the tools
