@@ -1,6 +1,7 @@
 #include "xwa_runtime/runtime/proximity_targets.h"
 
 #include "xwa/flight/object/object.h"
+#include "xwa_runtime/net/coop_missions.h"
 
 #include <stddef.h>
 
@@ -23,7 +24,7 @@ const uint16_t* XwaProximityTargets_Find(uint32_t base, uint32_t end, uint8_t ta
 		for (slot = base; slot < end && s_targetCount < XWA_MAX_OBJECTS; ++slot) {
 			const ObjectRecord* object = &g_objectTable[slot];
 
-			if (object->objectType != 0 && object->flightGroupIdx == targetFgIdx &&
+			if (object->objectType != 0 && XwaCoop_SourceFlightGroup(object->flightGroupIdx) == targetFgIdx &&
 				(!craftOnly || (object->mobj != NULL && object->mobj->pCraft != NULL))) {
 				s_targets[s_targetCount++] = (uint16_t)slot;
 			}

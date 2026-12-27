@@ -46,6 +46,26 @@
 /* The destination of a jump that leaves the mission, instead of a region. */
 #define COOP_JUMP_LEAVES_MISSION 4
 
+/* These are the numbers of the conditions in the mission files. */
+enum {
+	COOP_CONDITION_ATTACKED = 3,
+	COOP_CONDITION_INSPECTED = 5,
+	COOP_CONDITION_BOARDED = 6,
+	COOP_CONDITION_DOCKED = 7,
+	COOP_CONDITION_DISABLED = 8,
+	COOP_CONDITION_SHIELDS_DEPLETED = 21,
+	COOP_CONDITION_HULL_DAMAGE_50 = 22,
+	COOP_CONDITION_NO_WARHEADS = 23,
+	COOP_CONDITION_SYSTEM_DAMAGED = 24,
+	COOP_CONDITION_DOCKING_STARTED = 32,
+	COOP_CONDITION_SHIELDS_BELOW_50 = 34,
+	COOP_CONDITION_SHIELDS_BELOW_25 = 35,
+	COOP_CONDITION_HULL_DAMAGE_25 = 36,
+	COOP_CONDITION_HULL_DAMAGE_75 = 37,
+	COOP_CONDITION_ARRIVED_IN_REGION = 47,
+	COOP_CONDITION_LEFT_REGION = 48,
+};
+
 /* s_sourceGroup is the mission's own player group. The groups of the added
  * players come after the mission's groups. Their count is 0 when none were
  * added. */
@@ -196,8 +216,8 @@ static void Coop_MakeAddedGroup(XwaFlightGroup* group, const XwaFlightGroup* sou
 	group->missionPoints[XWA_FG_POINT_START_2].enabled = 0;
 
 	/* This difficulty never lets a group arrive on its own. Only a player's
-	 * group is created then, and the mission's triggers and goals ignore it,
-	 * so the mission doesn't fail when an added player loses their craft. */
+	 * group is created then, and the mission doesn't count it as one of its
+	 * groups. */
 	group->arrivalDifficulty = 6;
 	group->arrivalMethod = 0;
 	/* The briefing counts the groups whose arrival trigger has type 1. */
@@ -352,13 +372,67 @@ uint16_t XwaCoop_GroupMatchesOrder(uint16_t flightGroupIdx, uint16_t targetType,
 	return Mission_FlightGroupMatchesTriggerVariable(flightGroupIdx, targetType, target);
 }
 
-void XwaCoop_AllowNewCraft(int flightGroupIdx) {
-	if (XwaCoop_IsAddedPlayer(flightGroupIdx)) {
-		g_missionFgStats[flightGroupIdx].wavesRemaining = 1;
-		/* The game creates no craft when all the expected ones have arrived. */
-		g_missionFgStats[flightGroupIdx].outcomeCount[0] =
-			g_missionFgStats[flightGroupIdx].outcomeCount[1] + 1;
+/* Returns 1 if a trigger or goal counts what the craft of a group did, or the
+ * state of its craft. The conditions about arrival, loss, departure and survival
+ * aren't in the list: they depend on the number of craft that the mission
+ * expects. */
+static int Coop_ConditionCountsActions(int condition) {
+	switch (condition) {
+		case COOP_CONDITION_ATTACKED:
+		case COOP_CONDITION_INSPECTED:
+		case COOP_CONDITION_BOARDED:
+		case COOP_CONDITION_DOCKED:
+		case COOP_CONDITION_DISABLED:
+		case COOP_CONDITION_SHIELDS_DEPLETED:
+		case COOP_CONDITION_HULL_DAMAGE_50:
+		case COOP_CONDITION_NO_WARHEADS:
+		case COOP_CONDITION_SYSTEM_DAMAGED:
+		case COOP_CONDITION_DOCKING_STARTED:
+		case COOP_CONDITION_SHIELDS_BELOW_50:
+		case COOP_CONDITION_SHIELDS_BELOW_25:
+		case COOP_CONDITION_HULL_DAMAGE_25:
+		case COOP_CONDITION_HULL_DAMAGE_75:
+		case COOP_CONDITION_ARRIVED_IN_REGION:
+		case COOP_CONDITION_LEFT_REGION:
+			return 1;
+		default:
+			return 0;
 	}
+}
+
+static int Coop_NamesPlayerGroup(int variableType, int variable) {
+	switch (variableType) {
+		case TRIGVAR_FLIGHT_GROUP:
+		case TRIGVAR_GLOBAL_GROUP:
+		case TRIGVAR_GLOBAL_UNIT:
+			return Coop_LeaderGroupMatches((uint16_t)variableType, (uint16_t)variable);
+		default:
+			return 0;
+	}
+}
+
+int XwaCoop_GroupCountsForCondition(int flightGroupIdx, int condition, int variableType, int variable) {
+	return XwaCoop_IsAddedPlayer(flightGroupIdx) && Coop_ConditionCountsActions(condition) &&
+		   Coop_NamesPlayerGroup(variableType, variable);
+}
+
+int XwaCoop_ObjectMatchesCondition(uint16_t objectIdx, int variableType, int variable) {
+	return XwaCoop_IsAddedPlayer(g_objectTable[objectIdx].flightGroupIdx) &&
+		   Coop_NamesPlayerGroup(variableType, variable);
+}
+
+int XwaCoop_IgnoresLoss(int objIdx, int flightGroupIdx) {
+	const ObjectRecord* object = &g_objectTable[objIdx];
+
+	if (s_addedGroupCount == 0) {
+		return 0;
+	}
+	if (object->playerOwnerIdx != -1 || XwaCoop_IsAddedPlayer(flightGroupIdx)) {
+		return 1;
+	}
+	/* The AI flies the craft of a player who has quit. */
+	return flightGroupIdx == s_sourceGroup && g_missionFlightGroups[s_sourceGroup].playerOwnerIdx != -1 &&
+		   object->mobj->pCraft->waveNumber == g_missionFlightGroups[s_sourceGroup].fg.playerCraft;
 }
 
 /* Returns the player's craft if it is in flight, else NULL. */
@@ -535,16 +609,6 @@ void XwaCoop_PlaceAddedPlayer(int missionRunning) {
 		}
 	}
 	Aeron_LogWarn("xwa.network", "no free place found for flight group %d", g_currentFlightGroupIdx);
-}
-
-int XwaCoop_IsLeaderLost(int team) {
-	int leader;
-
-	if (s_addedGroupCount == 0 || g_missionFlightGroups[s_sourceGroup].fg.team != team) {
-		return 0;
-	}
-	leader = Coop_LeaderPlayer();
-	return leader >= 0 && g_players[leader].connectedFlag != 1;
 }
 
 int XwaCoop_LandPlayer(int playerIdx, int mothershipObjIdx) {

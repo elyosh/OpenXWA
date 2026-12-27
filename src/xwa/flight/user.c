@@ -675,18 +675,9 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 			int connectedCount;
 			unsigned int i;
 
-#ifdef XWA_MODERN
-			XwaCoop_AllowNewCraft(g_players[playerIdx].boundFlightGroupIdx);
-#endif
 			Mission_ProcessFlightGroupWaveCompletion(g_players[playerIdx].boundFlightGroupIdx);
-#ifdef XWA_MODERN
-			if ((g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH &&
-				 !XwaCoop_IsAddedPlayer(g_players[playerIdx].boundFlightGroupIdx)) ||
-				Player_BindToAvailableCraft(playerIdx, 0xffffu, 0, 0)) {
-#else
 			if (g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH ||
 				Player_BindToAvailableCraft(playerIdx, 0xffffu, 0, 0)) {
-#endif
 				Player_EndFlightParticipation((int)playerIdx);
 				if (playerIdx != (unsigned int)g_localPlayer) {
 					msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
@@ -7292,14 +7283,10 @@ void Player_UpdateParticipationState(void) {
 					if (objectIndex != 0xFFFF && !pl->hasCheckpointFlag) {
 						if (g_objectTable[objectIndex].objectType == OBJ_None ||
 							pl->boundObjectSignature != g_objectTable[objectIndex].objectSignature) {
-#ifdef XWA_MODERN
-							XwaCoop_AllowNewCraft(pl->boundFlightGroupIdx);
-#endif
 							Mission_ProcessFlightGroupWaveCompletion(pl->boundFlightGroupIdx);
 #ifdef XWA_MODERN
 							if ((g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH &&
 								 !XwaMissionSettings_PlayerWavesAnyMission() &&
-								 !XwaCoop_IsAddedPlayer(pl->boundFlightGroupIdx) &&
 								 !g_provingGroundsModeActive) ||
 								Player_BindToAvailableCraft(p, 0xFFFFu, 0, 0)) {
 #else

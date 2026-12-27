@@ -655,14 +655,16 @@ flight starts in space, not in the hangar.
 A mission made for one player works without changes. The game adds a copy of
 the player's flight group for each extra player:
 
-- Extra players start near the first player. They get a new craft each time
-  theirs is destroyed.
+- Extra players start near the first player.
 - Orders to attack or protect the first player's flight group include the
   extra players. Orders to escort, board or inspect it don't.
-- Triggers and goals on the first player's flight group don't include the
-  extra players.
-- The mission fails when the first player is out of the mission before the
-  primary goals are complete.
+- Triggers and goals on the first player's flight group also count what the
+  extra players do. For example, "arrived in region 2" is true when any player
+  arrives there.
+- Goals and triggers don't count the loss of a player's craft, so a goal to
+  keep the player's craft alive can't fail.
+- A player who loses their craft is out of the mission. The mission ends when
+  no player is left.
 
 A mission can have up to 192 flight groups. Leave 7 free for the extra
 players.

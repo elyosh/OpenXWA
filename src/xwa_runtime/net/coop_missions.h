@@ -73,18 +73,28 @@ int XwaCoop_SourceFlightGroup(int flightGroupIdx);
  *
  * Many orders name player 1's flight group. An added player has another group,
  * so the enemies would ignore them. This counts their craft as one more craft
- * of player 1's group. Triggers and goals don't use this function. */
+ * of player 1's group. */
 int XwaCoop_ObjectMatchesOrder(uint16_t objectIdx, uint16_t targetType, uint16_t target);
-/* Does the same for the AI's current order. If this is an order to board, an
- * added player doesn't count as player 1's group, because the mission waits for
- * player 1. */
+/* Does the same for the AI's current order. An order to board player 1 is only
+ * about player 1's craft, so the added players don't count there. */
 int XwaCoop_ObjectMatchesCurrentOrder(uint16_t objectIdx, uint16_t targetType, uint16_t target);
 /* Returns 1 if the target of an AI order matches this flight group. */
 uint16_t XwaCoop_GroupMatchesOrder(uint16_t flightGroupIdx, uint16_t targetType, uint16_t target);
-/* Call this when the craft of an added player is destroyed, before the flight
- * group's next wave is started. Their group has no waves of its own, so that
- * the AI doesn't get a craft when a player jumps out, lands or quits. */
-void XwaCoop_AllowNewCraft(int flightGroupIdx);
+/* The mission's triggers and goals name player 1's flight group. They wait for
+ * its jump to another region, for example. Any player can do that, so these
+ * two functions make the added players count for that group.
+ *
+ * Returns 1 if the condition also counts this added player's group. `condition`
+ * is the condition of the trigger, and `variableType` and `variable` are its
+ * target. */
+int XwaCoop_GroupCountsForCondition(int flightGroupIdx, int condition, int variableType, int variable);
+/* Returns 1 if this is the craft of an added player and the trigger's target is
+ * player 1's group. The conditions about regions and distances use this. */
+int XwaCoop_ObjectMatchesCondition(uint16_t objectIdx, int variableType, int variable);
+/* Returns 1 if the mission must not count the destruction of this craft. With
+ * added players, a goal can't fail because a player's craft is destroyed. The
+ * other players continue the mission. */
+int XwaCoop_IgnoresLoss(int objIdx, int flightGroupIdx);
 /* Returns the region where the next craft of this flight group appears.
  * `missionRegion` is the region that the mission gives. */
 int XwaCoop_SpawnRegion(int flightGroupIdx, int missionRegion);
@@ -92,11 +102,6 @@ int XwaCoop_SpawnRegion(int flightGroupIdx, int missionRegion);
  * created. At the start of the mission, it is near the start point of the
  * mission's player group. Later, it is behind the first player's craft. */
 void XwaCoop_PlaceAddedPlayer(int missionRunning);
-/* Returns 1 if this team's mission depends on a player who is no longer
- * flying. With added players, that is the player who has the mission's own
- * slot. */
-int XwaCoop_IsLeaderLost(int team);
-
 /* Ends the flight of the craft that this player has landed on a mothership, as
  * X-Wing vs. TIE Fighter does. The player gets the next craft of the flight
  * group. Without one, the player watches the others. Returns 0 outside of a

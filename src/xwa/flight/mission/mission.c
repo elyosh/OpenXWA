@@ -2253,12 +2253,27 @@ int Mission_EvaluateCondition(const XwaTrigger* trigger, uint8_t includeDeparted
 		if (variableType != TRIGVAR_GLOBAL_CARGO) {
 			for (fgIdx = 0; fgIdx < (int16_t)g_missionHeader.numFlightGroups; ++fgIdx) {
 				if (g_missionFlightGroups[fgIdx].fg.craftType != 0 &&
+#ifdef XWA_MODERN
+					(XwaCoop_GroupCountsForCondition(fgIdx, condition, variableType, variable) ||
+					 (g_missionFgStats[fgIdx].arrivalEnabled &&
+					  Mission_FlightGroupMatchesTriggerVariable(
+						  fgIdx, (MissionTriggerVariableType)variableType, variable)))) {
+#else
 					g_missionFgStats[fgIdx].arrivalEnabled &&
 					Mission_FlightGroupMatchesTriggerVariable(fgIdx, (MissionTriggerVariableType)variableType,
 															  variable)) {
+#endif
 					total += g_missionFgStats[fgIdx].outcomeCount[0];
 					totalSpecialCargo += g_missionFgStats[fgIdx].specialCargoOutcome[0];
 					subsetTotal += g_missionFgStats[fgIdx].outcomeCount[1];
+#ifdef XWA_MODERN
+					/* The added players can do what the condition asks, but it
+					 * must not expect more craft because of them. */
+					if (XwaCoop_IsAddedPlayer(fgIdx)) {
+						total -= g_missionFgStats[fgIdx].outcomeCount[0];
+						subsetTotal -= g_missionFgStats[fgIdx].outcomeCount[1];
+					}
+#endif
 
 					switch (condition) {
 						case MISSION_COND_ARRIVED:
@@ -2954,9 +2969,16 @@ int Mission_EvaluateCondition(const XwaTrigger* trigger, uint8_t includeDeparted
 				uint32_t objectIdx;
 				for (objectIdx = 0; objectIdx < g_regionObjectSlotEnd; ++objectIdx) {
 					if (g_objectTable[objectIdx].objectType != 0 &&
+#ifdef XWA_MODERN
+						(XwaCoop_ObjectMatchesCondition((uint16_t)objectIdx, variableType, variable) ||
+						 Mission_ObjectMatchesTriggerVariableEx(
+							 (uint16_t)objectIdx, (MissionTriggerVariableType)variableType, variable,
+							 g_paiContext.curOrderCoord.flightGroupIdx))) {
+#else
 						Mission_ObjectMatchesTriggerVariableEx(
 							(uint16_t)objectIdx, (MissionTriggerVariableType)variableType, variable,
 							g_paiContext.curOrderCoord.flightGroupIdx)) {
+#endif
 						if (condition == 49) {
 							if (g_objectTable[objectIdx].regionIdx == (uint16_t)trigger->parameter - 1u) {
 								break;
@@ -3012,10 +3034,15 @@ int Mission_EvaluateCondition(const XwaTrigger* trigger, uint8_t includeDeparted
 					if (object->objectType == 0 ||
 #ifdef XWA_MODERN
 						(craftOnly && (object->mobj == NULL || object->mobj->pCraft == NULL)) ||
-#endif
+						(!XwaCoop_ObjectMatchesCondition((uint16_t)objectIdx, variableType, variable) &&
+						 !Mission_ObjectMatchesTriggerVariableEx((uint16_t)objectIdx,
+																 (MissionTriggerVariableType)variableType,
+																 variable, 0xffffu))) {
+#else
 						!Mission_ObjectMatchesTriggerVariableEx((uint16_t)objectIdx,
 																(MissionTriggerVariableType)variableType,
 																variable, 0xffffu)) {
+#endif
 						continue;
 					}
 
@@ -3499,12 +3526,6 @@ void Mission_UpdateLogic(void) {
 						g_missionHeader.body.goalsUnimportant) {
 						aggregateState = 0;
 					}
-
-#ifdef XWA_MODERN
-					if (goalKind == 0 && aggregateState != 1 && XwaCoop_IsLeaderLost(teamIdx)) {
-						aggregateState = 2;
-					}
-#endif
 
 					oldStatus = g_missionFlightRuntimeState.teamGoalStatus[teamIdx][goalKind];
 					if (oldStatus != aggregateState && aggregateState != 0 && oldStatus != 1 &&
@@ -9588,6 +9609,11 @@ void Mission_RecordCraftOutcome(uint16_t objIdx, uint16_t flightGroupIdx, uint16
 	craft = g_objectTable[objIdxLocal].mobj->pCraft;
 	if (craft->missionAccountingDone != 1) {
 		craft->missionAccountingDone = 1;
+#ifdef XWA_MODERN
+		if (outcomeId == 2 && XwaCoop_IgnoresLoss(objIdxLocal, flightGroupIdx)) {
+			return;
+		}
+#endif
 		if (g_objectTable[objIdxLocal].objectType != OBJ_ConnectorRod) {
 
 			++g_missionFgStats[flightGroupIdx].outcomeCount[outcomeId];
