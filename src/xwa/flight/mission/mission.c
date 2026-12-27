@@ -5561,7 +5561,7 @@ short Mission_SpawnFlightGroupWaveCraft(uint16_t instanceFilter) {
 			}
 		}
 #ifdef XWA_MODERN
-		XwaCoop_PlaceWingman(missionRunning);
+		XwaCoop_PlaceAddedPlayer(missionRunning);
 #endif
 
 		// Arrival method 2: orient toward the mothership and, if it lives in a
@@ -7804,7 +7804,7 @@ uint16_t Mission_Init(char* fileName) {
 	XwaCraftNames_Apply();
 	XwaHeadlights_LoadMission(fileName);
 	XwaMissionSounds_LoadMission(fileName);
-	XwaCoop_AddFlightWingmen();
+	XwaCoop_AddFlightPlayers();
 #endif
 
 	if (g_pilotData.campaignMode) {

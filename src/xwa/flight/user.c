@@ -681,7 +681,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 			Mission_ProcessFlightGroupWaveCompletion(g_players[playerIdx].boundFlightGroupIdx);
 #ifdef XWA_MODERN
 			if ((g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH &&
-				 !XwaCoop_IsWingman(g_players[playerIdx].boundFlightGroupIdx)) ||
+				 !XwaCoop_IsAddedPlayer(g_players[playerIdx].boundFlightGroupIdx)) ||
 				Player_BindToAvailableCraft(playerIdx, 0xffffu, 0, 0)) {
 #else
 			if (g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH ||
@@ -7299,7 +7299,7 @@ void Player_UpdateParticipationState(void) {
 #ifdef XWA_MODERN
 							if ((g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH &&
 								 !XwaMissionSettings_PlayerWavesAnyMission() &&
-								 !XwaCoop_IsWingman(pl->boundFlightGroupIdx) &&
+								 !XwaCoop_IsAddedPlayer(pl->boundFlightGroupIdx) &&
 								 !g_provingGroundsModeActive) ||
 								Player_BindToAvailableCraft(p, 0xFFFFu, 0, 0)) {
 #else

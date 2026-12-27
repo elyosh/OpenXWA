@@ -28,8 +28,8 @@
 #include <stdio.h>
 #include <string.h>
 
-/* A wingman's place is searched on a grid with this distance between two
- * places, about 125 m. */
+/* The place of an added player is searched on a grid with this distance between
+ * two places, about 125 m. */
 #define COOP_PLACE_STEP 0x1400
 /* The space kept free around the sides of every craft, about 50 m. */
 #define COOP_PLACE_MARGIN 0x800
@@ -46,11 +46,12 @@
 /* The destination of a jump that leaves the mission, instead of a region. */
 #define COOP_JUMP_LEAVES_MISSION 4
 
-/* The mission's own player group, and the wingmen added after its groups. The
- * count is 0 when the mission has no wingmen. */
+/* s_sourceGroup is the mission's own player group. The groups of the added
+ * players come after the mission's groups. Their count is 0 when none were
+ * added. */
 static int s_sourceGroup;
-static int s_firstWingman;
-static int s_wingmanCount;
+static int s_firstAddedGroup;
+static int s_addedGroupCount;
 
 static int XwaCoop_InSession(void) {
 	return g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_NET_HOST ||
@@ -178,67 +179,67 @@ static int Coop_FindSinglePlayerGroup(XwaFlightGroup* groups, size_t stride, int
 	return found;
 }
 
-static void Coop_MakeWingman(XwaFlightGroup* wingman, const XwaFlightGroup* source, int playerNumber) {
-	memcpy(wingman, source, sizeof(*wingman));
-	snprintf(wingman->name, sizeof(wingman->name), "Wingman %d", playerNumber);
-	wingman->playerNumber = (uint8_t)playerNumber;
-	wingman->arriveOnlyIfHuman = 1;
-	wingman->numberOfCraft = 1;
-	wingman->playerCraft = 0;
-	wingman->numberOfWaves = 0;
+static void Coop_MakeAddedGroup(XwaFlightGroup* group, const XwaFlightGroup* source, int playerNumber) {
+	memcpy(group, source, sizeof(*group));
+	snprintf(group->name, sizeof(group->name), "Player %d", playerNumber);
+	group->playerNumber = (uint8_t)playerNumber;
+	group->arriveOnlyIfHuman = 1;
+	group->numberOfCraft = 1;
+	group->playerCraft = 0;
+	group->numberOfWaves = 0;
 	for (int i = 0; i < 10; ++i) {
-		wingman->numberOfOptionalCraft[i] = 1;
-		wingman->numberOfOptionalCraftWaves[i] = 0;
+		group->numberOfOptionalCraft[i] = 1;
+		group->numberOfOptionalCraftWaves[i] = 0;
 	}
-	wingman->formation = 0;
-	wingman->linkId = 0;
-	wingman->missionPoints[XWA_FG_POINT_START_2].enabled = 0;
+	group->formation = 0;
+	group->linkId = 0;
+	group->missionPoints[XWA_FG_POINT_START_2].enabled = 0;
 
 	/* This difficulty never lets a group arrive on its own. Only a player's
 	 * group is created then, and the mission's triggers and goals ignore it,
-	 * so a lost wingman doesn't count as a loss. */
-	wingman->arrivalDifficulty = 6;
-	wingman->arrivalMethod = 0;
+	 * so the mission doesn't fail when an added player loses their craft. */
+	group->arrivalDifficulty = 6;
+	group->arrivalMethod = 0;
 	/* The briefing counts the groups whose arrival trigger has type 1. */
-	memset(wingman->arrival, 0, sizeof(wingman->arrival));
-	wingman->arrivals12OrArrivals34 = 0;
-	wingman->arrivalDelayMinutes = 0;
-	wingman->arrivalDelaySeconds = 0;
-	wingman->arrivalRandDelayMinutes = 0;
-	wingman->arrivalRandDelaySeconds = 0;
-	wingman->stopArrivingWhen = 0;
+	memset(group->arrival, 0, sizeof(group->arrival));
+	group->arrivals12OrArrivals34 = 0;
+	group->arrivalDelayMinutes = 0;
+	group->arrivalDelaySeconds = 0;
+	group->arrivalRandDelayMinutes = 0;
+	group->arrivalRandDelaySeconds = 0;
+	group->stopArrivingWhen = 0;
 
 	/* These are the values that mission files use for "never". */
-	memset(&wingman->departure, 0, sizeof(wingman->departure));
+	memset(&group->departure, 0, sizeof(group->departure));
 	for (int i = 0; i < 2; ++i) {
-		wingman->departure.triggers[i].condition = 10;
-		wingman->departure.triggers[i].variableType = 1;
+		group->departure.triggers[i].condition = 10;
+		group->departure.triggers[i].variableType = 1;
 	}
-	wingman->departureDelayMinutes = 0;
-	wingman->departureDelaySeconds = 0;
-	wingman->departureClockMin = 0;
-	wingman->departureClockSec = 0;
-	memset(wingman->fgGoals, 0, sizeof(wingman->fgGoals));
+	group->departureDelayMinutes = 0;
+	group->departureDelaySeconds = 0;
+	group->departureClockMin = 0;
+	group->departureClockSec = 0;
+	memset(group->fgGoals, 0, sizeof(group->fgGoals));
 	for (int i = 0; i < 8; ++i) {
-		wingman->fgGoals[i].payload.condition = 10;
+		group->fgGoals[i].payload.condition = 10;
 	}
 
 	/* Triggers can also look for a group's number, role or cargo. */
-	wingman->globalGroup = 0;
-	wingman->globalUnit = 0;
-	wingman->enableDesignation = 0xFF;
-	wingman->enableDesignation2 = 0xFF;
-	wingman->designation1 = 0;
-	wingman->designation2 = 0;
-	memset(wingman->craftRole, 0, sizeof(wingman->craftRole));
-	wingman->globalCargoIndex = 0xFF;
-	wingman->globalSpecialCargoIndex = 0xFF;
-	wingman->specialCargoCraft = 0xFF;
-	wingman->randomSpecialCargoCraft = 0;
-	memset(wingman->specialCargo, 0, sizeof(wingman->specialCargo));
+	group->globalGroup = 0;
+	group->globalUnit = 0;
+	group->enableDesignation = 0xFF;
+	group->enableDesignation2 = 0xFF;
+	group->designation1 = 0;
+	group->designation2 = 0;
+	memset(group->craftRole, 0, sizeof(group->craftRole));
+	group->globalCargoIndex = 0xFF;
+	group->globalSpecialCargoIndex = 0xFF;
+	group->specialCargoCraft = 0xFF;
+	group->randomSpecialCargoCraft = 0;
+	memset(group->specialCargo, 0, sizeof(group->specialCargo));
 }
 
-int XwaCoop_AddWingmen(XwaFlightGroup* groups, size_t stride, int count, int capacity) {
+int XwaCoop_AddPlayers(XwaFlightGroup* groups, size_t stride, int count, int capacity) {
 	int source;
 
 	if (!XwaCoop_IsTourSession()) {
@@ -249,36 +250,38 @@ int XwaCoop_AddWingmen(XwaFlightGroup* groups, size_t stride, int count, int cap
 		return count;
 	}
 	for (int playerNumber = 2; playerNumber <= XWA_PLAYER_COUNT && count < capacity; ++playerNumber) {
-		Coop_MakeWingman(Coop_Group(groups, stride, count), Coop_Group(groups, stride, source), playerNumber);
+		Coop_MakeAddedGroup(Coop_Group(groups, stride, count), Coop_Group(groups, stride, source),
+							playerNumber);
 		++count;
 	}
 	return count;
 }
 
-void XwaCoop_AddFlightWingmen(void) {
+void XwaCoop_AddFlightPlayers(void) {
 	const size_t stride = sizeof(g_missionFlightGroups[0]);
 	const int count = (int16_t)g_missionHeader.numFlightGroups;
 	int newCount;
 
-	s_wingmanCount = 0;
+	s_addedGroupCount = 0;
 	s_sourceGroup = Coop_FindSinglePlayerGroup(&g_missionFlightGroups[0].fg, stride, count);
 	/* The array has two more entries, for hangar objects and ejected pilots. */
-	newCount = XwaCoop_AddWingmen(&g_missionFlightGroups[0].fg, stride, count, 192);
+	newCount = XwaCoop_AddPlayers(&g_missionFlightGroups[0].fg, stride, count, 192);
 	if (newCount == count) {
 		return;
 	}
-	s_firstWingman = count;
-	s_wingmanCount = newCount - count;
+	s_firstAddedGroup = count;
+	s_addedGroupCount = newCount - count;
 	g_missionHeader.numFlightGroups = (int16_t)newCount;
-	Aeron_LogInfo("xwa.network", "%d wingmen added to flight group %d", s_wingmanCount, s_sourceGroup);
+	Aeron_LogInfo("xwa.network", "added %d player groups, copied from flight group %d", s_addedGroupCount,
+				  s_sourceGroup);
 }
 
-int XwaCoop_IsWingman(int flightGroupIdx) {
-	return flightGroupIdx >= s_firstWingman && flightGroupIdx < s_firstWingman + s_wingmanCount;
+int XwaCoop_IsAddedPlayer(int flightGroupIdx) {
+	return flightGroupIdx >= s_firstAddedGroup && flightGroupIdx < s_firstAddedGroup + s_addedGroupCount;
 }
 
 int XwaCoop_SourceFlightGroup(int flightGroupIdx) {
-	return XwaCoop_IsWingman(flightGroupIdx) ? s_sourceGroup : flightGroupIdx;
+	return XwaCoop_IsAddedPlayer(flightGroupIdx) ? s_sourceGroup : flightGroupIdx;
 }
 
 /* Returns 1 if the order target matches player 1's group and 0 if it doesn't.
@@ -313,12 +316,13 @@ static uint8_t Coop_CurrentOrderPlan(void) {
 }
 
 int XwaCoop_ObjectMatchesOrder(uint16_t objectIdx, uint16_t targetType, uint16_t target) {
-	if (XwaCoop_IsWingman(g_objectTable[objectIdx].flightGroupIdx)) {
+	if (XwaCoop_IsAddedPlayer(g_objectTable[objectIdx].flightGroupIdx)) {
 		const int matches = Coop_LeaderGroupMatches(targetType, target);
 
 		if (matches >= 0) {
 			/* Orders to park and to transfer cargo use the same search as
-			 * attack orders, but they must not find the wingmen. */
+			 * attack orders, but they must not find the added
+			 * players. */
 			const char* plan = g_planTable[Coop_CurrentOrderPlan()].name;
 
 			if (strcmp(plan, "park1pln") != 0 && strcmp(plan, "transfercargopln") != 0) {
@@ -330,7 +334,7 @@ int XwaCoop_ObjectMatchesOrder(uint16_t objectIdx, uint16_t targetType, uint16_t
 }
 
 int XwaCoop_ObjectMatchesCurrentOrder(uint16_t objectIdx, uint16_t targetType, uint16_t target) {
-	if (XwaCoop_IsWingman(g_objectTable[objectIdx].flightGroupIdx) &&
+	if (XwaCoop_IsAddedPlayer(g_objectTable[objectIdx].flightGroupIdx) &&
 		pai_IsBoardingPlanId(Coop_CurrentOrderPlan())) {
 		return Mission_ObjectMatchesTriggerVariable(objectIdx, targetType, target);
 	}
@@ -338,7 +342,7 @@ int XwaCoop_ObjectMatchesCurrentOrder(uint16_t objectIdx, uint16_t targetType, u
 }
 
 uint16_t XwaCoop_GroupMatchesOrder(uint16_t flightGroupIdx, uint16_t targetType, uint16_t target) {
-	if (XwaCoop_IsWingman(flightGroupIdx)) {
+	if (XwaCoop_IsAddedPlayer(flightGroupIdx)) {
 		const int matches = Coop_LeaderGroupMatches(targetType, target);
 
 		if (matches >= 0) {
@@ -349,7 +353,7 @@ uint16_t XwaCoop_GroupMatchesOrder(uint16_t flightGroupIdx, uint16_t targetType,
 }
 
 void XwaCoop_AllowNewCraft(int flightGroupIdx) {
-	if (XwaCoop_IsWingman(flightGroupIdx)) {
+	if (XwaCoop_IsAddedPlayer(flightGroupIdx)) {
 		g_missionFgStats[flightGroupIdx].wavesRemaining = 1;
 		/* The game creates no craft when all the expected ones have arrived. */
 		g_missionFgStats[flightGroupIdx].outcomeCount[0] =
@@ -393,7 +397,7 @@ static int Coop_LeaderPlayer(void) {
 	return pilot;
 }
 
-/* Returns the craft that a new craft of this wingman joins: the first
+/* Returns the craft that a new craft of this added player joins: the first
  * player's, or another player's when the first player isn't in flight. */
 static const ObjectRecord* Coop_FindLeader(int flightGroupIdx) {
 	const int first = Coop_LeaderPlayer();
@@ -410,7 +414,7 @@ static const ObjectRecord* Coop_FindLeader(int flightGroupIdx) {
 int XwaCoop_SpawnRegion(int flightGroupIdx, int missionRegion) {
 	const ObjectRecord* leader;
 
-	if (!XwaCoop_IsWingman(flightGroupIdx)) {
+	if (!XwaCoop_IsAddedPlayer(flightGroupIdx)) {
 		return missionRegion;
 	}
 	leader = Coop_FindLeader(flightGroupIdx);
@@ -471,7 +475,7 @@ static int Coop_NewCraftRadius(void) {
 	return (size << model->boundSizeShift) / 2;
 }
 
-void XwaCoop_PlaceWingman(int missionRunning) {
+void XwaCoop_PlaceAddedPlayer(int missionRunning) {
 	static const int8_t columns[COOP_PLACE_COLUMNS] = { 0, 1, -1, 2, -2 };
 	const ObjectRecord* leader;
 	int space, firstRow, rowStep;
@@ -479,7 +483,7 @@ void XwaCoop_PlaceWingman(int missionRunning) {
 	int sideX, sideY, sideZ, fwdX, fwdY, fwdZ;
 	int hasPlace = 0;
 
-	if (!XwaCoop_IsWingman(g_currentFlightGroupIdx)) {
+	if (!XwaCoop_IsAddedPlayer(g_currentFlightGroupIdx)) {
 		return;
 	}
 	leader = missionRunning ? Coop_FindLeader(g_currentFlightGroupIdx) : NULL;
@@ -536,7 +540,7 @@ void XwaCoop_PlaceWingman(int missionRunning) {
 int XwaCoop_IsLeaderLost(int team) {
 	int leader;
 
-	if (s_wingmanCount == 0 || g_missionFlightGroups[s_sourceGroup].fg.team != team) {
+	if (s_addedGroupCount == 0 || g_missionFlightGroups[s_sourceGroup].fg.team != team) {
 		return 0;
 	}
 	leader = Coop_LeaderPlayer();

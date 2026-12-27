@@ -46,8 +46,8 @@ extern const uint8_t g_aiUnderAttackFrontManeuverChoices[4];
 extern const uint8_t g_aiUnderAttackSideRearManeuverChoices[8];
 
 /* These check whether the target of an AI order matches an object or a flight
- * group. In the port, an order on player 1's group also matches the wingmen
- * that a multiplayer mission adds. */
+ * group. In the port, an order on player 1's group also matches the players
+ * added by OpenXWA. */
 #ifdef XWA_MODERN
 #define PAI_OBJECT_MATCHES_ORDER(objectIdx, targetType, target)                                              \
 	XwaCoop_ObjectMatchesOrder(objectIdx, targetType, target)

@@ -4,9 +4,9 @@
 /* Tour of Duty missions in a multiplayer session. The original game only
  * offers them in single player.
  *
- * Most of these missions have one player group. OpenXWA then adds copies of
- * that group for the other players: the wingmen. A copy that no player takes
- * never appears. */
+ * Most of these missions have one player group. OpenXWA then adds a copy of
+ * that group for each other player. A player who gets such a copy is called an
+ * added player. A copy that no player takes never appears. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -53,45 +53,48 @@ void XwaCoop_ShowGunnerLabel(void);
  * creates no craft for such a slot. */
 int XwaCoop_IsPilotMissing(void);
 
-/* Adds the wingmen to a list of flight groups that has room for `capacity`
- * groups, and returns the new number of groups. Nothing is added outside of a
- * session, or when the mission already has several player groups. */
-int XwaCoop_AddWingmen(struct XwaFlightGroup* groups, size_t stride, int count, int capacity);
-/* Adds the wingmen to the mission that was loaded for the flight. Call this at
- * every mission load, because it also forgets the previous mission's wingmen.
- * It must run after the mod's flight-group values have been read, so that the
- * wingmen get them too. */
-void XwaCoop_AddFlightWingmen(void);
-int XwaCoop_IsWingman(int flightGroupIdx);
-/* Returns the player group that a wingman was copied from, and any other
- * group unchanged. Mods set some values by flight group, and a wingman uses
- * those of the player group. */
+/* Adds the groups of the added players to a list of flight groups that has room
+ * for `capacity` groups, and returns the new number of groups. Nothing is added
+ * outside of a session, or when the mission already has several player
+ * groups. */
+int XwaCoop_AddPlayers(struct XwaFlightGroup* groups, size_t stride, int count, int capacity);
+/* Does the same for the mission that was loaded for the flight. Call this at
+ * every mission load, because it also forgets the groups added to the previous
+ * mission. It must run after the mod's flight-group values have been read, so
+ * that the copies get them too. */
+void XwaCoop_AddFlightPlayers(void);
+/* Returns 1 if this flight group is the group of an added player. */
+int XwaCoop_IsAddedPlayer(int flightGroupIdx);
+/* Returns the mission's own player group for the group of an added player, and
+ * any other group unchanged. Mods set some values by flight group, and an added
+ * player uses those of the mission's player group. */
 int XwaCoop_SourceFlightGroup(int flightGroupIdx);
 /* Returns 1 if the target of an AI order matches this object.
  *
- * Many orders name player 1's flight group. A wingman has its own group, so
- * the enemies would ignore it. This counts a wingman as one more craft of
- * player 1's group. Triggers and goals don't use this function. */
+ * Many orders name player 1's flight group. An added player has another group,
+ * so the enemies would ignore them. This counts their craft as one more craft
+ * of player 1's group. Triggers and goals don't use this function. */
 int XwaCoop_ObjectMatchesOrder(uint16_t objectIdx, uint16_t targetType, uint16_t target);
-/* Does the same for the AI's current order. If this is an order to board, a
- * wingman doesn't count as player 1's group, because the mission waits for
+/* Does the same for the AI's current order. If this is an order to board, an
+ * added player doesn't count as player 1's group, because the mission waits for
  * player 1. */
 int XwaCoop_ObjectMatchesCurrentOrder(uint16_t objectIdx, uint16_t targetType, uint16_t target);
 /* Returns 1 if the target of an AI order matches this flight group. */
 uint16_t XwaCoop_GroupMatchesOrder(uint16_t flightGroupIdx, uint16_t targetType, uint16_t target);
-/* Call this when a wingman's craft is destroyed, before the flight group's
- * next wave is started. Wingmen have no waves of their own, so that the AI
- * doesn't get a craft when a player jumps out, lands or quits. */
+/* Call this when the craft of an added player is destroyed, before the flight
+ * group's next wave is started. Their group has no waves of its own, so that
+ * the AI doesn't get a craft when a player jumps out, lands or quits. */
 void XwaCoop_AllowNewCraft(int flightGroupIdx);
 /* Returns the region where the next craft of this flight group appears.
  * `missionRegion` is the region that the mission gives. */
 int XwaCoop_SpawnRegion(int flightGroupIdx, int missionRegion);
-/* Changes the start point of the wingman that is about to be created. At the
- * start of the mission, it is near the player group's start point. Later, it
- * is behind the first player's craft. */
-void XwaCoop_PlaceWingman(int missionRunning);
+/* Changes the start point of the added player's craft that is about to be
+ * created. At the start of the mission, it is near the start point of the
+ * mission's player group. Later, it is behind the first player's craft. */
+void XwaCoop_PlaceAddedPlayer(int missionRunning);
 /* Returns 1 if this team's mission depends on a player who is no longer
- * flying. With wingmen, that is the player who has the mission's own slot. */
+ * flying. With added players, that is the player who has the mission's own
+ * slot. */
 int XwaCoop_IsLeaderLost(int team);
 
 /* Ends the flight of the craft that this player has landed on a mothership, as

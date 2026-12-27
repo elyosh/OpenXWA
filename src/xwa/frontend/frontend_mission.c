@@ -851,7 +851,7 @@ int FrontendMission_LoadCurrentMissionData(void) {
 							 g_missionList[g_selectedMissionListIndex].fileName);
 #ifdef XWA_MODERN
 	if (g_frontendMission != NULL) {
-		g_frontendMission->flightGroupCount = (int16_t)XwaCoop_AddWingmen(
+		g_frontendMission->flightGroupCount = (int16_t)XwaCoop_AddPlayers(
 			g_frontendMission->flightGroups, sizeof(g_frontendMission->flightGroups[0]),
 			g_frontendMission->flightGroupCount,
 			(int)(sizeof(g_frontendMission->flightGroups) / sizeof(g_frontendMission->flightGroups[0])));
@@ -935,7 +935,7 @@ void FrontendMission_LoadFile(char* fileName) {
 	File_Close(stream);
 	FrontendMission_Localize(g_frontendMission, NULL, 0, g_missionList[g_selectedMissionListIndex].fileName);
 #ifdef XWA_MODERN
-	g_frontendMission->flightGroupCount = (int16_t)XwaCoop_AddWingmen(
+	g_frontendMission->flightGroupCount = (int16_t)XwaCoop_AddPlayers(
 		g_frontendMission->flightGroups, sizeof(g_frontendMission->flightGroups[0]),
 		g_frontendMission->flightGroupCount,
 		(int)(sizeof(g_frontendMission->flightGroups) / sizeof(g_frontendMission->flightGroups[0])));
