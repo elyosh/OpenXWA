@@ -1,6 +1,7 @@
 #include "xwa_runtime/net/coop_missions.h"
 
 #include "xwa/assets/model_def.h"
+#include "xwa/assets/model_mesh.h"
 #include "xwa/assets/object_type.h"
 #include "xwa/assets/object_type_info.h"
 #include "xwa/assets/ship_list.h"
@@ -481,36 +482,46 @@ static const ObjectRecord* Coop_FindCraftToJoin(int playerIdx, int region) {
 	return found;
 }
 
-static int Coop_IsInside(int distance, int size, int space) {
-	const int limit = size / 2 + space;
+/* Returns 1 if this position, in the axes of the model, is inside the box of
+ * one of its parts. `space` is added to each side of the boxes. */
+static int Coop_IsInsidePart(int objectType, int x, int y, int z, int space) {
+	const int partCount = ModelMesh_GetObjectTypeMeshCount(objectType);
 
-	return distance > -limit && distance < limit;
+	for (int part = 0; part < partCount; ++part) {
+		if (x > ModelMesh_GetBoundsMinX(objectType, part) - space &&
+			x < ModelMesh_GetBoundsMaxX(objectType, part) + space &&
+			y > ModelMesh_GetBoundsMinY(objectType, part) - space &&
+			y < ModelMesh_GetBoundsMaxY(objectType, part) + space &&
+			z > ModelMesh_GetBoundsMinZ(objectType, part) - space &&
+			z < ModelMesh_GetBoundsMaxZ(objectType, part) + space) {
+			return 1;
+		}
+	}
+	return 0;
 }
 
-/* Returns 1 if a craft at this position is outside the boxes of all craft in
- * the active region. `space` is the distance to keep from their sides. */
+/* Returns 1 if a craft at this position keeps the distance `space` from all
+ * craft in the active region. The box of a whole station can contain a lot of
+ * open space, so this looks at the box of each part. */
 static int Coop_IsPlaceFree(int x, int y, int z, int space) {
 	for (uint32_t slot = g_activeRegionObjectSlotStart; slot < g_activeRegionCraftObjectSlotEnd; ++slot) {
 		const ObjectRecord* object = &g_objectTable[slot];
-		const ModelDef* model;
 		int dx, dy, dz;
+		int side, up, forward;
 
-		if (object->objectType == OBJ_None || object->mobj == NULL || object->mobj->pCraft == NULL ||
-			(uint16_t)object->mobj->pCraft->modelDefIndex == 0xFFFF) {
+		if (object->objectType == OBJ_None || object->mobj == NULL || object->mobj->pCraft == NULL) {
 			continue;
 		}
-		model = &g_modelDefs[object->mobj->pCraft->modelDefIndex];
 		dx = x - object->world_x;
 		dy = y - object->world_y;
 		dz = z - object->world_z;
 		FVIEW_calcrotatemove(object->pitch, object->yaw, NULL);
 		FVIEW_calcrotateorient(object->roll, object->angleD, NULL);
-		if (Coop_IsInside(Math_Dot3Q15(dx, dy, dz, g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15),
-						  (int)model->boundSizeX << model->boundSizeShift, space) &&
-			Coop_IsInside(Math_Dot3Q15(dx, dy, dz, g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15),
-						  (int)model->boundSizeZ << model->boundSizeShift, space) &&
-			Coop_IsInside(Math_Dot3Q15(dx, dy, dz, g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15),
-						  (int)model->boundSizeY << model->boundSizeShift, space)) {
+		side = Math_Dot3Q15(dx, dy, dz, g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15);
+		up = Math_Dot3Q15(dx, dy, dz, g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15);
+		forward = Math_Dot3Q15(dx, dy, dz, g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15);
+		/* The Y axis of a model points backward. */
+		if (Coop_IsInsidePart(object->objectType, side, -forward, up, space)) {
 			return 0;
 		}
 	}
