@@ -2540,7 +2540,15 @@ char collide_damagecraft(unsigned int targetObjIdx, uint16_t componentId, unsign
 						}
 					}
 				}
+#ifdef XWA_MODERN
+				/* No flight group attacked this craft if, for example, the Death Star's superlaser
+				   destroyed it. The original then reads past the end of the array. */
+				if (bestFg != 0xFF) {
+					creditPlayerIdx = g_missionFlightGroups[bestFg].playerOwnerIdx;
+				}
+#else
 				creditPlayerIdx = g_missionFlightGroups[bestFg].playerOwnerIdx;
+#endif
 			}
 		} else if (g_applyingProximityDamage != 1 && !srcMobj->state) {
 			attackerSrcIdx = (uint16_t)damageSourceObjIdx;
