@@ -182,10 +182,6 @@ void XwaModsPage_LoadConfig(void);
 /* Makes OpenXWA list the mods of the mods folder field, if it names a
    folder. */
 void XwaModsPage_ApplyModsFolder(void);
-/* Saves `path` as the mod that OpenXWA uses at its next start, or the
-   original game when it is empty. Writes the error into `message` when it
-   can't, and empties it when it can. */
-bool XwaModsPage_UseMod(const char* path, char* message, size_t capacity);
 /* A path field with a Browse button. Returns nonzero when it changed. */
 int XwaModsPage_PathRow(const char* label, XwaModsBrowse browse, const char* title);
 /* The height left for the tab's content above the window's Close button. */

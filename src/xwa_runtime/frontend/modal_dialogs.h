@@ -53,6 +53,7 @@ typedef enum XwaConfirmClick {
 	XWA_CONFIRM_CLICK_FLY_AGAIN,
 	XWA_CONFIRM_CLICK_DISCONNECT_DEBRIEF,
 	XWA_CONFIRM_CLICK_SKIP_MISSION,
+	XWA_CONFIRM_CLICK_SWITCH_MOD,
 } XwaConfirmClick;
 
 /* A confirmation that a click opens. The original shows it and waits for the

@@ -11,6 +11,8 @@
 
 #include "aeron/scene/ui.h"
 
+#include "xwa_runtime/runtime/port.h"
+
 #include <stdbool.h>
 
 typedef struct XwaModsPageSetup {
@@ -55,5 +57,15 @@ void XwaModsPage_RestartButton(void);
 bool XwaModsPage_TakeRestartRequest(void);
 /* Tells the player that OpenXWA can't restart by itself. */
 void XwaModsPage_RestartFailed(void);
+
+/* Saves the mod in folder `path` as the one that OpenXWA uses at its next
+ * start, or the original game when it is empty. Writes the error into
+ * `message` when it can't, and empties it when it can. */
+bool XwaModsPage_UseMod(const char* path, char* message, size_t capacity);
+
+/* The mods that can be played, and the original game, with their checksums,
+ * for the list of multiplayer games (XwaPort_SetModList). It reads the
+ * settings files of each mod. */
+XwaPortMod* XwaModsPage_ListForGames(size_t* count);
 
 #endif

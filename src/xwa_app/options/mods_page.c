@@ -86,6 +86,54 @@ bool XwaModsPage_UseMod(const char* path, char* message, size_t capacity) {
 	return saved != 0;
 }
 
+/* Whether `entry` is the mod in folder `path`, or the original game when it
+   is empty. */
+static int is_mod(const XwaModEntry* entry, const char* path) {
+	return entry->path[0] ? path[0] && XwaModList_SamePath(entry->path, path) : !path[0];
+}
+
+XwaPortMod* XwaModsPage_ListForGames(size_t* count) {
+	const XwaModsPage* p = &g_xwaModsPage;
+	XwaModList list = { 0 };
+	XwaPortMod* mods = NULL;
+	*count = 0;
+	if (XwaModList_Scan(p->saved_mods_folder, p->launch_override ? p->running_mod : p->config.mod, &list))
+		mods = calloc(list.count ? list.count : 1, sizeof *mods);
+	for (size_t i = 0; mods && i < list.count; ++i) {
+		XwaPortMod* mod = &mods[*count];
+		XwaModEntry entry = list.entries[i];
+		char folder[XWA_MODS_PATH_CAP];
+		bool calculated;
+		snprintf(folder, sizeof folder, "%s", entry.path);
+		if (entry.path[0]) {
+			/* What the next start does: it deletes the marked mods, and new
+			   imports replace the old ones. */
+			if (XwaModUpdate_IsMarkedDelete(entry.path))
+				continue;
+			if (XwaModUpdate_HasUpdate(entry.path) &&
+				(!XwaModUpdate_StagingFolder(entry.path, folder, sizeof folder) ||
+				 !XwaModList_Read(folder, &entry)))
+				continue;
+			if (entry.state != XWA_MOD_READY)
+				continue;
+			snprintf(mod->name, sizeof mod->name, "%s", entry.name);
+		}
+		snprintf(mod->path, sizeof mod->path, "%s", list.entries[i].path);
+		if (is_mod(&list.entries[i], p->running_mod) && !strcmp(folder, list.entries[i].path)) {
+			snprintf(mod->checksum, sizeof mod->checksum, "%s", XwaModChecksum_Running());
+			calculated = true;
+		} else {
+			calculated = XwaModChecksum_Folder(folder, mod->checksum) != 0;
+		}
+		if (calculated)
+			++*count;
+		else
+			memset(mod, 0, sizeof *mod);
+	}
+	XwaModList_Free(&list);
+	return mods;
+}
+
 float XwaModsPage_ContentHeight(void) { return XwaOptionsWindow_ScrollHeight(); }
 
 /* ---- The folder dialog -------------------------------------------------- */
@@ -173,10 +221,6 @@ static const char* mod_status(const XwaModEntry* entry, unsigned flags, int runn
 
 /* Whether `entry` is the mod in folder `path`, where "" is the original
    game. */
-static int is_mod(const XwaModEntry* entry, const char* path) {
-	return entry->path[0] ? path[0] && XwaModList_SamePath(entry->path, path) : !path[0];
-}
-
 static void free_list(void) {
 	XwaModsPage* p = &g_xwaModsPage;
 	XwaModList_Free(&p->mods);

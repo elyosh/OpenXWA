@@ -276,20 +276,21 @@ static int persist_option_switch(const char* key, int value, char* error, size_t
 /* Restart Now in the Mods tab. OpenXWA quits as usual, then Aeron_Shutdown
  * starts it again with the same launch options. With a pilot, the new start
  * skips the intro and opens the concourse. */
-static void request_restart(const XwaLaunchOptions* launch) {
+static bool request_restart(const XwaLaunchOptions* launch) {
 	XwaRelaunchArgs args;
 	char error[256];
 
 	if (!XwaLaunchOptions_RelaunchArgs(launch, XwaPort_HasPilot(), &args, error, sizeof error)) {
 		Aeron_LogError("xwa", "cannot restart: %s", error);
 		XwaModsPage_RestartFailed();
-		return;
+		return false;
 	}
 	if (!Aeron_RequestRelaunch(args.args, args.count)) {
 		XwaModsPage_RestartFailed();
-		return;
+		return false;
 	}
 	Aeron_LogInfo("xwa", "restarting");
+	return true;
 }
 
 /* Shows a setup message about a problem that the player can fix. Unlike
@@ -310,6 +311,18 @@ static void show_setup_message(AeronMessageBoxKind kind, const char* message) {
 }
 
 static void show_setup_error(const char* message) { show_setup_message(AERON_MESSAGE_BOX_ERROR, message); }
+
+/* "Switch Mod" in the list of multiplayer games. */
+static void switch_mod(const char* path, const XwaLaunchOptions* launch) {
+	char message[600];
+
+	if (!XwaModsPage_UseMod(path, message, sizeof message)) {
+		show_setup_error(message);
+	} else if (!request_restart(launch)) {
+		show_setup_message(AERON_MESSAGE_BOX_WARNING,
+						   "OpenXWA can't restart by itself. Quit and start it again to play with this mod.");
+	}
+}
 
 /* Finds the game folder: the --game-data folder, or else the saved folder.
  * Without one that passes the check, the player chooses the folder in the
@@ -427,6 +440,7 @@ int main(int argc, char** argv) {
 	XwaAppUi app_ui;
 	char selected_game_data[XWA_INSTALL_PATH_CAPACITY];
 	char selected_mod[XWA_INSTALL_PATH_CAPACITY];
+	char requested_mod[XWA_INSTALL_PATH_CAPACITY];
 	char config_error[1024];
 	char mod_notice[1024 + XWA_INSTALL_PATH_CAPACITY];
 	XwaModEntry mod;
@@ -624,6 +638,8 @@ int main(int argc, char** argv) {
 			.launch_override = launch.mod_path[0] != 0,
 		};
 		XwaModsPage_Init(XwaAppUi_Context(&app_ui), &mods_setup);
+		/* A restart keeps --mod, so it would use the same mod again. */
+		XwaPort_SetModList(XwaModsPage_ListForGames, !mods_setup.launch_override);
 	}
 	{
 		XwaModernVideoOptions effective_video_options;
@@ -895,6 +911,9 @@ int main(int argc, char** argv) {
 			}
 			if (XwaModsPage_TakeRestartRequest()) {
 				request_restart(&launch);
+			}
+			if (XwaPort_ConsumeModRequest(requested_mod, sizeof requested_mod)) {
+				switch_mod(requested_mod, &launch);
 			}
 			if (XwaVrTrackingPage_TakeRestartRequest()) {
 				/* The new start reads the VR mode from the saved options. */

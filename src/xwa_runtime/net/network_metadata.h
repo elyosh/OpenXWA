@@ -19,6 +19,9 @@ typedef struct XwaNetworkMetadata {
 
 /* `accepting` is 1 while the host answers requests to join. */
 void XwaNetworkMetadata_Build(XwaNetworkMetadata* out, int accepting);
+/* Copies the name of a mod as the lobby server accepts it: without control characters, and cut at the end of
+ * a character when it is too long. */
+void XwaNetworkMetadata_ModName(char* out, size_t capacity, const char* name);
 /* The game's texts use Windows-1252, the lobby server uses UTF-8. */
 void XwaNetworkMetadata_ToUtf8(char* out, size_t capacity, const char* text, size_t size);
 void XwaNetworkMetadata_FromUtf8(char* out, size_t capacity, const char* text);

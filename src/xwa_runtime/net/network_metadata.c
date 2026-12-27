@@ -98,8 +98,7 @@ static void XwaNetworkMetadata_Add(XwaNetworkMetadata* out, const NetPlayerInfo*
 	++out->room.players;
 }
 
-/* The lobby server accepts no control characters, and at most 63 bytes. */
-static void XwaNetworkMetadata_ModName(char* out, size_t capacity, const char* name) {
+void XwaNetworkMetadata_ModName(char* out, size_t capacity, const char* name) {
 	size_t written = 0;
 	while (*name) {
 		const uint8_t* source = (const uint8_t*)name;

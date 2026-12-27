@@ -365,6 +365,39 @@ void XwaPort_SetModName(const char* name) {
 
 const char* XwaPort_ModName(void) { return g_xwaPortModName; }
 
+static XwaPortModListFunction g_xwaPortModList;
+static int g_xwaPortCanSwitchMod;
+
+void XwaPort_SetModList(XwaPortModListFunction list, int canSwitch) {
+	g_xwaPortModList = list;
+	g_xwaPortCanSwitchMod = canSwitch;
+}
+
+XwaPortMod* XwaPort_ListMods(size_t* count) {
+	*count = 0;
+	return g_xwaPortModList != NULL ? g_xwaPortModList(count) : NULL;
+}
+
+int XwaPort_CanSwitchMod(void) { return g_xwaPortCanSwitchMod; }
+
+static int g_xwaPortModRequested;
+static char g_xwaPortRequestedMod[sizeof(((XwaPortMod*)0)->path)];
+
+void XwaPort_RequestMod(const char* path) {
+	snprintf(g_xwaPortRequestedMod, sizeof g_xwaPortRequestedMod, "%s", path);
+	g_xwaPortModRequested = 1;
+}
+
+int XwaPort_ConsumeModRequest(char* path, size_t capacity) {
+	const int requested = g_xwaPortModRequested;
+
+	g_xwaPortModRequested = 0;
+	if (requested) {
+		snprintf(path, capacity, "%s", g_xwaPortRequestedMod);
+	}
+	return requested;
+}
+
 static char g_xwaPortLobbyUrl[AERON_DPLAY_DIRECTORY_URL_CAPACITY];
 
 void XwaPort_SetLobbyUrl(const char* url) {

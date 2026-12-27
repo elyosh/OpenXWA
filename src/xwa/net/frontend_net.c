@@ -116,8 +116,10 @@ FrontendNetPacket g_frontendNetPacketScratch;
 // FUNCTION: XWA 0x56D9C0
 int FrontendNet_DrawJoinGameList(int frameCounter) {
 	FrontendRect rect;
+#ifndef XWA_MODERN
 	FrontendRect textRect;
 	unsigned int tickCount;
+#endif
 	int cursorX;
 	int cursorY;
 	int clickedIndex;
@@ -127,6 +129,11 @@ int FrontendNet_DrawJoinGameList(int frameCounter) {
 	if (frameCounter == 0) {
 		g_frontendNetSessionListScrollOffset = 0;
 	}
+#ifdef XWA_MODERN
+	/* The port shows the mod of each game in place of the last query. */
+	FrontendDraw_RectAssign(&rect, 88, 79, 530, 94);
+	XwaNetworkBrowser_DrawTitles(&rect);
+#else
 	tickCount = GetTickCount();
 	FrontendDraw_RectAssign(&rect, 88, 79, 530, 94);
 	FrontendText_DrawAlignedInRect(12, FrontendString_Get(STR_JOIN_GAME_NAME), &rect, 0, 1, g_colorLightBlue);
@@ -136,6 +143,7 @@ int FrontendNet_DrawJoinGameList(int frameCounter) {
 	rect.left = 464;
 	FrontendText_DrawAlignedInRect(12, FrontendString_Get(STR_JOIN_LAST_QUERY), &rect, 0, 1,
 								   g_colorLightBlue);
+#endif
 	FrontendCursor_GetPos(&cursorX, &cursorY);
 	if (g_frontendNetSessionCount > 6) {
 		FrontendDraw_RectAssign(&rect, 536, 99, 555, 189);
@@ -170,11 +178,10 @@ int FrontendNet_DrawJoinGameList(int frameCounter) {
 		if (g_frontendNetSessionList[sessionIndex].passwordRequired != 0) {
 			FrontImage_DrawSprite("key", rect.left - 6, rect.top + 1);
 		}
-		if (g_frontendNetSessionList[sessionIndex].version != FRONTEND_NET_VERSION) {
 #ifdef XWA_MODERN
-			sprintf(g_frontendScratchBuffer, "%s v. %s", g_frontendNetSessionList[sessionIndex].gameName,
-					XwaNetworkBrowser_GameVersion(&g_frontendNetSessionList[sessionIndex].sessionGuid));
+		XwaNetworkBrowser_DrawGame(&g_frontendNetSessionList[sessionIndex], &rect, textColor);
 #else
+		if (g_frontendNetSessionList[sessionIndex].version != FRONTEND_NET_VERSION) {
 			if (g_frontendNetSessionList[sessionIndex].version == 0) {
 				sprintf(g_frontendScratchBuffer, "%s v. ???",
 						g_frontendNetSessionList[sessionIndex].gameName);
@@ -183,7 +190,6 @@ int FrontendNet_DrawJoinGameList(int frameCounter) {
 				sprintf(g_frontendScratchBuffer, "%s v. %s", g_frontendNetSessionList[sessionIndex].gameName,
 						(const char*)&g_frontendNetSessionList[sessionIndex].version);
 			}
-#endif
 			FrontendText_DrawAlignedInRect(12, g_frontendScratchBuffer, &rect, 0, 1, textColor);
 		} else {
 			FrontendText_DrawAlignedInRect(12, g_frontendNetSessionList[sessionIndex].gameName, &rect, 0, 1,
@@ -199,6 +205,7 @@ int FrontendNet_DrawJoinGameList(int frameCounter) {
 				(tickCount - g_frontendNetSessionList[sessionIndex].lastQueryTick) / 1000);
 			FrontendText_DrawAlignedInRect(12, g_frontendScratchBuffer, &textRect, 0, 1, textColor);
 		}
+#endif
 		if (FrontendDraw_PointInRect(&rect, cursorX, cursorY)) {
 			FrontendDraw_RectOutline(&rect, 0, 0, g_colorGreen);
 			if (FrontendMouse_GetLeftClick() || FrontendMouse_GetRightClick()) {
@@ -461,7 +468,13 @@ int FrontendNet_JoinGameScreen(int frameCounter) {
 				memset(g_briefingText, 0, 0x1000);
 			} else {
 				FrontendNet_SortSessions();
-				if (g_frontendNetSessionList[g_frontendNetSelectedSessionIdx].playersNeeded > 0) {
+				if (g_frontendNetSessionList[g_frontendNetSelectedSessionIdx].playersNeeded > 0
+#ifdef XWA_MODERN
+					/* There is no "Join" button for a game with another mod or version. */
+					&&
+					g_frontendNetSessionList[g_frontendNetSelectedSessionIdx].version == FRONTEND_NET_VERSION
+#endif
+				) {
 					FrontendMouse_ClearClicks();
 					FrontendCursor_SetPos(
 						g_frontendSidebarButtonRects[9].left +
@@ -477,6 +490,11 @@ int FrontendNet_JoinGameScreen(int frameCounter) {
 
 	FrontendNet_DrawJoinGamePlayerRoster();
 	FrontendNet_DrawJoinGameMissionBriefing();
+#ifdef XWA_MODERN
+	if (g_frontendNetSelectedSessionIdx != -1) {
+		XwaNetworkBrowser_DrawSwitchButton();
+	}
+#endif
 	FrontendNet_DrawJoinGameSidebarsAndQueryAll();
 	if (Frontend_HandleEscapeQuit(0) == 1) {
 		return 1;
