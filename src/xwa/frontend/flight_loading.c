@@ -51,7 +51,6 @@ int FlightLoading_PulseAndDrawProgressScreen(int progressStep) {
 
 // FUNCTION: XWA 0x531840
 int FlightLoading_DrawProgressScreen(int progressStep) {
-	const char* titleText;
 	int progressBarWidth;
 	FrontendRect rect;
 	int x;
@@ -81,147 +80,159 @@ int FlightLoading_DrawProgressScreen(int progressStep) {
 		}
 
 		FrontImage_DrawSpriteOpaque("background", 0, 0);
-		FrontendDraw_RectAssign(&rect, 65, 60, 575, 75);
 		if (g_filmFilePath[0]) {
-			titleText = FrontendString_Get(STR_FILM_LOADING);
+			FrontendDraw_RectAssign(&rect, 65, 60, 575, 75);
+			FrontendText_DrawCentered(15, FrontendString_Get(STR_FILM_LOADING), &rect, g_colorPaleBlue);
+		} else if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR) {
+			FrontendDraw_RectAssign(&rect, 65, 60, 575, 75);
+			FrontendText_DrawCentered(15, FrontendString_Get(STR_LETS_GET_READY), &rect, g_colorPaleBlue);
 		} else {
-			titleText = FrontendString_Get(STR_LETS_GET_READY);
+			FrontendDraw_RectAssign(&rect, 65, 60, 575, 75);
+			FrontendText_DrawCentered(15, FrontendString_Get(STR_LETS_GET_READY), &rect, g_colorPaleBlue);
 		}
-		FrontendText_DrawCentered(15, titleText, &rect, g_colorPaleBlue);
 		FrontendDisplay_PresentFrame();
-		FrontendDisplay_UnlockBackBuffer();
-		return 1;
-	}
-
-	FrontImage_DrawSpriteOpaque("background", 0, 0);
-	if (g_filmFilePath[0]) {
-		FrontendDraw_RectAssign(&rect, 65, 60, 575, 75);
-		FrontendText_DrawCentered(15, FrontendString_Get(STR_FILM_LOADING), &rect, g_colorPaleBlue);
-	} else if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR ||
-			   g_pilotData.missionDirectoryId == MISSION_DIRECTORY_MELEE) {
-		int firstTextBlock;
-		int previousTextBlock;
-		int y;
+	} else {
+		FrontImage_DrawSpriteOpaque("background", 0, 0);
+		if (g_filmFilePath[0]) {
+			FrontendDraw_RectAssign(&rect, 65, 60, 575, 75);
+			FrontendText_DrawCentered(15, FrontendString_Get(STR_FILM_LOADING), &rect, g_colorPaleBlue);
+		} else if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR ||
+				   g_pilotData.missionDirectoryId == MISSION_DIRECTORY_MELEE) {
+			int firstTextBlock;
+			int previousTextBlock;
+			int y;
 
 #ifdef XWA_MODERN
-		FrontendDraw_RectAssign(&rect, itemLeft + 1, 60, itemRight + 2, 75);
+			FrontendDraw_RectAssign(&rect, itemLeft + 1, 60, itemRight + 2, 75);
 #else
-		FrontendDraw_RectAssign(&rect, 65, 60, 575, 75);
+			FrontendDraw_RectAssign(&rect, 65, 60, 575, 75);
 #endif
-		FrontendText_DrawCentered(15, FrontendString_Get(STR_LETS_GET_READY), &rect, g_colorPaleBlue);
-		BriefingScript_ResetState();
-		BriefingScript_AdvanceToNextVisibleLine();
-		firstTextBlock = g_briefingTextSlotBlockIdx[1];
-		previousTextBlock = -1;
-		for (y = 90; y < 426; y += 42) {
-			int textBlock;
-
-#ifdef XWA_MODERN
-			FrontendDraw_RectAssign(&rect, itemLeft, y, itemRight, y + itemHeight);
-#else
-			FrontendDraw_RectAssign(&rect, 64, y, 573, y + 41);
-#endif
-			FrontendText_Draw(10, "*", rect.left - 10, rect.top + 1, 0xffff);
-			FrontendText_DrawFormattedWrappedText(
-				&rect,
-				(const unsigned char*)g_frontendBriefingContent.textBlocks[g_briefingTextSlotBlockIdx[1]], 0);
+			FrontendText_DrawCentered(15, FrontendString_Get(STR_LETS_GET_READY), &rect, g_colorPaleBlue);
+			BriefingScript_ResetState();
 			BriefingScript_AdvanceToNextVisibleLine();
-			textBlock = g_briefingTextSlotBlockIdx[1];
-			if (textBlock == firstTextBlock) {
-				break;
-			}
-			if (textBlock == previousTextBlock) {
+			firstTextBlock = g_briefingTextSlotBlockIdx[1];
+			previousTextBlock = -1;
+			for (y = 90; y < 426; y += 42) {
+				int textBlock;
+
+#ifdef XWA_MODERN
+				FrontendDraw_RectAssign(&rect, itemLeft, y, itemRight, y + itemHeight);
+#else
+				FrontendDraw_RectAssign(&rect, 64, y, 573, y + 41);
+#endif
+				FrontendText_Draw(10, "*", rect.left - 10, rect.top + 1, 0xffff);
+				FrontendText_DrawFormattedWrappedText(
+					&rect,
+					(const unsigned char*)g_frontendBriefingContent.textBlocks[g_briefingTextSlotBlockIdx[1]],
+					0);
 				BriefingScript_AdvanceToNextVisibleLine();
 				textBlock = g_briefingTextSlotBlockIdx[1];
-				if (textBlock == previousTextBlock) {
+				if (textBlock == firstTextBlock) {
 					break;
 				}
+				if (textBlock == previousTextBlock) {
+					BriefingScript_AdvanceToNextVisibleLine();
+					textBlock = g_briefingTextSlotBlockIdx[1];
+					if (textBlock == previousTextBlock) {
+						break;
+					}
+				}
+				if (!*g_frontendBriefingContent.textBlocks[textBlock]) {
+					break;
+				}
+				previousTextBlock = textBlock;
 			}
-			if (!*g_frontendBriefingContent.textBlocks[textBlock]) {
-				break;
-			}
-			previousTextBlock = textBlock;
-		}
-	} else {
-		int textRowsUsed;
-
-#ifdef XWA_MODERN
-		FrontendDraw_RectAssign(&rect, itemLeft + 1, 60, itemRight + 2, 75);
-#else
-		FrontendDraw_RectAssign(&rect, 65, 60, 575, 75);
-#endif
-		if (g_combatSimSkirmishFileName[0]) {
-			FrontendText_DrawCentered(15, g_combatSimSkirmishFileName, &rect, g_colorPaleBlue);
 		} else {
-			FrontendText_DrawCentered(15, FrontendString_Get(STR_QUICK_SKIRMISH), &rect, g_colorPaleBlue);
-		}
+			int textRowsUsed;
 
-		rect.top = 90;
-		rect.bottom = 110;
-		sprintf(g_frontendScratchBuffer, "%s %s", FrontendString_Get(STR_GAME_GOAL_DESC),
-				FrontendString_Get((UIString)(g_gameConfig.goalType + STR_GAME_GOAL_COMBAT)));
-		FrontendText_DrawCentered(10, g_frontendScratchBuffer, &rect, g_colorLightBlue);
+#ifdef XWA_MODERN
+			FrontendDraw_RectAssign(&rect, itemLeft + 1, 60, itemRight + 2, 75);
+#else
+			FrontendDraw_RectAssign(&rect, 65, 60, 575, 75);
+#endif
+			if (g_combatSimSkirmishFileName[0]) {
+				FrontendText_DrawCentered(15, g_combatSimSkirmishFileName, &rect, g_colorPaleBlue);
+			} else {
+				FrontendText_DrawCentered(15, FrontendString_Get(STR_QUICK_SKIRMISH), &rect, g_colorPaleBlue);
+			}
 
-		rect.top = 110;
-		rect.bottom = 420;
-		textRowsUsed =
-			FrontendText_DrawWrappedClipped(
-				10, FrontendString_Get((UIString)(g_gameConfig.goalType + STR_GAME_GOAL_COMBAT_DESC)), &rect,
-				g_colorLightBlue, 4, 0) +
-			1;
-		if (g_gameConfig.goalType) {
-			sprintf(g_frontendScratchBuffer, "* %s - %s", FrontendString_Get(STR_GAME_ALL_TEAMS),
-					FrontendString_Get(STR_GAME_GOAL1));
-#ifdef XWA_MODERN
-			FrontendText_Draw(10, g_frontendScratchBuffer, itemLeft + 6, 14 * textRowsUsed + 130,
-							  g_colorLightBlue);
-#else
-			FrontendText_Draw(10, g_frontendScratchBuffer, 70, 14 * textRowsUsed + 130, g_colorLightBlue);
-#endif
-		} else {
-			int teamTextWidth;
-			int y;
-			int teamIdx;
+			rect.top = 90;
+			rect.bottom = 110;
+			sprintf(g_frontendScratchBuffer, "%s %s", FrontendString_Get(STR_GAME_GOAL_DESC),
+					FrontendString_Get((UIString)(g_gameConfig.goalType + STR_GAME_GOAL_COMBAT)));
+			FrontendText_DrawCentered(10, g_frontendScratchBuffer, &rect, g_colorLightBlue);
 
-			sprintf(g_frontendScratchBuffer, "*  %s %d  -  ", FrontendString_Get(STR_TEAM), 8);
-			teamTextWidth = FrontendText_MeasureWidth(g_frontendScratchBuffer, 10);
-			y = 14 * textRowsUsed + 130;
-			for (teamIdx = 0; teamIdx < g_gameConfig.numberOfTeams; ++teamIdx) {
-				sprintf(g_frontendScratchBuffer, "*  %s %d  -  ", FrontendString_Get(STR_TEAM), teamIdx + 1);
+			rect.top = 110;
+			rect.bottom = 420;
+			textRowsUsed =
+				FrontendText_DrawWrappedClipped(
+					10, FrontendString_Get((UIString)(g_gameConfig.goalType + STR_GAME_GOAL_COMBAT_DESC)),
+					&rect, g_colorLightBlue, 4, 0) +
+				1;
+			if (g_gameConfig.goalType) {
+				sprintf(g_frontendScratchBuffer, "* %s - %s", FrontendString_Get(STR_GAME_ALL_TEAMS),
+						FrontendString_Get(STR_GAME_GOAL1));
 #ifdef XWA_MODERN
-				FrontendText_Draw(10, g_frontendScratchBuffer, itemLeft + 6, y, g_colorLightBlue);
+				FrontendText_Draw(10, g_frontendScratchBuffer, itemLeft + 6, 14 * textRowsUsed + 130,
+								  g_colorLightBlue);
 #else
-				FrontendText_Draw(10, g_frontendScratchBuffer, 70, y, g_colorLightBlue);
+				FrontendText_Draw(10, g_frontendScratchBuffer, 70, 14 * textRowsUsed + 130, g_colorLightBlue);
+#endif
+			} else {
+				int teamTextWidth;
+				int y;
+				int teamIdx;
+
+				sprintf(g_frontendScratchBuffer, "*  %s %d  -  ", FrontendString_Get(STR_TEAM), 8);
+				teamTextWidth = FrontendText_MeasureWidth(g_frontendScratchBuffer, 10);
+				y = 14 * textRowsUsed + 130;
+				for (teamIdx = 0; teamIdx < g_gameConfig.numberOfTeams; ++teamIdx) {
+					sprintf(g_frontendScratchBuffer, "*  %s %d  -  ", FrontendString_Get(STR_TEAM),
+							teamIdx + 1);
+#ifdef XWA_MODERN
+					FrontendText_Draw(10, g_frontendScratchBuffer, itemLeft + 6, y, g_colorLightBlue);
+#else
+					FrontendText_Draw(10, g_frontendScratchBuffer, 70, y, g_colorLightBlue);
 #endif
 #ifdef XWA_MODERN
-				FrontendText_Draw(
-					10, FrontendString_Get((UIString)(g_gameConfig.teamGoals[teamIdx] + STR_GAME_GOAL1)),
-					teamTextWidth + itemLeft + 21, y, g_colorLightBlue);
+					FrontendText_Draw(
+						10, FrontendString_Get((UIString)(g_gameConfig.teamGoals[teamIdx] + STR_GAME_GOAL1)),
+						teamTextWidth + itemLeft + 21, y, g_colorLightBlue);
 #else
-				FrontendText_Draw(
-					10, FrontendString_Get((UIString)(g_gameConfig.teamGoals[teamIdx] + STR_GAME_GOAL1)),
-					teamTextWidth + 85, y, g_colorLightBlue);
+					FrontendText_Draw(
+						10, FrontendString_Get((UIString)(g_gameConfig.teamGoals[teamIdx] + STR_GAME_GOAL1)),
+						teamTextWidth + 85, y, g_colorLightBlue);
 #endif
-				y += 30;
+					y += 30;
+				}
 			}
 		}
-	}
 
 #ifdef XWA_MODERN
-	if (XwaConcourseLayout_EvenProgressBar()) {
-		/* With `progress_bar: even`, the bar grows by the same amount at each
-		   step and fits within the briefing lines. */
-		const int barLength = (itemRight - itemLeft) * 8 / 10 - 14;
+		if (XwaConcourseLayout_EvenProgressBar()) {
+			/* With `progress_bar: even`, the bar grows by the same amount at each
+			   step and fits within the briefing lines. */
+			const int barLength = (itemRight - itemLeft) * 8 / 10 - 14;
 
-		progressBarWidth = barLength * progressStep / 8;
-		for (x = 0; x < progressBarWidth; ++x) {
-			FrontImage_DrawSprite("sbarcenter", itemLeft + 6 + x, 75);
+			progressBarWidth = barLength * progressStep / 8;
+			for (x = 0; x < progressBarWidth; ++x) {
+				FrontImage_DrawSprite("sbarcenter", itemLeft + 6 + x, 75);
+			}
+			FrontImage_DrawSprite("sbarstart", itemLeft + 1, 75);
+			if (progressBarWidth > 0) {
+				FrontImage_DrawSprite("sbarspark", itemLeft + 6 + progressBarWidth, 75);
+			}
+		} else {
+			progressBarWidth = 495 / (9 - progressStep);
+			for (x = 0; x < progressBarWidth; ++x) {
+				FrontImage_DrawSprite("sbarcenter", x + 70, 75);
+			}
+			FrontImage_DrawSprite("sbarstart", 65, 75);
+			if (progressBarWidth > 0) {
+				FrontImage_DrawSprite("sbarspark", progressBarWidth + 70, 75);
+			}
 		}
-		FrontImage_DrawSprite("sbarstart", itemLeft + 1, 75);
-		if (progressBarWidth > 0) {
-			FrontImage_DrawSprite("sbarspark", itemLeft + 6 + progressBarWidth, 75);
-		}
-	} else {
+#else
 		progressBarWidth = 495 / (9 - progressStep);
 		for (x = 0; x < progressBarWidth; ++x) {
 			FrontImage_DrawSprite("sbarcenter", x + 70, 75);
@@ -230,19 +241,11 @@ int FlightLoading_DrawProgressScreen(int progressStep) {
 		if (progressBarWidth > 0) {
 			FrontImage_DrawSprite("sbarspark", progressBarWidth + 70, 75);
 		}
-	}
-#else
-	progressBarWidth = 495 / (9 - progressStep);
-	for (x = 0; x < progressBarWidth; ++x) {
-		FrontImage_DrawSprite("sbarcenter", x + 70, 75);
-	}
-	FrontImage_DrawSprite("sbarstart", 65, 75);
-	if (progressBarWidth > 0) {
-		FrontImage_DrawSprite("sbarspark", progressBarWidth + 70, 75);
-	}
 #endif
 
-	FrontendDisplay_PresentFrame();
+		FrontendDisplay_PresentFrame();
+	}
+
 	FrontendDisplay_UnlockBackBuffer();
 	return 1;
 }
