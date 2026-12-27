@@ -50,7 +50,9 @@ static const char* const s_modelSkipped[] = { "cockpit_view", "engine_glows",   
 											  "surfaces",     "weapons.colors", NULL };
 static const char* const s_missionSkipped[] = { "backdrops", "concourse", "craft_names", "headlights",
 												"resdata",   "skins",     "sounds",      NULL };
-static const char* const s_assetOnly[] = { "duration_s", "frames", "frame_seconds", NULL };
+/* The importer calculates the other values from the images, and they can differ between systems. */
+static const char* const s_flipbookOnly[] = { "duration_s", NULL };
+static const char* const s_volumeOnly[] = { "frames", "frame_seconds", NULL };
 
 enum { KIND_OBJECT_TYPES = 1 };
 static const FileKind s_kinds[] = {
@@ -60,8 +62,8 @@ static const FileKind s_kinds[] = {
 	{ "models", "flight/models", "*.yaml", s_modelSkipped, NULL, 1, 1 },
 	/* How long the effects last decides how long an explosion exists. */
 	{ "effects", "flight/effects", "effects.yaml", NULL, NULL, 0, 0 },
-	{ "flipbooks", "flight/effects/flipbooks", "*.yaml", NULL, s_assetOnly, 0, 1 },
-	{ "volumes", "flight/effects/volumes", "*.yaml", NULL, s_assetOnly, 0, 1 },
+	{ "flipbooks", "flight/effects/flipbooks", "*.yaml", NULL, s_flipbookOnly, 0, 1 },
+	{ "volumes", "flight/effects/volumes", "*.yaml", NULL, s_volumeOnly, 0, 1 },
 };
 enum { KIND_COUNT = sizeof s_kinds / sizeof s_kinds[0] };
 
