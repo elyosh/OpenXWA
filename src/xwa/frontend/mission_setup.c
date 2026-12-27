@@ -421,6 +421,11 @@ void MissionSetup_LoadMissionList(MissionDirectoryId missionDirectoryId) {
 			} else {
 				strcpy(g_missionList[entryIdx].fileName, g_frontendScratchBuffer);
 			}
+#ifdef XWA_MODERN
+			if (XwaCoop_IsMissionHidden(g_missionList[entryIdx].fileName)) {
+				g_missionList[entryIdx].lockedFlag = 1;
+			}
+#endif
 
 			if (File_ReadLine(stream, buffer, sizeof(buffer)) == NULL) {
 				g_missionCount = entryIdx;

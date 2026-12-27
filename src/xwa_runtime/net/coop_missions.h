@@ -20,6 +20,10 @@ extern "C" {
  * host can choose any mission, because the players don't have the same
  * progress. */
 int XwaCoop_IsMissionAvailable(int missionIdx);
+/* Returns 1 if a session must not offer this mission. The Death Star tunnel of
+ * 1B7M4 is built around the craft of a single player. `fileName` is in lower
+ * case. */
+int XwaCoop_IsMissionHidden(const char* fileName);
 /* Returns 1 if the current mission is a tour mission in a session. */
 int XwaCoop_IsTourSession(void);
 /* Returns 1 if the setup screen lists the slots on the left and shows the

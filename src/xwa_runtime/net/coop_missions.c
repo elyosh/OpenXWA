@@ -51,6 +51,10 @@ int XwaCoop_IsMissionAvailable(int missionIdx) {
 	return XwaCoop_InSession() || g_pilotData.tourOfDutyMissions[missionIdx].completedCount != 0;
 }
 
+int XwaCoop_IsMissionHidden(const char* fileName) {
+	return XwaCoop_InSession() && strcmp(fileName, "1b7m4w.tie") == 0;
+}
+
 int XwaCoop_IsTourSession(void) {
 	return XwaCoop_InSession() && g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR;
 }
