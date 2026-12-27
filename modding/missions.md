@@ -645,58 +645,66 @@ mod's copy, such as `game/MISSIONS/MISSION.LST`, replaces the whole list.
 The texts use the `!ID!` format described in
 [Text lists](#e-mails-and-other-text-lists).
 
-### Missions for several players
+### Co-op missions
 
-In multiplayer, up to eight players can fly a campaign mission together. The
-host can choose any mission of `game/MISSIONS/MISSION.LST`, even one locked
-with `* `. Missions locked with `& ` and `1B7M4W.TIE` aren't offered. The
-flight starts in space, not in the hangar.
-
-A mission made for one player works without changes. The game adds a copy of
-the player's flight group for each extra player:
-
-- Extra players start near the first player.
-- Orders to attack or protect the first player's flight group include the
-  extra players. Orders to escort, board or inspect it don't.
-- Triggers and goals on the first player's flight group also count what the
-  extra players do. For example, "arrived in region 2" is true when any player
-  arrives there.
-- Goals and triggers don't count the loss of a player's craft, so a goal to
-  keep the player's craft alive can't fail.
-- The number of waves of the first player's flight group sets how many lives
-  each player has. With 3 waves, a player can lose two craft and still fly a
-  third. Players can change this with "Number of Waves" on the setup screen,
-  except when the mission gives unlimited waves.
-- Only the players' craft are replaced. AI craft in the first player's flight
-  group only arrive once.
-- A new craft appears behind another player. If nobody else is flying, it
-  appears in the region where the last one was lost. In the region with the
-  start point, it appears at that point, or at start point 2 when the mission
-  enables it. In other regions, it appears where jumps arrive.
-- These lives don't need the [`player_waves_any_mission`](flight.md#rules)
-  rule.
-- The mission ends when no player is flying any more.
-
-A mission can have up to 192 flight groups. Leave 7 free for the extra
-players.
-
-To choose the craft and start point of each player yourself, give several
-flight groups a different player number, from 1 to 8. The game then adds no
-flight groups, and only the mission's own goals decide when it fails:
-
-- In single player, the player flies the first flight group that has a player
-  number.
-- The AI flies the craft of a missing player, unless the flight group only
-  arrives with a human player.
-- A player who loses their craft only gets the next craft or wave of the
-  flight group when the mod sets
-  [`player_waves_any_mission`](flight.md#rules). New waves appear at start
-  point 2 when it is enabled.
+In multiplayer, up to eight players can fly a campaign mission together in
+co-op. The host can choose any mission of `game/MISSIONS/MISSION.LST`, even
+one locked with `* `. Missions locked with `& ` and `1B7M4W.TIE` aren't
+offered. The flight starts in space, not in the hangar. It ends when no player
+is flying any more.
 
 To send more enemies when there are more players, use condition 41 (player
 present) on player number 2 or higher as their arrival trigger. Triggers count
 players from 0, so player number 2 is stored as 1. In single player, these
 enemies don't arrive.
+
+#### Missions made for one player
+
+These missions work without changes. The first player flies the player's
+flight group of the mission. The game adds a copy of it for each extra player,
+near the first player's start point.
+
+- Orders to attack or protect the first player's flight group include the
+  extra players. Orders to escort, board or inspect it don't.
+- Triggers and goals on the first player's flight group also count what the
+  extra players do. For example, "arrived in region 2" is true when any player
+  arrives there.
+- Triggers and goals don't count the loss of a player's craft, so a goal to
+  keep the player's craft alive can't fail.
+
+The number of waves of the first player's flight group sets how many lives
+each player has. With 3 waves, a player can lose two craft and still fly a
+third.
+
+- Players can change this with "Number of Waves" on the setup screen, except
+  when the mission gives unlimited waves.
+- Only the players' craft are replaced. AI craft in the first player's flight
+  group only arrive once.
+- A replacement craft appears behind another player, in the same region if
+  possible. If nobody else is flying, it appears in the region where the last
+  one was lost: at the start point, or where jumps arrive if the start point
+  is in another region.
+- In single player, waves only give lives when the mod turns on the
+  [`player_waves_any_mission`](flight.md#rules) rule.
+
+A mission can have up to 192 flight groups. Leave 7 free for the extra
+players.
+
+#### Missions made for co-op
+
+To choose the craft and start point of each player yourself, give several
+flight groups of the same team a different player number, from 1 to 8. The game
+then adds no flight groups. Triggers and goals also count the loss of a
+player's craft.
+
+- In single player, the player flies the first flight group that has a player
+  number.
+- The AI flies the craft of a missing player, unless the flight group only
+  arrives with a human player.
+- A player who loses their craft is out of the mission, unless the mod turns
+  on the [`player_waves_any_mission`](flight.md#rules) rule. The player then
+  gets the next craft or wave of the flight group. New waves appear at start
+  point 2 when the mission enables that point.
 
 ## Mission voices
 
