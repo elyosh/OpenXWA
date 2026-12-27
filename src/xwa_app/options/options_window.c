@@ -5,6 +5,7 @@
 #include "options/keyboard_page.h"
 #include "options/mods_page.h"
 #include "options/mouse_page.h"
+#include "options/telemetry_page.h"
 #include "options/updates_page.h"
 #include "options/video_page.h"
 #include "options/vr_tracking_page.h"
@@ -27,6 +28,7 @@ enum {
 	OPTIONS_PAGE_KEYBOARD,
 	OPTIONS_PAGE_MOUSE,
 	OPTIONS_PAGE_VR_TRACKING,
+	OPTIONS_PAGE_TELEMETRY,
 	OPTIONS_PAGE_MODS,
 	OPTIONS_PAGE_UPDATES,
 	OPTIONS_PAGE_COUNT
@@ -55,6 +57,7 @@ static struct {
 	char error[1024];
 	XwaControllerSettings controller;
 	XwaKeyboardSettings keyboard;
+	XwaTelemetryPage telemetry;
 } g_window;
 
 static void XwaOptionsWindow_DrawController(AeronUiContext* ui, const AeronInputSnapshot* input) {
@@ -72,7 +75,12 @@ static void XwaOptionsWindow_DrawMods(AeronUiContext* ui, const AeronInputSnapsh
 	XwaModsPage_Draw();
 }
 
-bool XwaOptionsWindow_Init(XwaAppUi* ui, char* error, size_t capacity) {
+static void XwaOptionsWindow_DrawTelemetry(AeronUiContext* ui, const AeronInputSnapshot* input) {
+	(void)input;
+	XwaTelemetryPage_Draw(&g_window.telemetry, ui);
+}
+
+bool XwaOptionsWindow_Init(XwaAppUi* ui, XwaTelemetryOptions* telemetry, char* error, size_t capacity) {
 	memset(&g_window, 0, sizeof g_window);
 	g_window.ui = XwaAppUi_Context(ui);
 	g_window.pages[OPTIONS_PAGE_VIDEO] = XwaVideoPage_Draw;
@@ -81,8 +89,10 @@ bool XwaOptionsWindow_Init(XwaAppUi* ui, char* error, size_t capacity) {
 	g_window.pages[OPTIONS_PAGE_KEYBOARD] = XwaOptionsWindow_DrawKeyboard;
 	g_window.pages[OPTIONS_PAGE_MOUSE] = XwaMousePage_Draw;
 	g_window.pages[OPTIONS_PAGE_VR_TRACKING] = XwaVrTrackingPage_Draw;
+	g_window.pages[OPTIONS_PAGE_TELEMETRY] = XwaOptionsWindow_DrawTelemetry;
 	g_window.pages[OPTIONS_PAGE_MODS] = XwaOptionsWindow_DrawMods;
 	g_window.pages[OPTIONS_PAGE_UPDATES] = XwaUpdatesPage_Draw;
+	XwaTelemetryPage_Open(&g_window.telemetry, telemetry);
 	g_window.ready = g_window.ui != NULL;
 	if (!g_window.ready && error && capacity)
 		snprintf(error, capacity, "the options window has no UI context");
@@ -100,6 +110,8 @@ static bool XwaOptionsWindow_FlushApplied(char* error, size_t capacity) {
 		snprintf(error, capacity, "Could not save the camera and HUD switches. See the log for details.");
 		return false;
 	}
+	if (g_window.open && !XwaTelemetryPage_Flush(&g_window.telemetry, error, capacity))
+		return false;
 	return true;
 }
 
@@ -158,6 +170,7 @@ void XwaOptionsWindow_Show(void) {
 		g_window.open = true;
 		XwaControllerSettings_Open(&g_window.controller, &options);
 		XwaKeyboardSettings_Open(&g_window.keyboard, &options);
+		XwaTelemetryPage_Open(&g_window.telemetry, g_window.telemetry.applied);
 		g_window.error[0] = 0;
 		XwaInput_SetCaptured(true);
 		XwaPort_SetOptionsWindowOpen(1);
@@ -291,8 +304,8 @@ void XwaOptionsWindow_Frame(const AeronInputSnapshot* input, float seconds) {
 			XwaOptionsWindow_DrawNotice(input, seconds);
 		return;
 	}
-	const char* pages[] = { "Video", "Audio",  "Controller", "Keyboard", "Mouse", XwaVrTrackingPage_Title(),
-							"Mods",  "Updates" };
+	const char* pages[] = { "Video", "Audio", "Controller", "Keyboard", "Mouse", XwaVrTrackingPage_Title(),
+							"Telemetry", "Mods", "Updates" };
 	/* AeronUi scales by the picture's height / 1080, so the width it has in
 	   reference pixels depends on the picture's shape: 1920 at 16:9, 1440 at
 	   4:3. The picture has the shape of the logical frame: it fills the

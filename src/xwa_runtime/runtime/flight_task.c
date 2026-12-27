@@ -12,6 +12,7 @@
 #include "xwa_runtime/runtime/flight_pause_task.h"
 #include "xwa_runtime/runtime/original_film.h"
 #include "xwa_runtime/runtime/port.h"
+#include "xwa_runtime/telemetry/telemetry.h"
 
 #include "aeron/aeron.h"
 #include "xwa/assets/file_io.h"
@@ -834,6 +835,9 @@ static void XwaFlightTask_RenderFrameAndAudio(const XwaFlightTaskLoopTiming* tim
 	g_inputTimestamp += (int)Time_GetFrameDelta();
 	XwaFlightTask_UpdateNetworkIndicators();
 	renderStartTimestamp = g_inputTimestamp;
+	FlightSync_ApplyRemotePlayerRenderSmoothing();
+	if (g_inHangarReady) XwaTelemetry_TickHangar();
+	else XwaTelemetry_Tick();
 	XwaFlightTask_SmoothRemoteShips();
 	if (g_flightPlayerCount > 1) {
 		g_flightSfxSideEffectGate = 1;
@@ -1037,6 +1041,7 @@ static void XwaFlightTask_RunHangarReadyFrame(void) {
 		return;
 	}
 	Hangar_RenderReadyScreen();
+	XwaTelemetry_TickHangar();
 	g_gameTime = g_inputTimestamp;
 }
 

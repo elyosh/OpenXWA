@@ -511,6 +511,7 @@ int main(int argc, char** argv) {
 		Aeron_Shutdown();
 		return 1;
 	}
+	XwaTelemetry_Configure(&host_config.telemetry);
 	initial_window_mode = XWA_MODERN_WINDOW_MODE_FULLSCREEN;
 	if (host_config.video_options_override_mask & XWA_MODERN_VIDEO_OVERRIDE_WINDOW_MODE) {
 		initial_window_mode = host_config.video_options.window_mode;
@@ -639,7 +640,7 @@ int main(int argc, char** argv) {
 		Aeron_Shutdown();
 		return 1;
 	}
-	if (!XwaOptionsWindow_Init(&app_ui, config_error, sizeof config_error)) {
+	if (!XwaOptionsWindow_Init(&app_ui, &host_config.telemetry, config_error, sizeof config_error)) {
 		Aeron_LogError("xwa.options", "%s", config_error);
 		Aeron_FatalError("OpenXWA", config_error);
 		XwaAppUi_Shutdown(&app_ui);
@@ -976,6 +977,7 @@ int main(int argc, char** argv) {
 	XwaRemaster_Shutdown();
 	XwaPort_Shutdown();
 	XwaFilmBenchmark_Shutdown();
+	XwaTelemetry_Shutdown();
 	Aeron_Shutdown();
 
 	return exit_code;

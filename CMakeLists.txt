@@ -394,6 +394,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/runtime/presentation.c
     src/xwa_runtime/runtime/proximity_targets.c
     src/xwa_runtime/runtime/test_craft.c
+    src/xwa_runtime/telemetry/telemetry.c
     src/xwa_runtime/runtime/world_state.c
     src/xwa_runtime/snapshot/snapshot.c
     src/xwa_runtime/snapshot/snapshot_camera.c
@@ -414,6 +415,10 @@ set(XWA_RUNTIME_SOURCES
 )
 
 add_library(xwa_core ${XWA_RECOVERED_SOURCES} ${XWA_RUNTIME_SOURCES})
+target_link_libraries(xwa_core PRIVATE aeron_cjson)
+if(WIN32)
+    target_link_libraries(xwa_core PRIVATE ws2_32)
+endif()
 
 # The recovered sources reproduce MSVC 5.0-era code, which reinterprets one
 # struct pointer type as another (iMUSE passes ImStreamZone*/ImTrack* lists
@@ -584,6 +589,7 @@ set(XWA_APP_SOURCES
     src/xwa_app/options/mods_page.c
     src/xwa_app/options/mouse_page.c
     src/xwa_app/options/video_page.c
+    src/xwa_app/options/telemetry_page.c
     src/xwa_app/options/vr_tracking_page.c
     src/xwa_app/options/audio_page.c
     src/xwa_app/options/options_window.c
