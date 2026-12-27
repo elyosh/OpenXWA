@@ -2073,23 +2073,17 @@ int Yard_HandlePlayerChallengeObjectCollision(unsigned int playerObjIdx, unsigne
 // fixed course geometry (return 0) and plays debris/R2D2 bump SFX. Returns 1 when the
 // generic collision pass should continue.
 int Yard_HandleChallengeObjectCollision(unsigned int sourceObjIdx, unsigned int targetObjIdx,
-										int16_t hitPartPlusOne) {
+										uint16_t hitPartPlusOne) {
 	ObjectRecord* src;
 
 	if (sourceObjIdx == targetObjIdx)
 		return 0;
+	--hitPartPlusOne;
 	src = &g_objectTable[sourceObjIdx];
 	if (src->playerOwnerIdx != -1)
-		return Yard_HandlePlayerChallengeObjectCollision(sourceObjIdx, targetObjIdx,
-														 (uint16_t)(hitPartPlusOne - 1));
+		return Yard_HandlePlayerChallengeObjectCollision(sourceObjIdx, targetObjIdx, hitPartPlusOne);
 
 	switch (src->objectType) {
-		case OBJ_R2D2:
-			if (!g_flightSimSideEffectsSuppressed && g_yardR2D2BumpSfxTimer > 944) {
-				fsfx_PlaySound(124, 0xFFFFu, g_localPlayer);
-				g_yardR2D2BumpSfxTimer = 0;
-			}
-			return 1;
 		case OBJ_ChuteMouth:
 		case OBJ_ChuteTunnel:
 		case OBJ_SalvageRoom:
@@ -2111,6 +2105,18 @@ int Yard_HandleChallengeObjectCollision(unsigned int sourceObjIdx, unsigned int 
 		case OBJ_JunkBlock:
 		case OBJ_MoltenBlock:
 			return 0;
+		case OBJ_R2D2:
+			if (!g_flightSimSideEffectsSuppressed && g_yardR2D2BumpSfxTimer > 944) {
+#ifdef XWA_MODERN
+				/* The original passes -1, which is not the "no source" value 0xFFFF,
+				   so fsfx_PlaySound reads outside the object table. */
+				fsfx_PlaySound(124, 0xFFFFu, g_localPlayer);
+#else
+				fsfx_PlaySound(124, -1, g_localPlayer);
+#endif
+				g_yardR2D2BumpSfxTimer = 0;
+			}
+			return 1;
 		case OBJ_Junk01:
 		case OBJ_Junk02:
 		case OBJ_Junk03:
@@ -2121,10 +2127,12 @@ int Yard_HandleChallengeObjectCollision(unsigned int sourceObjIdx, unsigned int 
 		case OBJ_Junk08:
 		case OBJ_Junk09:
 		case OBJ_Junk10: {
-			uint16_t tt = (uint16_t)g_objectTable[targetObjIdx].objectType;
-			if ((tt >= OBJ_Junk01 && tt <= OBJ_Junk10) || g_flightSimSideEffectsSuppressed)
+			int targetType;
+
+			targetType = (uint16_t)g_objectTable[targetObjIdx].objectType;
+			if ((targetType >= OBJ_Junk01 && targetType <= OBJ_Junk10) || g_flightSimSideEffectsSuppressed)
 				return 1;
-			switch (GameRand2() & 3) {
+			switch (GameRand2() % 4) {
 				case 0:
 					fsfx_PlaySound(172, sourceObjIdx, g_localPlayer);
 					break;

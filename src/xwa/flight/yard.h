@@ -172,7 +172,7 @@ int Yard_ShouldSuppressProximityPair(unsigned int ownerObjIdx, unsigned int cand
 int Yard_HandlePlayerChallengeObjectCollision(unsigned int playerObjIdx, unsigned int targetObjIdx,
 											  uint16_t hitPartIdx);
 int Yard_HandleChallengeObjectCollision(unsigned int sourceObjIdx, unsigned int targetObjIdx,
-										int16_t hitPartPlusOne);
+										uint16_t hitPartPlusOne);
 
 extern YardContext g_yardContext;
 extern int g_yardRubbleChunkSpawnLimit;
