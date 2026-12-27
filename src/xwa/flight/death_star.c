@@ -3197,7 +3197,6 @@ void DeathStar_InitReactorAssaultState(void) {
 void DeathStar_InitLaserChamber(void) {
 	DeathStarSegmentDef* chamberSegment;
 	int segmentSetIdx;
-	DeathStarSegmentSet* segmentSet;
 	int localFwd;
 
 	chamberSegment = NULL;
@@ -3213,34 +3212,23 @@ void DeathStar_InitLaserChamber(void) {
 	g_deathStarLaserPowerSourceObjIdx = 0xffff;
 	memset(g_deathStarLaserEffectSlots, 0, sizeof(g_deathStarLaserEffectSlots));
 
-	for (segmentSetIdx = 0, segmentSet = g_deathStarSegmentSets; segmentSetIdx < 8;
-		 ++segmentSet, ++segmentSetIdx) {
-		uint16_t segmentCount;
-
-		segmentCount = segmentSet->count;
-		if (segmentCount != 0) {
+	for (segmentSetIdx = 0; segmentSetIdx < 8; ++segmentSetIdx) {
+		if (g_deathStarSegmentSets[segmentSetIdx].count != 0) {
 			int segmentIdx;
-			DeathStarSegmentDef* segmentBase;
-			DeathStarSegmentDef* segment;
 
-			segmentIdx = 0;
-			segmentBase = segmentSet->segments;
-			segment = segmentBase;
-			while (segmentIdx < (int)segmentCount) {
-				if (segment->objectType == OBJ_DSFocusChamber) {
+			for (segmentIdx = 0; segmentIdx < g_deathStarSegmentSets[segmentSetIdx].count; ++segmentIdx) {
+				if (g_deathStarSegmentSets[segmentSetIdx].segments[segmentIdx].objectType ==
+					OBJ_DSFocusChamber) {
 					g_deathStarLaserChamberSegmentSetIdx = segmentSetIdx;
 					g_deathStarLaserChamberSegmentIdx = (uint16_t)segmentIdx;
-					chamberSegment = &segmentBase[segmentIdx];
+					chamberSegment = &g_deathStarSegmentSets[segmentSetIdx].segments[segmentIdx];
 					break;
 				}
-
-				++segmentIdx;
-				++segment;
 			}
-		}
 
-		if (chamberSegment) {
-			break;
+			if (chamberSegment) {
+				break;
+			}
 		}
 	}
 
@@ -3259,29 +3247,21 @@ void DeathStar_InitLaserChamber(void) {
 	pai_RotateVectorByExplicitAnglesScratch(0, 0, -localFwd, chamberSegment->yaw, chamberSegment->pitch, 0,
 											0);
 	{
-		int rotatedX;
-		int rotatedY;
-		int rotatedZ;
-		int chamberX;
-		int chamberY;
-		int chamberZ;
+		int offsetX;
+		int offsetY;
+		int offsetZ;
 
-		rotatedX = g_rotatedX;
-		rotatedY = g_rotatedY;
-		rotatedZ = g_rotatedZ;
-		chamberZ = g_deathStarLaserChamberZ;
-		chamberY = g_deathStarLaserChamberY;
-		chamberX = g_deathStarLaserChamberX;
-		chamberX += rotatedX;
-		chamberY += rotatedY;
-		chamberZ += rotatedZ;
-		g_deathStarLaserChamberX = chamberX;
-		g_deathStarLaserChamberY = chamberY;
-		g_deathStarLaserChamberZ = chamberZ;
+		offsetX = g_rotatedX;
+		offsetY = g_rotatedY;
+		offsetZ = g_rotatedZ;
+		g_deathStarLaserChamberX += offsetX;
+		g_deathStarLaserChamberY += offsetY;
+		g_deathStarLaserChamberZ += offsetZ;
 	}
 
-	localFwd = -ModelBounds_GetSizeY(OBJ_DSLaserInternal);
-	pai_RotateVectorByExplicitAnglesScratch(0, 0, localFwd, chamberSegment->yaw, chamberSegment->pitch, 0, 0);
+	localFwd = ModelBounds_GetSizeY(OBJ_DSLaserInternal);
+	pai_RotateVectorByExplicitAnglesScratch(0, 0, -localFwd, chamberSegment->yaw, chamberSegment->pitch, 0,
+											0);
 	g_deathStarLaserChamberDirX = g_rotatedX >> 1;
 	g_deathStarLaserChamberDirY = g_rotatedY >> 1;
 	g_deathStarLaserChamberDirZ = g_rotatedZ >> 1;
