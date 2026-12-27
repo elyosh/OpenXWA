@@ -29,7 +29,7 @@ typedef struct XwaNetworkSessionStatus {
 	AeronDplayDirectoryError error;
 } XwaNetworkSessionStatus;
 
-/* The version that the players must share, as text. */
+/* The version of OpenXWA. All players of a game must have the same one. */
 void XwaNetworkSession_GameVersion(char* out, size_t capacity);
 /* Gives the lobby server's address to aeron. */
 AeronDplayDirectoryError XwaNetworkSession_Configure(void);

@@ -2,6 +2,7 @@
 
 #include "xwa/frontend/concourse.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/compat/crt_random.h"
 #include "xwa_runtime/frontend/concourse_layout.h"
 #include "xwa_runtime/frontend/concourse_planet.h"
 #include "xwa_runtime/frontend/family_missions.h"

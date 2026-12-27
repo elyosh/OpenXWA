@@ -19,7 +19,9 @@
 #include "xwa/render/renderer_internal.h"
 #include "xwa/render/std3d_device.h"
 #include "xwa/util/memory.h"
+#include "xwa/util/time.h"
 #include "xwa/xwa_options.h"
+#include "xwa_runtime/compat/crt_random.h"
 #include "xwa_runtime/config/game_config_load.h"
 #include "xwa_runtime/frontend/modal_dialogs.h"
 #include "xwa_runtime/frontend/modal_screen.h"
@@ -142,6 +144,7 @@ int XwaFrontendTask_Init(void) {
 	if (!XwaFrontendTask_InitState()) {
 		return 0;
 	}
+	srand(GetTickCount());
 
 	/* Allocate the frontend sound-buffer/voice tables (original FrontendDisplay_Init @ 0x53ED60) and
 	   bring up the DirectSound->Aeron device (original FrontendSound_InitDirectSound @ 0x538100, invoked

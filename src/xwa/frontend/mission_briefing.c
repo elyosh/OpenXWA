@@ -2,6 +2,7 @@
 
 #include "xwa/frontend/mission_briefing.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/compat/crt_random.h"
 #include "xwa_runtime/frontend/family_missions.h"
 #include "xwa_runtime/frontend/modal_dialogs.h"
 #include "xwa_runtime/snapshot/snapshot.h"

@@ -171,6 +171,10 @@ int FrontendNet_DrawJoinGameList(int frameCounter) {
 			FrontImage_DrawSprite("key", rect.left - 6, rect.top + 1);
 		}
 		if (g_frontendNetSessionList[sessionIndex].version != FRONTEND_NET_VERSION) {
+#ifdef XWA_MODERN
+			sprintf(g_frontendScratchBuffer, "%s v. %s", g_frontendNetSessionList[sessionIndex].gameName,
+					XwaNetworkBrowser_GameVersion(&g_frontendNetSessionList[sessionIndex].sessionGuid));
+#else
 			if (g_frontendNetSessionList[sessionIndex].version == 0) {
 				sprintf(g_frontendScratchBuffer, "%s v. ???",
 						g_frontendNetSessionList[sessionIndex].gameName);
@@ -179,6 +183,7 @@ int FrontendNet_DrawJoinGameList(int frameCounter) {
 				sprintf(g_frontendScratchBuffer, "%s v. %s", g_frontendNetSessionList[sessionIndex].gameName,
 						(const char*)&g_frontendNetSessionList[sessionIndex].version);
 			}
+#endif
 			FrontendText_DrawAlignedInRect(12, g_frontendScratchBuffer, &rect, 0, 1, textColor);
 		} else {
 			FrontendText_DrawAlignedInRect(12, g_frontendNetSessionList[sessionIndex].gameName, &rect, 0, 1,

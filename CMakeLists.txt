@@ -326,6 +326,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/warhead_lock.c
     src/xwa_runtime/models/ai_attack.c
     src/xwa_runtime/compat/bounded_text.c
+    src/xwa_runtime/compat/crt_random.c
     src/xwa_runtime/compat/crt_string.c
     src/xwa_runtime/compat/file_vfs.c
     src/xwa_runtime/compat/projectile_tables.c

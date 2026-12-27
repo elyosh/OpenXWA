@@ -2,6 +2,7 @@
 
 #include "xwa/frontend/briefing_room.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/compat/crt_random.h"
 #include "xwa_runtime/frontend/concourse_layout.h"
 #include "xwa_runtime/frontend/order_of_battle.h"
 #endif

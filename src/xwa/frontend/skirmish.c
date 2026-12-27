@@ -15,6 +15,7 @@
 #include "xwa/net/frontend_net.h"
 #include "xwa/util/memory.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/compat/crt_random.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/tech_ratings.h"
 #endif

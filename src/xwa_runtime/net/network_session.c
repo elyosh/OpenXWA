@@ -69,11 +69,8 @@ int XwaNetworkSession_CopyPlayerNames(const NetPlayerNameMessage* message, char*
 	return 1;
 }
 
-/* FRONTEND_NET_VERSION holds the text of the version, first character in the
-   low byte. */
 void XwaNetworkSession_GameVersion(char* out, size_t capacity) {
-	snprintf(out, capacity, "%c%c%c", FRONTEND_NET_VERSION & 0xff, (FRONTEND_NET_VERSION >> 8) & 0xff,
-			 (FRONTEND_NET_VERSION >> 16) & 0xff);
+	snprintf(out, capacity, "%s", OPENXWA_VERSION);
 }
 
 AeronDplayDirectoryError XwaNetworkSession_Configure(void) {

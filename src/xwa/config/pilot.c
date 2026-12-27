@@ -19,6 +19,10 @@
 #include "xwa/util/time.h"
 #include "xwa/xwa_options.h"
 
+#ifdef XWA_MODERN
+#include "xwa_runtime/compat/crt_random.h"
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

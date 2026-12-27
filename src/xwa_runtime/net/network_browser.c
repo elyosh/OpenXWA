@@ -74,19 +74,30 @@ int XwaNetworkBrowser_Update(int opened) {
 	return 0;
 }
 
-/* The list shows the version as a text of up to 3 characters, stored in a
- * number (FRONTEND_NET_VERSION). 0 is shown as "???". */
-static unsigned int XwaNetworkBrowser_Version(const AeronDplayDirectoryRoom* room) {
-	unsigned int version = 0;
+static const AeronDplayDirectoryRoom* XwaNetworkBrowser_Find(const NetSessionGuid* session) {
+	for (unsigned i = 0; i < g_browser.snapshot.room_count; ++i) {
+		if (!memcmp(&g_browser.snapshot.rooms[i].room_id, session, sizeof(*session))) {
+			return &g_browser.snapshot.rooms[i];
+		}
+	}
+	return NULL;
+}
 
-	for (int i = 0; i < 3 && room->game_version[i]; ++i) {
-		version |= (unsigned int)(unsigned char)room->game_version[i] << (8 * i);
-	}
-	if (version == FRONTEND_NET_VERSION &&
-		(room->protocol != AERON_DPLAY_DIRECTORY_PROTOCOL || room->game_version[3])) {
-		return 0;
-	}
-	return version;
+/* The game's own code only knows FRONTEND_NET_VERSION. It gets this value for a game that this version of
+ * OpenXWA can join, and 0 for the others. */
+static unsigned int XwaNetworkBrowser_Version(const AeronDplayDirectoryRoom* room) {
+	char version[AERON_DPLAY_DIRECTORY_VERSION_CAPACITY];
+
+	XwaNetworkSession_GameVersion(version, sizeof(version));
+	return room->protocol == AERON_DPLAY_DIRECTORY_PROTOCOL && !strcmp(room->game_version, version)
+			   ? FRONTEND_NET_VERSION
+			   : 0;
+}
+
+const char* XwaNetworkBrowser_GameVersion(const NetSessionGuid* session) {
+	const AeronDplayDirectoryRoom* room = XwaNetworkBrowser_Find(session);
+
+	return room != NULL && room->protocol == AERON_DPLAY_DIRECTORY_PROTOCOL ? room->game_version : "???";
 }
 
 static int XwaNetworkBrowser_Compare(const void* lhs, const void* rhs) {
@@ -169,26 +180,23 @@ static void XwaNetworkBrowser_LoadMission(const AeronDplayDirectoryMission* miss
 }
 
 int XwaNetworkBrowser_ShowGame(const NetSessionGuid* session) {
-	for (unsigned i = 0; i < g_browser.snapshot.room_count; ++i) {
-		const AeronDplayDirectoryRoom* room = &g_browser.snapshot.rooms[i];
-		const AeronDplayRoomMetadata* game = &room->metadata;
+	const AeronDplayDirectoryRoom* room = XwaNetworkBrowser_Find(session);
+	const AeronDplayRoomMetadata* game;
 
-		if (memcmp(&room->room_id, session, sizeof(room->room_id))) {
-			continue;
-		}
-		memset(g_mpRoster, 0, sizeof(g_mpRoster));
-		for (int player = 0; player < game->players && player < 8; ++player) {
-			const int rating = game->roster[player].rating;
-
-			XwaNetworkMetadata_FromUtf8(g_mpRoster[player].name, sizeof(g_mpRoster[player].name),
-										game->roster[player].name);
-			/* The panel shows the entries that have a player ID. */
-			g_mpRoster[player].playerId = player + 1;
-			g_mpRoster[player].pilotRating =
-				rating > XWA_NETWORK_MAX_RATING ? XWA_NETWORK_MAX_RATING : rating;
-		}
-		XwaNetworkBrowser_LoadMission(&game->mission);
-		return 1;
+	if (room == NULL) {
+		return 0;
 	}
-	return 0;
+	game = &room->metadata;
+	memset(g_mpRoster, 0, sizeof(g_mpRoster));
+	for (int player = 0; player < game->players && player < 8; ++player) {
+		const int rating = game->roster[player].rating;
+
+		XwaNetworkMetadata_FromUtf8(g_mpRoster[player].name, sizeof(g_mpRoster[player].name),
+									game->roster[player].name);
+		/* The panel shows the entries that have a player ID. */
+		g_mpRoster[player].playerId = player + 1;
+		g_mpRoster[player].pilotRating = rating > XWA_NETWORK_MAX_RATING ? XWA_NETWORK_MAX_RATING : rating;
+	}
+	XwaNetworkBrowser_LoadMission(&game->mission);
+	return 1;
 }

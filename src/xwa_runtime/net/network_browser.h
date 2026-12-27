@@ -20,6 +20,9 @@ int XwaNetworkBrowser_Update(int opened);
 /* Writes the games into `list`, sorted as in the original, and returns their
  * number. `selected` keeps its game, and becomes -1 when that game is gone. */
 int XwaNetworkBrowser_ReadList(FrontendNetSessionEntry* list, int capacity, int* selected);
+/* The version of OpenXWA that a game needs, for a game that has another version than this one. "???" when it
+ * isn't known. */
+const char* XwaNetworkBrowser_GameVersion(const NetSessionGuid* session);
 /* Loads the players, the mission and its description for the panels below the
  * list. Returns 0 when the game is gone. */
 int XwaNetworkBrowser_ShowGame(const NetSessionGuid* session);
