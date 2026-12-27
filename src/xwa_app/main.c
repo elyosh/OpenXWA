@@ -293,14 +293,14 @@ static bool request_restart(const XwaLaunchOptions* launch) {
 	return true;
 }
 
-/* Shows a setup message about a problem that the player can fix. Unlike
+/* Shows a problem that the player can fix, before OpenXWA quits. Unlike
  * Aeron_FatalError, it doesn't ask for the logs. */
-static void show_setup_message(AeronMessageBoxKind kind, const char* message) {
+static void show_setup_error(const char* message) {
 	static const AeronMessageBoxButton buttons[] = {
 		{ 0, "OK", 1, 1 },
 	};
 	const AeronMessageBoxOptions options = {
-		.kind = kind,
+		.kind = AERON_MESSAGE_BOX_ERROR,
 		.title = "OpenXWA",
 		.message = message,
 		.buttons = buttons,
@@ -310,17 +310,33 @@ static void show_setup_message(AeronMessageBoxKind kind, const char* message) {
 	Aeron_ShowMessageBox(&options, NULL);
 }
 
-static void show_setup_error(const char* message) { show_setup_message(AERON_MESSAGE_BOX_ERROR, message); }
+static void answer_mod_notice(int button) {
+	if (button == 0) {
+		XwaOptionsWindow_ShowMods();
+	}
+}
+
+static void show_mod_notice(const XwaModNotice* notice) {
+	static const char* const choices[] = { "Open Mods", "Play Original Game" };
+	static const char* const ok[] = { "OK" };
+
+	if (notice->not_loaded) {
+		XwaOptionsWindow_ShowChoiceNotice("Mod Not Loaded", notice->text, choices, 2, answer_mod_notice);
+	} else if (notice->text[0]) {
+		XwaOptionsWindow_ShowChoiceNotice("Mod Not Updated", notice->text, ok, 1, NULL);
+	}
+}
 
 /* "Switch Mod" in the list of multiplayer games. */
 static void switch_mod(const char* path, const XwaLaunchOptions* launch) {
+	static const char* const ok[] = { "OK" };
 	char message[600];
 
 	if (!XwaModsPage_UseMod(path, message, sizeof message)) {
-		show_setup_error(message);
+		XwaOptionsWindow_ShowChoiceNotice("Can't Switch Mod", message, ok, 1, NULL);
 	} else if (!request_restart(launch)) {
-		show_setup_message(AERON_MESSAGE_BOX_WARNING,
-						   "OpenXWA can't restart by itself. Quit and start it again to play with this mod.");
+		XwaOptionsWindow_ShowChoiceNotice(
+			"Restart Needed", "Quit OpenXWA and start it again to play with this mod.", ok, 1, NULL);
 	}
 }
 
@@ -442,7 +458,7 @@ int main(int argc, char** argv) {
 	char selected_mod[XWA_INSTALL_PATH_CAPACITY];
 	char requested_mod[XWA_INSTALL_PATH_CAPACITY];
 	char config_error[1024];
-	char mod_notice[1024 + XWA_INSTALL_PATH_CAPACITY];
+	XwaModNotice mod_notice;
 	XwaModEntry mod;
 	XwaModernWindowMode initial_window_mode;
 	int exit_code;
@@ -532,16 +548,16 @@ int main(int argc, char** argv) {
 	}
 	Aeron_LogInfo("xwa.config", "game data: %s", selected_game_data);
 	if (!XwaSetup_SetModRoot(Aeron_GetVfs(), &launch, &host_config.paths, selected_mod, sizeof selected_mod,
-							 &mod, mod_notice, sizeof mod_notice, config_error, sizeof config_error)) {
+							 &mod, &mod_notice, config_error, sizeof config_error)) {
 		Aeron_LogError("xwa.config", "%s", config_error);
 		show_setup_error(config_error);
 		XwaAppUi_Shutdown(&app_ui);
 		Aeron_Shutdown();
 		return 1;
 	}
-	if (mod_notice[0]) {
-		Aeron_LogWarn("xwa.config", "%s", mod_notice);
-		show_setup_message(AERON_MESSAGE_BOX_WARNING, mod_notice);
+	if (mod_notice.text[0]) {
+		Aeron_LogWarn("xwa.config", "%s: %s", mod_notice.not_loaded ? "mod not loaded" : "mod not updated",
+					  mod_notice.text);
 	}
 	/* The datapad shows it. The name is empty without a mod. */
 	XwaPort_SetModName(mod.name);
@@ -556,10 +572,10 @@ int main(int argc, char** argv) {
 		return setup_cancelled ? 0 : 1;
 	}
 	Aeron_SetWindowMode(aeron_window_mode(initial_window_mode));
-	/* The message boxes above are separate OS windows. On some platforms
-	 * (macOS), closing one doesn't give the focus back to the game window,
-	 * and the game would start paused as it does without the focus. So ask
-	 * for the focus. */
+	/* The setup dialog can open the system's folder window. On some platforms
+	 * (macOS), closing it doesn't give the focus back to the game window, and
+	 * the game would start paused as it does without the focus. So ask for the
+	 * focus. */
 	Aeron_RaiseWindow();
 	if (!selected_mod[0]) {
 		Aeron_LogInfo("xwa.config", "mod: none, the original game");
@@ -668,15 +684,6 @@ int main(int argc, char** argv) {
 									&host_config.input_options, apply_modern_input_options,
 									persist_modern_input_options);
 	apply_modern_input_options(&host_config.input_options);
-	if (host_config.input_upgraded) {
-		/* Saved now, so the notice shows only once. */
-		XwaModernInputOptions_MarkDirty();
-		XwaModernInputOptions_Flush();
-		XwaOptionsWindow_ShowControllerResetNotice();
-	}
-	if (Aeron_XrStartError()) {
-		XwaOptionsWindow_ShowVrStartNotice(Aeron_XrStartError());
-	}
 	XwaOptionSection_SetPersist(persist_option_switch);
 	Aeron_LogInfo(
 		"xwa.config", "mouse flight control: %s (%s mode, sensitivity %d, invert Y: %s)",
@@ -702,6 +709,17 @@ int main(int argc, char** argv) {
 		Aeron_Shutdown();
 		return 1;
 	}
+	/* XwaPort_Init hides the mouse cursor, and the notices show it. */
+	if (host_config.input_upgraded) {
+		/* Saved now, so the notice shows only once. */
+		XwaModernInputOptions_MarkDirty();
+		XwaModernInputOptions_Flush();
+		XwaOptionsWindow_ShowControllerResetNotice();
+	}
+	if (Aeron_XrStartError()) {
+		XwaOptionsWindow_ShowVrStartNotice(Aeron_XrStartError());
+	}
+	show_mod_notice(&mod_notice);
 
 	exit_code = 0;
 	/* The mods replaced or deleted at startup are deleted in the

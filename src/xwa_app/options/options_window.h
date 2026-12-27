@@ -41,4 +41,6 @@ void XwaOptionsWindow_ShowChoiceNotice(const char* title, const char* text, cons
 									   int count, void (*on_button)(int button));
 /* Opens the window on the Updates tab. */
 void XwaOptionsWindow_ShowUpdates(void);
+/* Opens the window on the Mods tab. */
+void XwaOptionsWindow_ShowMods(void);
 #endif

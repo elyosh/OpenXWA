@@ -336,9 +336,12 @@ static void scan_mods(void) {
 			if (!p->mods.entries[i].path[0])
 				p->mod_next = i;
 	}
-	/* The list opens on the mod in use. */
+	/* The list opens on the chosen mod when it has a problem to solve, or on
+	   the mod in use. */
 	if (p->mod_selected >= p->mods.count)
-		p->mod_selected = p->mod_running;
+		p->mod_selected = p->mod_chosen < p->mods.count && p->mods.entries[p->mod_chosen].problem[0]
+							  ? p->mod_chosen
+							  : p->mod_running;
 }
 
 /* Deletes the staging folder, and the mod unless only its update goes. A
@@ -485,7 +488,7 @@ static void draw_list(void) {
 	int restart = 0;
 	if (selected) {
 		char text[XWA_MODS_PATH_CAP + 64];
-		const char* advice = XwaModList_Advice(selected, XWA_MOD_ADVICE_MODS_TAB);
+		const char* advice = XwaModList_Advice(selected);
 		AeronUi_Label(ui, selected_label());
 		if (folder[0]) {
 			snprintf(text, sizeof text, "Folder: %s", folder);
