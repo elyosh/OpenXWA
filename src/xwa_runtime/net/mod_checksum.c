@@ -5,6 +5,7 @@
 #include "aeron/config_file.h"
 #include "aeron/log.h"
 #include "aeron/vfs.h"
+#include "xwa_runtime/models/mission_file.h"
 #include "xwa_runtime/models/model_source.h"
 #include "xwa_runtime/models/names.h"
 
@@ -47,6 +48,8 @@ static const char* const s_craftTypeSkipped[] = { "ship_list.icon", "ship_list.k
 												  "tech_room", NULL };
 static const char* const s_modelSkipped[] = { "cockpit_view", "engine_glows",   "hud", "sound",
 											  "surfaces",     "weapons.colors", NULL };
+static const char* const s_missionSkipped[] = { "backdrops", "concourse", "craft_names", "headlights",
+												"resdata",   "skins",     "sounds",      NULL };
 static const char* const s_assetOnly[] = { "duration_s", "frames", "frame_seconds", NULL };
 
 enum { KIND_OBJECT_TYPES = 1 };
@@ -61,6 +64,11 @@ static const FileKind s_kinds[] = {
 	{ "volumes", "flight/effects/volumes", "*.yaml", NULL, s_assetOnly, 0, 1 },
 };
 enum { KIND_COUNT = sizeof s_kinds / sizeof s_kinds[0] };
+
+/* The settings file of one mission. It is compared after loading. */
+static const FileKind s_missionKind = {
+	"mission", "flight/missions", "*.yaml", s_missionSkipped, NULL, 0, 0
+};
 
 typedef struct FileList {
 	char (*names)[PATH_SIZE];
@@ -225,25 +233,9 @@ static AeronConfigFile* ModChecksum_Load(AeronVfs* vfs, const FileKind* kind, co
 	return file;
 }
 
-/* Collects the names that the mod uses for the object types: the `name` of the type's file, or the stock
-   name. The texts belong to `files`. */
-static void ModChecksum_ReadTypeNames(Context* context, AeronConfigFile* const* files, size_t count) {
-	const char* names[OBJECT_TYPES];
+static void ModChecksum_SetTypeNames(Context* context, const char* const* names) {
 	size_t used = 0;
 
-	for (int type = 0; type < OBJECT_TYPES; ++type) {
-		names[type] = XwaNames_StockName(&g_xwaObjectTypeNames, type);
-	}
-	for (size_t i = 0; i < count; ++i) {
-		const AeronConfigNode* root = AeronConfigFile_Root(files[i]);
-		const char* name = AeronConfigNode_String(AeronConfigNode_MapGet(root, "name"), NULL);
-		const int type = XwaNames_FindStock(
-			&g_xwaObjectTypeNames, AeronConfigNode_String(AeronConfigNode_MapGet(root, "object_type"), NULL));
-
-		if (name != NULL && type >= 0 && type < OBJECT_TYPES) {
-			names[type] = name;
-		}
-	}
 	context->nameCount = 0;
 	for (int type = 0; type < OBJECT_TYPES; ++type) {
 		if (names[type] != NULL) {
@@ -260,6 +252,27 @@ static void ModChecksum_ReadTypeNames(Context* context, AeronConfigFile* const* 
 		}
 	}
 	context->nameCount = used + 1;
+}
+
+/* Collects the names that the mod uses for the object types: the `name` of the type's file, or the stock
+   name. The texts belong to `files`. */
+static void ModChecksum_ReadTypeNames(Context* context, AeronConfigFile* const* files, size_t count) {
+	const char* names[OBJECT_TYPES];
+
+	for (int type = 0; type < OBJECT_TYPES; ++type) {
+		names[type] = XwaNames_StockName(&g_xwaObjectTypeNames, type);
+	}
+	for (size_t i = 0; i < count; ++i) {
+		const AeronConfigNode* root = AeronConfigFile_Root(files[i]);
+		const char* name = AeronConfigNode_String(AeronConfigNode_MapGet(root, "name"), NULL);
+		const int type = XwaNames_FindStock(
+			&g_xwaObjectTypeNames, AeronConfigNode_String(AeronConfigNode_MapGet(root, "object_type"), NULL));
+
+		if (name != NULL && type >= 0 && type < OBJECT_TYPES) {
+			names[type] = name;
+		}
+	}
+	ModChecksum_SetTypeNames(context, names);
 }
 
 /* The checksum of all files of a kind, in any order. An object type file says which type it is for with the
@@ -405,6 +418,27 @@ int XwaModChecksum_Folder(const char* path, char* out) {
 	}
 	AeronVfs_Destroy(vfs);
 	return calculated;
+}
+
+uint64_t XwaModChecksum_MissionSettings(const char* missionPath) {
+	const char* names[OBJECT_TYPES];
+	AeronConfigFile* file = NULL;
+	char path[PATH_SIZE];
+	Context context;
+	uint64_t hash;
+
+	if (XwaMissionFile_Load(missionPath, &file, path, sizeof(path)) != 1) {
+		return 0;
+	}
+	for (int type = 0; type < OBJECT_TYPES; ++type) {
+		names[type] = XwaNames_Name(&g_xwaObjectTypeNames, type);
+	}
+	memset(&context, 0, sizeof(context));
+	context.kind = &s_missionKind;
+	ModChecksum_SetTypeNames(&context, names);
+	hash = ModChecksum_HashNode(&context, AeronConfigFile_Root(file), NULL, 0);
+	AeronConfigFile_Destroy(file);
+	return hash;
 }
 
 void XwaModChecksum_Label(char* out, size_t capacity, const char* name, const char* checksum) {

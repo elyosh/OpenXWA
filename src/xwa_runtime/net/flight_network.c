@@ -14,6 +14,7 @@
 #include "xwa/net/net_packets.h"
 #include "xwa/net/net_session.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/net/flight_data.h"
 #include "xwa_runtime/net/flight_frame.h"
 #include "xwa_runtime/net/flight_packets.h"
 #include "xwa_runtime/net/network_session.h"
@@ -279,6 +280,10 @@ static void XwaFlightNetwork_HandlePacket(const int* packet, int sender, int siz
 				g_sync.options |= 1u << player;
 			}
 			break;
+		case NET_PACKET_DATA_CHECKSUMS:
+			if (!host)
+				XwaFlightData_HandlePacket((const uint32_t*)packet, size);
+			break;
 		case NET_PACKET_PLAYER_OPTIONS_ROSTER: {
 			const FlightNetRosterOptionsPacket* list = (const FlightNetRosterOptionsPacket*)packet;
 
@@ -410,9 +415,13 @@ int XwaFlightNetwork_Options(void) {
 		return XwaFlightNetwork_EndSync(start);
 	}
 	if (g_sync.phase == FLIGHT_SYNC_OPTIONS && XwaFlightNetwork_AllPlayers(g_sync.options)) {
+		XwaFlightData_Send();
 		XwaFlightNetwork_SendOptionsList();
 		XwaFlightNetwork_SendTaunts();
 	} else if (g_sync.phase == FLIGHT_SYNC_OPTIONS_LIST && g_sync.options_list) {
+		/* The checksums came before the list. */
+		if (XwaFlightData_IsDifferent())
+			return XwaFlightNetwork_EndSync(0);
 		XwaFlightNetwork_SendTaunts();
 	}
 	if (g_sync.phase == FLIGHT_SYNC_TAUNTS && XwaFlightNetwork_AllPlayers(g_sync.taunts))

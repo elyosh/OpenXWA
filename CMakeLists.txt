@@ -361,6 +361,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/net/flight_checkpoint.c
     src/xwa_runtime/net/flight_checksum.c
     src/xwa_runtime/net/flight_frame.c
+    src/xwa_runtime/net/flight_data.c
     src/xwa_runtime/net/flight_inputs.c
     src/xwa_runtime/net/flight_network.c
     src/xwa_runtime/net/flight_packets.c

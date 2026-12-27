@@ -15,6 +15,7 @@
  * importer takes these names from the ship list, whose language can differ. */
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -31,6 +32,10 @@ const char* XwaModChecksum_Running(void);
  * when it is empty. It reads some hundred files, so keep the result. `out` has
  * XWA_MOD_CHECKSUM_SIZE bytes. Returns 0 when it can't be calculated. */
 int XwaModChecksum_Folder(const char* path, char* out);
+
+/* The checksum of the values in the running mod's settings file for a mission
+ * (xwa_runtime/models/mission_file.h), or 0 when it has none. */
+uint64_t XwaModChecksum_MissionSettings(const char* missionPath);
 
 /* Writes the name of a mod for the player, with the first 4 characters of its
  * checksum, such as "TFTC Reimagined 1.4.0 (3F2A)". They tell two versions of

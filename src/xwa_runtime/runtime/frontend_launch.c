@@ -32,6 +32,7 @@
 #include "xwa/util/memory.h"
 #include "xwa/xwa_options.h"
 #include "xwa_runtime/frontend/family_missions.h"
+#include "xwa_runtime/net/flight_data.h"
 #include "xwa_runtime/net/network_session.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
 #include "xwa_runtime/runtime/flight_task.h"
@@ -243,6 +244,7 @@ void XwaFrontendLaunch_Complete(int flightResult) {
 			XwaFrontendLaunch_SetPostFlightCallbacks(FilmRoom_Update, FilmRoom_Exit);
 		} else {
 			XwaFrontendLaunch_SetPostFlightCallbacks(Concourse_Update, Concourse_Exit);
+			XwaFlightData_ShowDifference();
 		}
 		FrontendCursor_Show();
 		return;

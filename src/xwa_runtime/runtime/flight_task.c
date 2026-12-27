@@ -1,5 +1,6 @@
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa/flight/hangar.h"
+#include "xwa_runtime/net/flight_data.h"
 #include "xwa_runtime/net/flight_frame.h"
 #include "xwa_runtime/net/flight_network.h"
 #include "xwa_runtime/net/flight_resync.h"
@@ -2161,6 +2162,10 @@ int XwaFlightTask_Shutdown(void) {
 	g_useHardware3D = 0;
 	g_flightRenderToFrontend = 1;
 	if (g_xwaFlightTaskFilmPathWasSet) {
+		g_xwaFlightTaskResult = 0;
+	} else if (XwaFlightData_IsDifferent()) {
+		/* There was no flight, so there is no debriefing. The frontend closes
+		 * the connection and shows the reason. */
 		g_xwaFlightTaskResult = 0;
 	} else if (g_flightReturnToFrontendRequested) {
 		DebugPrintf("Exiting Flight_Main:");

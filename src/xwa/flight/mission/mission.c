@@ -66,6 +66,7 @@
 #include "xwa_runtime/models/warhead_pools.h"
 #include "xwa_runtime/models/weapon_models.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/net/flight_data.h"
 #include "xwa_runtime/runtime/craft_slots.h"
 #include "xwa_runtime/runtime/proximity_targets.h"
 #endif
@@ -7749,6 +7750,7 @@ uint16_t Mission_Init(char* fileName) {
 	XwaMissionSettings_LoadMission(fileName);
 	XwaMissionTie_LoadMission(fileName, &g_missionFlightGroups[0].fg, sizeof g_missionFlightGroups[0],
 							  (int16_t)g_missionHeader.numFlightGroups);
+	XwaFlightData_ReadMission(fileName);
 	XwaObjectProfiles_LoadMission(fileName, &g_missionFlightGroups[0].fg, sizeof g_missionFlightGroups[0],
 								  (int16_t)g_missionHeader.numFlightGroups);
 	XwaArticulation_LoadMission(fileName, &g_missionFlightGroups[0].fg, sizeof g_missionFlightGroups[0],
