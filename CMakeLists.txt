@@ -247,6 +247,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/config/pilot_folder.c
     src/xwa_runtime/hooks/orientation_fixed.c
     src/xwa_runtime/hooks/orientation_hook.c
+    src/xwa_runtime/frontend/briefing_text_times.c
     src/xwa_runtime/frontend/awards.c
     src/xwa_runtime/frontend/cbm_file.c
     src/xwa_runtime/frontend/modal_dialogs.c

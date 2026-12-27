@@ -23,6 +23,7 @@
 #include "xwa/net/net.h"
 #include "xwa/util/memory.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/frontend/briefing_text_times.h"
 #include "xwa_runtime/models/craft_names.h"
 #include "xwa_runtime/models/mission_backdrops.h"
 #include "xwa_runtime/models/mission_file.h"
@@ -212,6 +213,9 @@ int FrontendMission_LoadForBriefing(void) {
 									  g_frontendMission != NULL ? g_frontendMission->flightGroupCount : 0);
 		XwaSkins_LoadMission(missionPath);
 		XwaModelSwaps_LoadMission(missionPath);
+	}
+	if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_MELEE) {
+		XwaBriefingTextTimes_Extend(&g_frontendBriefingContent);
 	}
 #endif
 	BriefingScript_ResetState();
