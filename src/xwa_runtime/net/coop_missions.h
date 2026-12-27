@@ -41,6 +41,16 @@ void XwaCoop_LoadSlotOptions(void);
  * put the player in the turret while the autopilot flies, and only this player
  * gets that. */
 int XwaCoop_IsFirstPlayer(int playerIdx);
+/* Returns 1 if the setup screen offers a gunner's seat in this craft. The ship
+ * list decides. The original list marks no craft, so tour missions also offer
+ * the seat in the craft that have a turret in the original game. */
+int XwaCoop_HasGunnerSeat(int craftType);
+/* Shows the game's word for "Gunner" at the cursor. Nothing else in the setup
+ * screen tells what an empty gunner's seat is for. */
+void XwaCoop_ShowGunnerLabel(void);
+/* Returns 1 if a slot of a tour mission has a gunner but no pilot. The game
+ * creates no craft for such a slot. */
+int XwaCoop_IsPilotMissing(void);
 
 /* Adds the wingmen to a list of flight groups that has room for `capacity`
  * groups, and returns the new number of groups. Nothing is added outside of a
@@ -76,6 +86,18 @@ int XwaCoop_IsLeaderLost(int team);
  * group. Without one, the player watches the others. Returns 0 outside of a
  * session, where the player enters the hangar. */
 int XwaCoop_LandPlayer(int playerIdx, int mothershipObjIdx);
+/* A gunner jumps to another region with the pilot. The original ends the
+ * gunner's flight there and removes the craft that the pilot flies.
+ *
+ * Returns the pilot of a gunner who is jumping to another region, else -1. */
+int XwaCoop_JumpPilot(int playerIdx);
+/* Returns the gunner who jumps to another region with this pilot, or -1. */
+int XwaCoop_JumpGunner(int pilotIdx);
+/* Call this when the autopilot starts a jump. It starts the gunner's. */
+void XwaCoop_StartGunnerJump(int pilotIdx);
+/* Call this after the pilot's update, at the end of the jump. It puts the
+ * gunner in the craft that has arrived in the other region. */
+void XwaCoop_MoveGunnerToPilot(int gunnerIdx, int pilotIdx);
 /* All craft that jump to a region arrive at the same point. This moves the
  * craft to the side by its player's number, so that players who jump together
  * don't collide. */

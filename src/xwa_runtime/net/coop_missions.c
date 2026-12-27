@@ -3,6 +3,7 @@
 #include "xwa/assets/model_def.h"
 #include "xwa/assets/object_type.h"
 #include "xwa/assets/object_type_info.h"
+#include "xwa/assets/ship_list.h"
 #include "xwa/audio/fsfx.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/flight_light.h"
@@ -10,10 +11,14 @@
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
+#include "xwa/flight/starfield.h"
 #include "xwa/flight/user.h"
+#include "xwa/frontend/frontend_cursor.h"
 #include "xwa/frontend/frontend_mission_session.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/render/renderer.h"
+#include "xwa/util/time.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #include "aeron/log.h"
@@ -35,6 +40,9 @@
 /* The outcomes of Mission_RecordCraftOutcome for a craft that has landed. */
 #define COOP_OUTCOME_LANDED 18
 #define COOP_OUTCOME_LANDED_ON_ALTERNATE 19
+
+/* The destination of a jump that leaves the mission, instead of a region. */
+#define COOP_JUMP_LEAVES_MISSION 4
 
 /* The mission's own player group, and the wingmen added after its groups. The
  * count is 0 when the mission has no wingmen. */
@@ -104,6 +112,48 @@ int XwaCoop_IsFirstPlayer(int playerIdx) {
 		}
 	}
 	return playerIdx == 0;
+}
+
+int XwaCoop_HasGunnerSeat(int craftType) {
+	if (g_shipList[g_shipTypeToShipListIndex[craftType]].flyable == 2) {
+		return 1;
+	}
+	if (!XwaCoop_IsTourSession()) {
+		return 0;
+	}
+	switch (g_objectTypeTables.craftTypeToObjectType[craftType]) {
+		case OBJ_CorellianTransport2:
+		case OBJ_MilleniumFalcon2:
+		case OBJ_FamilyTransport:
+			return 1;
+		default:
+			return 0;
+	}
+}
+
+void XwaCoop_ShowGunnerLabel(void) {
+	char label[64];
+	size_t length;
+
+	/* The game's text ends with a colon. */
+	snprintf(label, sizeof(label), "%s", FrontendString_Get(STR_GAME_GUNNER));
+	length = strlen(label);
+	while (length > 0 && (label[length - 1] == ':' || label[length - 1] == ' ')) {
+		label[--length] = '\0';
+	}
+	FrontendCursor_SetLabel(label);
+}
+
+int XwaCoop_IsPilotMissing(void) {
+	if (!XwaCoop_IsTourSession()) {
+		return 0;
+	}
+	for (size_t i = 0; i < sizeof(g_combatSimSlots) / sizeof(g_combatSimSlots[0]); ++i) {
+		if (g_combatSimSlots[i].gunnerPlayerId != 0 && g_combatSimSlots[i].ownerPlayerId == 0) {
+			return 1;
+		}
+	}
+	return 0;
 }
 
 static XwaFlightGroup* Coop_Group(XwaFlightGroup* groups, size_t stride, int index) {
@@ -257,10 +307,27 @@ static const ObjectRecord* Coop_FlyingCraft(int playerIdx) {
 	return object;
 }
 
+/* Returns the player who has the mission's own slot, or -1. When the pilot
+ * leaves, the gunner gets the craft and takes the pilot's place. */
+static int Coop_LeaderPlayer(void) {
+	const int pilot = g_missionFlightGroups[s_sourceGroup].playerOwnerIdx;
+
+	if (pilot < 0 || g_players[pilot].connectedFlag == 1) {
+		return pilot;
+	}
+	for (int i = 0; i < XWA_PLAYER_COUNT; ++i) {
+		if (g_players[i].connectedFlag == 1 && !g_players[i].hasCheckpointFlag &&
+			g_players[i].boundFlightGroupIdx == s_sourceGroup) {
+			return i;
+		}
+	}
+	return pilot;
+}
+
 /* Returns the craft that a new craft of this wingman joins: the first
  * player's, or another player's when the first player isn't in flight. */
 static const ObjectRecord* Coop_FindLeader(int flightGroupIdx) {
-	const int first = g_missionFlightGroups[s_sourceGroup].playerOwnerIdx;
+	const int first = Coop_LeaderPlayer();
 	const ObjectRecord* leader = first >= 0 ? Coop_FlyingCraft(first) : NULL;
 
 	for (int i = 0; leader == NULL && i < g_flightPlayerCount; ++i) {
@@ -403,7 +470,7 @@ int XwaCoop_IsLeaderLost(int team) {
 	if (s_wingmanCount == 0 || g_missionFlightGroups[s_sourceGroup].fg.team != team) {
 		return 0;
 	}
-	leader = g_missionFlightGroups[s_sourceGroup].playerOwnerIdx;
+	leader = Coop_LeaderPlayer();
 	return leader >= 0 && g_players[leader].connectedFlag != 1;
 }
 
@@ -455,6 +522,101 @@ int XwaCoop_LandPlayer(int playerIdx, int mothershipObjIdx) {
 		Player_EmitRemotePlayerDepartedMessages((unsigned int)gunner);
 	}
 	return 1;
+}
+
+static int Coop_IsGunnerJumping(int playerIdx) {
+	return g_players[playerIdx].hasCheckpointFlag &&
+		   g_players[playerIdx].hyperspacePhase != PLAYER_HYPERSPACE_PHASE_NONE &&
+		   g_players[playerIdx].hyperspaceRuntime.targetRegionOrMode != COOP_JUMP_LEAVES_MISSION;
+}
+
+int XwaCoop_JumpPilot(int playerIdx) {
+	if (!Coop_IsGunnerJumping(playerIdx)) {
+		return -1;
+	}
+	for (int i = 0; i < XWA_PLAYER_COUNT; ++i) {
+		if (i != playerIdx && g_players[i].connectedFlag && !g_players[i].hasCheckpointFlag &&
+			g_players[i].boundFlightGroupIdx == g_players[playerIdx].boundFlightGroupIdx) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+int XwaCoop_JumpGunner(int pilotIdx) {
+	const int gunner = Player_FindLinkedGunnerForFlightGroup(pilotIdx);
+
+	return gunner != -1 && Coop_IsGunnerJumping(gunner) ? gunner : -1;
+}
+
+void XwaCoop_StartGunnerJump(int pilotIdx) {
+	const int gunnerIdx = Player_FindLinkedGunnerForFlightGroup(pilotIdx);
+	PlayerData* gunner;
+
+	if (gunnerIdx == -1) {
+		return;
+	}
+	gunner = &g_players[gunnerIdx];
+	gunner->padlockActive = 0;
+	gunner->lookYawOffset = 0;
+	gunner->lookPitchOffset = 0;
+	if (gunnerIdx == g_localPlayer) {
+		Hud_ClearReadyMessageQueue();
+		Flight_InitOutboundHyperspaceStreaks();
+		FlightLight_SetCockpitLightEnabled(COCKPIT_LIGHT_HYPERSPACE_TRANSFER, 0);
+		FlightLight_SetCockpitLightEnabled(COCKPIT_LIGHT_HYPERSPACE_ARRIVAL, 0);
+		FlightLight_SetCockpitLightEnabled(COCKPIT_LIGHT_HYPERSPACE_JUMP, 1);
+		g_cockpitLights[COCKPIT_LIGHT_HYPERSPACE_JUMP].startTime = g_gameTime;
+	}
+	gunner->hyperspacePhase = PLAYER_HYPERSPACE_OUTBOUND;
+	gunner->hyperspaceRuntime.targetRegionOrMode = g_players[pilotIdx].hyperspaceRuntime.targetRegionOrMode;
+	gunner->hyperspaceRuntime.phaseElapsedTicks = 0;
+	gunner->viewState.externalCameraActive = 0;
+	gunner->viewState.playerInputBlocked = 0;
+	gunner->viewState.cameraFocusObjIdx = gunner->objectIndex;
+	Hud_SetHudViewState(19, gunnerIdx);
+	gunner->viewState.hudAimX = 0;
+	gunner->viewState.hudAimY = 0;
+	gunner->viewState.cameraPanDeltaX = 0;
+	gunner->viewState.cameraPanDeltaY = 0;
+	gunner->viewState.cameraPanDeltaZ = 0;
+	gunner->viewState.cameraPitchDelta = 0;
+	gunner->viewState.cameraYawDelta = 0;
+	gunner->viewState.cameraRollDelta = 0;
+	gunner->viewState.field_32 = 0;
+}
+
+void XwaCoop_MoveGunnerToPilot(int gunnerIdx, int pilotIdx) {
+	PlayerData* gunner = &g_players[gunnerIdx];
+	const PlayerData* pilot = &g_players[pilotIdx];
+
+	if (pilot->hyperspacePhase == PLAYER_HYPERSPACE_REGION_TRANSFER) {
+		/* The other region has no room yet, and the pilot tries again later. */
+		gunner->hyperspaceRuntime.phaseElapsedTicks = pilot->hyperspaceRuntime.phaseElapsedTicks;
+		return;
+	}
+	gunner->objectIndex = pilot->objectIndex;
+	gunner->regionIndex = pilot->regionIndex;
+	gunner->viewState.cameraFocusObjIdx = pilot->objectIndex;
+	gunner->targetCycleStart = gunner->currentTargetObjectIdx;
+	gunner->currentTargetObjectIdx = 0xFFFF;
+	/* The gunner may fly the craft later. This keeps the mission from counting
+	 * the same arrival twice. */
+	memcpy(gunner->hyperspaceRuntime.regionTransferArrivalCounted,
+		   pilot->hyperspaceRuntime.regionTransferArrivalCounted,
+		   sizeof(gunner->hyperspaceRuntime.regionTransferArrivalCounted));
+	if (gunnerIdx == g_localPlayer) {
+		/* The camera looks along the jump in all other phases. */
+		gunner->hyperspacePhase = PLAYER_HYPERSPACE_PHASE_NONE;
+		FlightLight_SetCockpitLightEnabled(COCKPIT_LIGHT_HYPERSPACE_TRANSFER, 0);
+		FlightLight_SetCockpitLightEnabled(COCKPIT_LIGHT_HYPERSPACE_ARRIVAL, 1);
+		g_cockpitLights[COCKPIT_LIGHT_HYPERSPACE_ARRIVAL].startTime = g_gameTime - 236;
+		FlightLight_SetCockpitLightEnabled(COCKPIT_LIGHT_HYPERSPACE_JUMP, 0);
+		FlightView_UpdatePlayerCamera(gunnerIdx);
+		Flight_InitInboundHyperspaceStreaks();
+	}
+	gunner->hyperspacePhase = pilot->hyperspacePhase;
+	gunner->hyperspaceRuntime.phaseElapsedTicks = pilot->hyperspaceRuntime.phaseElapsedTicks;
 }
 
 void XwaCoop_SpreadArrival(int playerIdx, int objIdx) {

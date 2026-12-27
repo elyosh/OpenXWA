@@ -1239,6 +1239,12 @@ int MissionSetup_AreReadyPlayersAssignedToSlots(void) {
 		}
 	}
 
+#ifdef XWA_MODERN
+	if (XwaCoop_IsPilotMissing()) {
+		return 0;
+	}
+#endif
+
 	readyRosterCount = 0;
 	for (rosterIdx = 0; rosterIdx < 8; ++rosterIdx) {
 		if (g_mpRoster[rosterIdx].playerId && g_mpRosterReadyFlags[rosterIdx]) {
@@ -4232,9 +4238,10 @@ int MissionSetup_DrawTeamAssignmentPanel(int panelMode) {
 		hasGunnerSlot = 0;
 		if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER &&
 #ifdef XWA_MODERN
-			!XwaCoop_IsTourSession() &&
-#endif
+			XwaCoop_HasGunnerSeat(g_combatSimSlots[index].craftType)) {
+#else
 			g_shipList[g_shipTypeToShipListIndex[g_combatSimSlots[index].craftType]].flyable == 2) {
+#endif
 			hasGunnerSlot = 1;
 		}
 
@@ -4497,6 +4504,11 @@ int MissionSetup_DrawTeamAssignmentPanel(int panelMode) {
 								  g_colorMutedGreen);
 				FrontendDraw_Line(slotRect.right, slotRect.bottom - 2, slotRect.right, slotRect.bottom,
 								  g_colorMutedGreen);
+#ifdef XWA_MODERN
+				if (FrontendDraw_PointInRect(&slotRect, panelX, teamTop)) {
+					XwaCoop_ShowGunnerLabel();
+				}
+#endif
 			}
 		}
 

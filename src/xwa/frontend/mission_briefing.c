@@ -2590,6 +2590,13 @@ int MissionBriefing_Update(int frameCounter) {
 					g_frontendNetPacketScratch.packetType = NET_PACKET_LAUNCH_MISSION;
 					Net_SendPacketAndFlush(g_combatSimSlots[slotIndex].ownerPlayerId,
 										   &g_frontendNetPacketScratch, 4u);
+#ifdef XWA_MODERN
+					/* The original sends this only to the pilots, and the gunners stay in the briefing. */
+					if (g_combatSimSlots[slotIndex].gunnerPlayerId) {
+						Net_SendPacketAndFlush(g_combatSimSlots[slotIndex].gunnerPlayerId,
+											   &g_frontendNetPacketScratch, 4u);
+					}
+#endif
 				}
 			}
 			return 0;
@@ -2658,6 +2665,12 @@ int MissionBriefing_Update(int frameCounter) {
 								g_frontendNetPacketScratch.packetType = NET_PACKET_LAUNCH_MISSION;
 								Net_SendPacketAndFlush(g_combatSimSlots[slotIndex].ownerPlayerId,
 													   &g_frontendNetPacketScratch, 4u);
+#ifdef XWA_MODERN
+								if (g_combatSimSlots[slotIndex].gunnerPlayerId) {
+									Net_SendPacketAndFlush(g_combatSimSlots[slotIndex].gunnerPlayerId,
+														   &g_frontendNetPacketScratch, 4u);
+								}
+#endif
 							}
 						}
 					}

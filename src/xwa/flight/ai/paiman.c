@@ -20,6 +20,7 @@
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/warhead_launchers.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/net/coop_missions.h"
 #include "xwa_runtime/timing/ai_lead.h"
 #endif
 
@@ -5013,6 +5014,9 @@ static char paiman_intohyperspacemaneuver(void) {
 				g_players[playerOwnerIdx].hyperspacePhase = PLAYER_HYPERSPACE_OUTBOUND;
 				g_players[playerOwnerIdx].hyperspaceRuntime.targetRegionOrMode = (uint8_t)variable1;
 				g_players[playerOwnerIdx].hyperspaceRuntime.phaseElapsedTicks = 0;
+#ifdef XWA_MODERN
+				XwaCoop_StartGunnerJump(playerOwnerIdx);
+#endif
 				g_players[playerOwnerIdx].viewState.externalCameraActive = 0;
 				g_players[playerOwnerIdx].viewState.playerInputBlocked = 0;
 				g_players[playerOwnerIdx].viewState.cameraFocusObjIdx = g_players[playerOwnerIdx].objectIndex;

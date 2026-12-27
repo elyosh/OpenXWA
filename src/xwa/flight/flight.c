@@ -3364,6 +3364,10 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 	int playerObjIdx = g_players[playerIdx].objectIndex;
 	CraftData* craft = g_objectTable[playerObjIdx].mobj->pCraft;
 	uint8_t craftState = craft->craftState;
+#ifdef XWA_MODERN
+	/* A gunner shares the pilot's craft, and only the pilot's update changes it. */
+	const int pilotIdx = XwaCoop_JumpPilot((int)playerIdx);
+#endif
 
 	// A craft that is no longer a normal/escape-pod kind aborts hyperspace.
 	if (craftState != CRAFT_STATE_NORMAL) {
@@ -3423,7 +3427,10 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 				}
 			}
 			if (g_players[playerIdx].hyperspaceRuntime.phaseElapsedTicks < 0x24Eu) {
-				Flight_AccelerateHyperspaceSpeed(g_players[playerIdx].objectIndex, 1500);
+#ifdef XWA_MODERN
+				if (pilotIdx == -1)
+#endif
+					Flight_AccelerateHyperspaceSpeed(g_players[playerIdx].objectIndex, 1500);
 				if (playerIdx == (unsigned int)g_localPlayer) {
 					float blend = g_players[playerIdx].hyperspaceRuntime.phaseElapsedTicks * 0.0016949152f;
 					FlightLight_BlendDirectionalLightTargets(blend);
@@ -3498,6 +3505,11 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 					g_players[playerIdx].hyperspacePhase = PLAYER_HYPERSPACE_REGION_TRANSFER;
 					g_players[playerIdx].hyperspaceRuntime.phaseElapsedTicks = 0;
 				}
+#ifdef XWA_MODERN
+				if (pilotIdx != -1) {
+					return;
+				}
+#endif
 
 				// Record the departed/transferring craft's region tail events.
 				++g_missionFgStats[flightGroupIdx]
@@ -3623,7 +3635,10 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 				}
 #endif
 			} else {
-				Flight_DecelerateHyperspaceSpeed(g_players[playerIdx].objectIndex, 1500);
+#ifdef XWA_MODERN
+				if (pilotIdx == -1)
+#endif
+					Flight_DecelerateHyperspaceSpeed(g_players[playerIdx].objectIndex, 1500);
 				if (playerIdx == (unsigned int)g_localPlayer) {
 					float blend = g_players[playerIdx].hyperspaceRuntime.phaseElapsedTicks * 0.0042372881f;
 					FlightLight_BlendDirectionalLightTargets(blend);
@@ -3641,6 +3656,14 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 				if (playerIdx == (unsigned int)g_localPlayer && g_players[g_localPlayer].iff == 1)
 					Sound_StopOldestInstance(g_sfxIds[115]);
 			}
+#ifdef XWA_MODERN
+			if (pilotIdx != -1) {
+				if (g_players[playerIdx].hyperspaceRuntime.phaseElapsedTicks > 0x512u) {
+					XwaCoop_MoveGunnerToPilot((int)playerIdx, pilotIdx);
+				}
+				break;
+			}
+#endif
 			if (g_players[playerIdx].hyperspaceRuntime.phaseElapsedTicks > 0x512u) {
 				unsigned int newSlot;
 				unsigned int oldObjIdx = g_players[playerIdx].objectIndex;

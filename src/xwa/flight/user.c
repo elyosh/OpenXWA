@@ -1662,7 +1662,20 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 	}
 
 	if (g_players[playerIdx].hyperspacePhase) {
+#ifdef XWA_MODERN
+		/* The gunner is updated right after the pilot, whatever the order of the players. */
+		if (XwaCoop_JumpPilot((int)playerIdx) == -1) {
+			int gunnerIdx;
+
+			FlightObject_UpdatePlayerHyperspaceTransition(playerIdx);
+			gunnerIdx = XwaCoop_JumpGunner((int)playerIdx);
+			if (gunnerIdx != -1) {
+				FlightObject_UpdatePlayerHyperspaceTransition((unsigned int)gunnerIdx);
+			}
+		}
+#else
 		FlightObject_UpdatePlayerHyperspaceTransition(playerIdx);
+#endif
 		return;
 	}
 
@@ -3415,7 +3428,12 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 						partner = -1;
 					hyperspace_partner_found:
 						if (partner != -1) {
+#ifdef XWA_MODERN
+							Player_HandleHyperspaceCommand(craft, partner,
+														   (char)g_players[playerIdx].pendingActionParam);
+#else
 							Player_HandleHyperspaceCommand(craft, partner, 4);
+#endif
 						}
 					}
 					break;
@@ -4672,6 +4690,15 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 			}
 			break;
 		case KEY_M:
+#ifdef XWA_MODERN
+			/* A player whose flight has ended already sees the map. */
+			if (g_players[playerIdx].connectedFlag == 2) {
+				if (!g_flightSimSideEffectsSuppressed) {
+					XwaCoop_WatchNextRegion((int)playerIdx);
+				}
+				break;
+			}
+#endif
 			if (!g_flightSimSideEffectsSuppressed && !g_provingGroundsModeActive &&
 				g_missionHeader.body.missionType != XWA_MISSION_TYPE_DEATH_STAR &&
 				!g_players[playerIdx].hasCheckpointFlag &&
@@ -4714,10 +4741,6 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 							} else {
 								g_players[playerIdx].mapCameraState = (uint8_t)oldMapCameraState;
 							}
-#ifdef XWA_MODERN
-						} else {
-							XwaCoop_WatchNextRegion((int)playerIdx);
-#endif
 						}
 					} else {
 						uint16_t mapTargetObjIdx;

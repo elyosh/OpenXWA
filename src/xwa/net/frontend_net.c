@@ -1278,8 +1278,12 @@ int FrontendNet_ProcessNetworkPackets(void) {
 			/* Remove the gunners from the craft that have no gunner seat. */
 			for (slotIndex = 0; slotIndex < 16; ++slotIndex) {
 				if (g_combatSimSlots[slotIndex].gunnerPlayerId != 0 &&
+#ifdef XWA_MODERN
+					!XwaCoop_HasGunnerSeat(g_combatSimSlots[slotIndex].craftType)) {
+#else
 					g_shipList[g_shipTypeToShipListIndex[g_combatSimSlots[slotIndex].craftType]].flyable !=
 						2) {
+#endif
 					for (rosterIndex = 0; rosterIndex < 8; ++rosterIndex) {
 						if (g_mpRoster[rosterIndex].playerId == g_combatSimSlots[slotIndex].gunnerPlayerId) {
 							g_mpRosterReadyFlags[rosterIndex] = 0;
