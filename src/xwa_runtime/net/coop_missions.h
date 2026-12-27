@@ -9,6 +9,7 @@
  * never appears. */
 
 #include <stddef.h>
+#include <stdint.h>
 
 struct XwaFlightGroup;
 
@@ -66,6 +67,18 @@ int XwaCoop_IsWingman(int flightGroupIdx);
  * group unchanged. Mods set some values by flight group, and a wingman uses
  * those of the player group. */
 int XwaCoop_SourceFlightGroup(int flightGroupIdx);
+/* Returns 1 if the target of an AI order matches this object.
+ *
+ * Many orders name player 1's flight group. A wingman has its own group, so
+ * the enemies would ignore it. This counts a wingman as one more craft of
+ * player 1's group. Triggers and goals don't use this function. */
+int XwaCoop_ObjectMatchesOrder(uint16_t objectIdx, uint16_t targetType, uint16_t target);
+/* Does the same for the AI's current order. If this is an order to board, a
+ * wingman doesn't count as player 1's group, because the mission waits for
+ * player 1. */
+int XwaCoop_ObjectMatchesCurrentOrder(uint16_t objectIdx, uint16_t targetType, uint16_t target);
+/* Returns 1 if the target of an AI order matches this flight group. */
+uint16_t XwaCoop_GroupMatchesOrder(uint16_t flightGroupIdx, uint16_t targetType, uint16_t target);
 /* Call this when a wingman's craft is destroyed, before the flight group's
  * next wave is started. Wingmen have no waves of their own, so that the AI
  * doesn't get a craft when a player jumps out, lands or quits. */

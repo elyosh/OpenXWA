@@ -242,8 +242,8 @@ bool paifight_HasFutureFgTargets(uint16_t target1Type, uint16_t target1, int16_t
 			uint16_t matchesTarget1;
 			uint16_t matchesTarget2;
 
-			matchesTarget1 = Mission_FlightGroupMatchesTriggerVariable(fgIdx, target1Type, target1);
-			matchesTarget2 = Mission_FlightGroupMatchesTriggerVariable(fgIdx, target2Type, target2);
+			matchesTarget1 = PAI_GROUP_MATCHES_ORDER(fgIdx, target1Type, target1);
+			matchesTarget2 = PAI_GROUP_MATCHES_ORDER(fgIdx, target2Type, target2);
 
 			if (targetRelationOp == 1) {
 				matchesTarget1 |= matchesTarget2;
@@ -451,8 +451,8 @@ int16_t paifight_CountRemainingOrderTargets(uint16_t target1Type, uint16_t targe
 				int matchesTarget1;
 				int matchesTarget2;
 
-				matchesTarget1 = Mission_ObjectMatchesTriggerVariable(objectIdx, target1Type, target1);
-				matchesTarget2 = Mission_ObjectMatchesTriggerVariable(objectIdx, target2Type, target2);
+				matchesTarget1 = PAI_OBJECT_MATCHES_ORDER(objectIdx, target1Type, target1);
+				matchesTarget2 = PAI_OBJECT_MATCHES_ORDER(objectIdx, target2Type, target2);
 				if (targetRelationOp == 1) {
 					matchesTarget1 |= matchesTarget2;
 				} else {
@@ -489,10 +489,8 @@ int16_t paifight_CountRemainingOrderTargets(uint16_t target1Type, uint16_t targe
 				int matchesTarget2;
 
 				flightGroupIdx = g_objectTable[objectIdx].flightGroupIdx;
-				matchesTarget1 =
-					Mission_FlightGroupMatchesTriggerVariable(flightGroupIdx, target1Type, target1);
-				matchesTarget2 =
-					Mission_FlightGroupMatchesTriggerVariable(flightGroupIdx, target2Type, target2);
+				matchesTarget1 = PAI_GROUP_MATCHES_ORDER(flightGroupIdx, target1Type, target1);
+				matchesTarget2 = PAI_GROUP_MATCHES_ORDER(flightGroupIdx, target2Type, target2);
 				if (targetRelationOp == 1) {
 					matchesTarget1 |= matchesTarget2;
 				} else {
@@ -674,8 +672,8 @@ int16_t paifight_FindNearestAttackerOfMatchingTarget(uint16_t target1Type, uint1
 			int16_t matchesTarget1;
 			int16_t matchesTarget2;
 
-			matchesTarget1 = Mission_ObjectMatchesTriggerVariable(targetObjIdx, target1Type, target1);
-			matchesTarget2 = Mission_ObjectMatchesTriggerVariable(targetObjIdx, target2Type, target2);
+			matchesTarget1 = PAI_OBJECT_MATCHES_ORDER(targetObjIdx, target1Type, target1);
+			matchesTarget2 = PAI_OBJECT_MATCHES_ORDER(targetObjIdx, target2Type, target2);
 			if (targetOrMode == 1) {
 				matchesTarget1 |= matchesTarget2;
 			} else {
@@ -937,8 +935,8 @@ int16_t paifight_FindNearestAttackOrderTarget(uint16_t target1Type, uint16_t tar
 		 ++objectIdx) {
 		if (g_objectTable[objectIdx].objectType != OBJ_None &&
 			g_objectTable[objectIdx].flightGroupIdx != g_paiContext.curOrderCoord.flightGroupIdx) {
-			matchesTarget = Mission_ObjectMatchesTriggerVariable(objectIdx, target1Type, target1);
-			matchesTarget2 = Mission_ObjectMatchesTriggerVariable(objectIdx, target2Type, target2);
+			matchesTarget = PAI_OBJECT_MATCHES_ORDER(objectIdx, target1Type, target1);
+			matchesTarget2 = PAI_OBJECT_MATCHES_ORDER(objectIdx, target2Type, target2);
 			if (targetOrMode == 1) {
 				matchesTarget |= matchesTarget2;
 			} else {
@@ -962,8 +960,8 @@ int16_t paifight_FindNearestAttackOrderTarget(uint16_t target1Type, uint16_t tar
 	for (objectIdx = (uint16_t)g_objScanStart; objectIdx < g_regionStaticObjectSlotEnd; ++objectIdx) {
 		if (g_objectTable[objectIdx].objectType != OBJ_None &&
 			(g_objectTypes[(uint16_t)g_objectTable[objectIdx].objectType].flags & 2u) != 0) {
-			matchesTarget = Mission_ObjectMatchesTriggerVariable(objectIdx, target1Type, target1);
-			matchesTarget2 = Mission_ObjectMatchesTriggerVariable(objectIdx, target2Type, target2);
+			matchesTarget = PAI_OBJECT_MATCHES_ORDER(objectIdx, target1Type, target1);
+			matchesTarget2 = PAI_OBJECT_MATCHES_ORDER(objectIdx, target2Type, target2);
 			if (targetOrMode == 1) {
 				matchesTarget |= matchesTarget2;
 			} else {
@@ -992,8 +990,8 @@ int16_t paifight_FindNearestAttackOrderTarget(uint16_t target1Type, uint16_t tar
 		 ++objectIdx) {
 		if (g_objectTable[objectIdx].objectType != OBJ_None &&
 			g_objectTable[objectIdx].flightGroupIdx != g_paiContext.curOrderCoord.flightGroupIdx) {
-			matchesTarget = Mission_ObjectMatchesTriggerVariable(objectIdx, target1Type, target1);
-			matchesTarget2 = Mission_ObjectMatchesTriggerVariable(objectIdx, target2Type, target2);
+			matchesTarget = PAI_OBJECT_MATCHES_ORDER(objectIdx, target1Type, target1);
+			matchesTarget2 = PAI_OBJECT_MATCHES_ORDER(objectIdx, target2Type, target2);
 			if (targetOrMode == 1) {
 				matchesTarget |= matchesTarget2;
 			} else {
@@ -1037,8 +1035,8 @@ int16_t paifight_FindNearestAttackOrderTarget(uint16_t target1Type, uint16_t tar
 	for (objectIdx = (uint16_t)g_objScanStart; objectIdx < g_regionStaticObjectSlotEnd; ++objectIdx) {
 		if (g_objectTable[objectIdx].objectType != OBJ_None &&
 			(g_objectTypes[(uint16_t)g_objectTable[objectIdx].objectType].flags & 2u) != 0) {
-			matchesTarget = Mission_ObjectMatchesTriggerVariable(objectIdx, target1Type, target1);
-			matchesTarget2 = Mission_ObjectMatchesTriggerVariable(objectIdx, target2Type, target2);
+			matchesTarget = PAI_OBJECT_MATCHES_ORDER(objectIdx, target1Type, target1);
+			matchesTarget2 = PAI_OBJECT_MATCHES_ORDER(objectIdx, target2Type, target2);
 			if (targetOrMode == 1) {
 				matchesTarget |= matchesTarget2;
 			} else {
@@ -2264,8 +2262,8 @@ void paifight_BuildGunnerTargetCandidateSet(uint16_t target1Type, uint16_t targe
 			int matchesTarget1;
 			int matchesTarget2;
 
-			matchesTarget1 = Mission_ObjectMatchesTriggerVariable(objectIdx, target1Type, target1);
-			matchesTarget2 = Mission_ObjectMatchesTriggerVariable(objectIdx, target2Type, target2);
+			matchesTarget1 = PAI_OBJECT_MATCHES_ORDER(objectIdx, target1Type, target1);
+			matchesTarget2 = PAI_OBJECT_MATCHES_ORDER(objectIdx, target2Type, target2);
 			if (target1OrTarget2 == 1) {
 				matchesTarget1 |= matchesTarget2;
 			} else {

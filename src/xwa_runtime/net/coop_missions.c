@@ -5,6 +5,8 @@
 #include "xwa/assets/object_type_info.h"
 #include "xwa/assets/ship_list.h"
 #include "xwa/audio/fsfx.h"
+#include "xwa/flight/ai/pai.h"
+#include "xwa/flight/ai/pai_plan.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/flight_light.h"
 #include "xwa/flight/hud/hud.h"
@@ -277,6 +279,73 @@ int XwaCoop_IsWingman(int flightGroupIdx) {
 
 int XwaCoop_SourceFlightGroup(int flightGroupIdx) {
 	return XwaCoop_IsWingman(flightGroupIdx) ? s_sourceGroup : flightGroupIdx;
+}
+
+/* Returns 1 if the order target matches player 1's group and 0 if it doesn't.
+ * Returns -1 if this type of target isn't about a group. */
+static int Coop_LeaderGroupMatches(uint16_t targetType, uint16_t target) {
+	const XwaFlightGroup* leader = &g_missionFlightGroups[s_sourceGroup].fg;
+
+	switch (targetType) {
+		case TRIGVAR_FLIGHT_GROUP:
+			return target == s_sourceGroup;
+		case TRIGVAR_NOT_FLIGHT_GROUP:
+			return target != s_sourceGroup;
+		case TRIGVAR_GLOBAL_GROUP:
+			return target == leader->globalGroup;
+		case TRIGVAR_NOT_GLOBAL_GROUP:
+			return target != leader->globalGroup;
+		case TRIGVAR_GLOBAL_UNIT:
+			return target == leader->globalUnit;
+		case TRIGVAR_NOT_GLOBAL_UNIT:
+			return target != leader->globalUnit;
+		default:
+			return -1;
+	}
+}
+
+static uint8_t Coop_CurrentOrderPlan(void) {
+	const PaiOrderCoord* current = &g_paiContext.curOrderCoord;
+	const XwaOrder* order = &g_missionFlightGroups[current->flightGroupIdx]
+								 .fg.orders[current->orderSlot + 4 * current->regionIdx];
+
+	return g_builtinPlanIdByNameIndex[g_orderLeaderBuiltinPlanNameIndex[order->order]];
+}
+
+int XwaCoop_ObjectMatchesOrder(uint16_t objectIdx, uint16_t targetType, uint16_t target) {
+	if (XwaCoop_IsWingman(g_objectTable[objectIdx].flightGroupIdx)) {
+		const int matches = Coop_LeaderGroupMatches(targetType, target);
+
+		if (matches >= 0) {
+			/* Orders to park and to transfer cargo use the same search as
+			 * attack orders, but they must not find the wingmen. */
+			const char* plan = g_planTable[Coop_CurrentOrderPlan()].name;
+
+			if (strcmp(plan, "park1pln") != 0 && strcmp(plan, "transfercargopln") != 0) {
+				return matches;
+			}
+		}
+	}
+	return Mission_ObjectMatchesTriggerVariable(objectIdx, targetType, target);
+}
+
+int XwaCoop_ObjectMatchesCurrentOrder(uint16_t objectIdx, uint16_t targetType, uint16_t target) {
+	if (XwaCoop_IsWingman(g_objectTable[objectIdx].flightGroupIdx) &&
+		pai_IsBoardingPlanId(Coop_CurrentOrderPlan())) {
+		return Mission_ObjectMatchesTriggerVariable(objectIdx, targetType, target);
+	}
+	return XwaCoop_ObjectMatchesOrder(objectIdx, targetType, target);
+}
+
+uint16_t XwaCoop_GroupMatchesOrder(uint16_t flightGroupIdx, uint16_t targetType, uint16_t target) {
+	if (XwaCoop_IsWingman(flightGroupIdx)) {
+		const int matches = Coop_LeaderGroupMatches(targetType, target);
+
+		if (matches >= 0) {
+			return (uint16_t)matches;
+		}
+	}
+	return Mission_FlightGroupMatchesTriggerVariable(flightGroupIdx, targetType, target);
 }
 
 void XwaCoop_AllowNewCraft(int flightGroupIdx) {

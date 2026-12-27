@@ -122,7 +122,7 @@ settings:
 | `hide_hyperspace_exit_messages` | `true` hides the message shown when a fighter leaves by hyperspace. |
 | `hide_friendly_arrival_messages` | `true` hides the "entering area" messages shown when a friendly flight group arrives in the player's region. The default is `false`. |
 | `skip_arrival_messages_iff` | Skips every arrival message of the flight groups with this IFF. The value is an IFF from 0 to 254, `all` or `none`. |
-| `force_player_in_turret` | A mission time in quotes, such as `"0:00:08"`. At that time, the player moves to the turret, as with the G key. While the key is set, the map key does nothing. `false` never moves the player. |
+| `force_player_in_turret` | A mission time in quotes, such as `"0:00:08"`. At that time, the player moves to the turret, as with the G key. While the key is set, the map key does nothing. `false` never moves the player. In multiplayer, only the first player moves. |
 | `disable_player_lasers` | `true` stops the player from firing lasers. The default is `false`. |
 | `disable_player_warheads` | `true` stops the player from firing warheads. The default is `false`. |
 | `warhead_collision_damage` | `false` stops a craft's warheads from adding to the damage when it hits another craft. The default is `true`. |
@@ -644,6 +644,46 @@ mod's copy, such as `game/MISSIONS/MISSION.LST`, replaces the whole list.
 
 The texts use the `!ID!` format described in
 [Text lists](#e-mails-and-other-text-lists).
+
+### Missions for several players
+
+In multiplayer, up to eight players can fly a campaign mission together. The
+host can choose any mission of `game/MISSIONS/MISSION.LST`, even one locked
+with `* `. Missions locked with `& ` and `1B7M4W.TIE` aren't offered. The
+flight starts in space, not in the hangar.
+
+A mission made for one player works without changes. The game adds a copy of
+the player's flight group for each extra player:
+
+- Extra players start near the first player. They get a new craft each time
+  theirs is destroyed.
+- Orders to attack or protect the first player's flight group include the
+  extra players. Orders to escort, board or inspect it don't.
+- Triggers and goals on the first player's flight group don't include the
+  extra players.
+- The mission fails when the first player is out of the mission before the
+  primary goals are complete.
+
+A mission can have up to 192 flight groups. Leave 7 free for the extra
+players.
+
+To choose the craft and start point of each player yourself, give several
+flight groups a different player number, from 1 to 8. The game then adds no
+flight groups, and only the mission's own goals decide when it fails:
+
+- In single player, the player flies the first flight group that has a player
+  number.
+- The AI flies the craft of a missing player, unless the flight group only
+  arrives with a human player.
+- A player who loses their craft only gets the next craft or wave of the
+  flight group when the mod sets
+  [`player_waves_any_mission`](flight.md#rules). New waves appear at start
+  point 2 when it is enabled.
+
+To send more enemies when there are more players, use condition 41 (player
+present) on player number 2 or higher as their arrival trigger. Triggers count
+players from 0, so player number 2 is stored as 1. In single player, these
+enemies don't arrive.
 
 ## Mission voices
 

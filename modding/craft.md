@@ -400,7 +400,7 @@ map leaves out keeps the value of the game's line.
 |-|-|
 | `name` | The name in the ship list, in quotes. It can't have a comma. |
 | `category` | The [ship list category](reference/craft_types.md#ship-list-categories), such as `fighter` or `starship`. |
-| `flyable` | `true` when a player can fly the craft in skirmish missions, `false` when not, or `gunner`, which also gives the craft a gunner slot in multiplayer skirmish missions. |
+| `flyable` | `true`: players can fly the craft in skirmish missions. `gunner`: the same, and another player can fire its turrets in multiplayer. `false`: players can't fly it. In campaign missions, another player can always fire the turrets of the Corellian transport, the Millennium Falcon and the family transport. |
 | `known` | `true`: a new pilot already knows the craft, so the tech room shows it. Pilots made before the change don't. |
 | `skirmish` | `true`: the craft is in the list of craft for skirmish missions. |
 | `hidden` | `true`: the craft isn't in the ship list at all. Missions can still use it. |

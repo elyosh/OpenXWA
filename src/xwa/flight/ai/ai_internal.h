@@ -26,6 +26,9 @@
 #include "xwa/math/trig2.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/random.h"
+#ifdef XWA_MODERN
+#include "xwa_runtime/net/coop_missions.h"
+#endif
 
 #include <string.h>
 
@@ -41,6 +44,25 @@ extern const unsigned int g_aiAttackerSearchRangeBySkill[4];
 extern const unsigned int g_aiWarheadThreatRangeBySkill[4];
 extern const uint8_t g_aiUnderAttackFrontManeuverChoices[4];
 extern const uint8_t g_aiUnderAttackSideRearManeuverChoices[8];
+
+/* These check whether the target of an AI order matches an object or a flight
+ * group. In the port, an order on player 1's group also matches the wingmen
+ * that a multiplayer mission adds. */
+#ifdef XWA_MODERN
+#define PAI_OBJECT_MATCHES_ORDER(objectIdx, targetType, target)                                              \
+	XwaCoop_ObjectMatchesOrder(objectIdx, targetType, target)
+#define PAI_OBJECT_MATCHES_CURRENT_ORDER(objectIdx, targetType, target)                                      \
+	XwaCoop_ObjectMatchesCurrentOrder(objectIdx, targetType, target)
+#define PAI_GROUP_MATCHES_ORDER(fgIdx, targetType, target)                                                   \
+	XwaCoop_GroupMatchesOrder(fgIdx, targetType, target)
+#else
+#define PAI_OBJECT_MATCHES_ORDER(objectIdx, targetType, target)                                              \
+	Mission_ObjectMatchesTriggerVariable(objectIdx, targetType, target)
+#define PAI_OBJECT_MATCHES_CURRENT_ORDER(objectIdx, targetType, target)                                      \
+	Mission_ObjectMatchesTriggerVariable(objectIdx, targetType, target)
+#define PAI_GROUP_MATCHES_ORDER(fgIdx, targetType, target)                                                   \
+	Mission_FlightGroupMatchesTriggerVariable(fgIdx, targetType, target)
+#endif
 
 uint8_t* pai_getplandataptrbyname(const char* planName);
 void pai_SetFlightGroupFormation(int flightGroupIdx, int formationType, int separation);

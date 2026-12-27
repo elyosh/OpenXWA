@@ -691,7 +691,7 @@ int16_t pai_CurrentOrderTargetsMatchObject(uint16_t objIdx) {
 	int16_t matchesTarget3;
 	int16_t matchesTarget4;
 
-	matchesTarget1 = Mission_ObjectMatchesTriggerVariable(
+	matchesTarget1 = PAI_OBJECT_MATCHES_CURRENT_ORDER(
 		objIdx,
 		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
@@ -699,7 +699,7 @@ int16_t pai_CurrentOrderTargetsMatchObject(uint16_t objIdx) {
 		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
 			.target1);
-	matchesTarget2 = Mission_ObjectMatchesTriggerVariable(
+	matchesTarget2 = PAI_OBJECT_MATCHES_CURRENT_ORDER(
 		objIdx,
 		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
@@ -715,7 +715,7 @@ int16_t pai_CurrentOrderTargetsMatchObject(uint16_t objIdx) {
 		matchesTarget1 &= matchesTarget2;
 	}
 
-	matchesTarget3 = Mission_ObjectMatchesTriggerVariable(
+	matchesTarget3 = PAI_OBJECT_MATCHES_CURRENT_ORDER(
 		objIdx,
 		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
@@ -723,7 +723,7 @@ int16_t pai_CurrentOrderTargetsMatchObject(uint16_t objIdx) {
 		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
 			.secondaryTargets[XWA_ORDER_TARGET_3]);
-	matchesTarget4 = Mission_ObjectMatchesTriggerVariable(
+	matchesTarget4 = PAI_OBJECT_MATCHES_CURRENT_ORDER(
 		objIdx,
 		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
