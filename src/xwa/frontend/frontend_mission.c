@@ -950,36 +950,27 @@ int FrontendMission_LoadCurrent(void) {
 // FUNCTION: XWA 0x566D90
 void FrontendMission_LoadCurrent(void) {
 #endif
-	unsigned int missionListIndex;
-	MissionListEntry* missionList;
-	int missionDirectoryId;
-
 	MissionSetup_LoadMissionList((MissionDirectoryId)g_pilotData.missionDirectoryId);
-	missionList = g_missionList;
-	missionDirectoryId = g_pilotData.missionDirectoryId;
-	if (missionList != NULL) {
-		missionListIndex = 0;
-		g_selectedMissionListIndex = 0;
-		for (; missionListIndex < (unsigned int)g_missionCount; ++missionListIndex) {
-			if (missionList[missionListIndex].missionIdx ==
-				g_pilotData.missionDescriptionIds[missionDirectoryId]) {
+	if (g_missionList != NULL) {
+		for (g_selectedMissionListIndex = 0;
+			 (unsigned int)g_selectedMissionListIndex < (unsigned int)g_missionCount;
+			 ++g_selectedMissionListIndex) {
+			if (g_missionList[g_selectedMissionListIndex].missionIdx ==
+				g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId]) {
 				break;
 			}
-
-			g_selectedMissionListIndex = (int)(missionListIndex + 1);
 		}
-	} else {
+	}
 #ifdef XWA_MODERN
+	else {
 		/* The original game reads the missing list anyway and crashes. Show an
 		   error and quit instead. */
-		XwaFatalError_ReportMissingMission(missionDirectoryId, 1);
+		XwaFatalError_ReportMissingMission(g_pilotData.missionDirectoryId, 1);
 		return 0;
-#else
-		missionListIndex = (unsigned int)g_selectedMissionListIndex;
-#endif
 	}
+#endif
 
-	if (missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
+	if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
 		int teamIndex;
 		int flightGroupIndex;
 
@@ -1007,7 +998,7 @@ void FrontendMission_LoadCurrent(void) {
 	}
 
 #ifdef XWA_MODERN
-	if (missionListIndex >= (unsigned int)g_missionCount) {
+	if ((unsigned int)g_selectedMissionListIndex >= (unsigned int)g_missionCount) {
 		/* This happens when the pilot file names a mission that the current
 		   mission.lst doesn't have, for example a pilot from the original game
 		   used with a mod that has other missions. The original game reads
@@ -1015,7 +1006,7 @@ void FrontendMission_LoadCurrent(void) {
 		   this frame, so point it at a real entry, then show an error and
 		   quit. */
 		g_selectedMissionListIndex = 0;
-		XwaFatalError_ReportMissingMission(missionDirectoryId, 0);
+		XwaFatalError_ReportMissingMission(g_pilotData.missionDirectoryId, 0);
 		return 0;
 	}
 #endif
@@ -1023,8 +1014,8 @@ void FrontendMission_LoadCurrent(void) {
 	{
 		char buffer[256];
 
-		sprintf(buffer, "%s\\%s", g_campaignDirNames[missionDirectoryId],
-				missionList[missionListIndex].fileName);
+		sprintf(buffer, "%s\\%s", g_campaignDirNames[g_pilotData.missionDirectoryId],
+				g_missionList[g_selectedMissionListIndex].fileName);
 #ifdef XWA_MODERN
 		/* The briefing room's order of battle reads the mission's settings and
 		   craft names, and the frontend's previews show the models that the
