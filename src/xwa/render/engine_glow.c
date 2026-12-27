@@ -616,15 +616,15 @@ ObjectMeshTextureLayerBlock* GlowMark_AllocShieldPatch(uint16_t sourceObjectType
 // FUNCTION: XWA 0x4E7DF0
 ObjectMeshTextureLayerBlock* GlowMark_AllocAnimatedPatch(uint16_t effectParamIndex, uint16_t objectType) {
 	ObjectMeshTextureLayerBlock* patch;
+	TexLevel* texLevel;
+	Std3DTextureSurface* texture;
 	int faceIndex;
 
 	patch = NULL;
 	if (objectType == OBJ_BlastMarkTextureGroup3050) {
-		Std3DTextureSurface* texture;
 		unsigned int damage;
 		uint16_t frame;
 		float uvScale;
-		TexLevel* texLevel;
 
 		if (g_blastMarkFreeList == NULL) {
 			GlowMark_EvictOldestBlastMarkPatch();
@@ -680,10 +680,11 @@ ObjectMeshTextureLayerBlock* GlowMark_AllocAnimatedPatch(uint16_t effectParamInd
 
 			patch->currentFrame = (int)frame + 1;
 			FeDiskIo_SelectTextureFrame(OBJ_BlastMarkTextureGroup3050, (uint16_t)patch->currentFrame, 256);
-			texture = NULL;
 			texLevel = g_objectTypes[OBJ_BlastMarkTextureGroup3050].curTexLevel;
 			if (texLevel != NULL && texLevel->image != NULL) {
 				texture = (Std3DTextureSurface*)texLevel->image;
+			} else {
+				texture = NULL;
 			}
 
 			for (faceIndex = 0; faceIndex < 16; ++faceIndex) {
@@ -709,17 +710,10 @@ ObjectMeshTextureLayerBlock* GlowMark_AllocAnimatedPatch(uint16_t effectParamInd
 			XwaSnapshot_NoteGlowMarkAllocation(patch, (uint16_t)patch->currentFrame);
 #endif
 			patch->currentFrame = 0;
-			return patch;
 		}
-		return patch;
-	}
-
-	{
-		Std3DTextureSurface* texture;
+	} else {
 		uint8_t* frameScales;
-		TexLevel* texLevel;
 
-		texture = NULL;
 		switch (objectType) {
 			case OBJ_AnimationTextureGroup3005:
 				frameScales = g_hullLightFrameScales;
@@ -753,6 +747,8 @@ ObjectMeshTextureLayerBlock* GlowMark_AllocAnimatedPatch(uint16_t effectParamInd
 			texLevel = g_objectTypes[objectType].curTexLevel;
 			if (texLevel != NULL && texLevel->image != NULL) {
 				texture = (Std3DTextureSurface*)texLevel->image;
+			} else {
+				texture = NULL;
 			}
 
 			for (faceIndex = 0; faceIndex < 16; ++faceIndex) {
