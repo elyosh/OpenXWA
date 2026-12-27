@@ -6086,6 +6086,11 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 		settingCount = (Net_IsHost() != 0) + 8;
 	} else {
 		settingCount = (Net_IsHost() != 0) + 5;
+#ifdef XWA_MODERN
+		if (XwaCoop_IsTourSession()) {
+			--settingCount;
+		}
+#endif
 	}
 
 	if (settingCount > 5) {
@@ -6614,8 +6619,15 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 			}
 		}
 
+#ifdef XWA_MODERN
+		/* The flight only uses "Finish Time Limit" in skirmish missions and races. */
+		if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER &&
+			!XwaCoop_IsTourSession() &&
+			(g_gameConfig.goalType != 1 || g_pilotData.missionDirectoryId != MISSION_DIRECTORY_SKIRMISH)) {
+#else
 		if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER &&
 			(g_gameConfig.goalType != 1 || g_pilotData.missionDirectoryId != MISSION_DIRECTORY_SKIRMISH)) {
+#endif
 			if (x >= -30) {
 				--settingCount;
 				buttonResult = 0;
