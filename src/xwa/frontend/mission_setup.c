@@ -1235,7 +1235,7 @@ int MissionSetup_SyncSlotLoadoutSelection(int slotIdx) {
 int MissionSetup_AreReadyPlayersAssignedToSlots(void) {
 	int slotIdx;
 	int rosterIdx;
-	int readyRosterCount;
+	int readyRosterCount = 0;
 	int assignedSlotIdx;
 	int playerId;
 
@@ -1251,34 +1251,33 @@ int MissionSetup_AreReadyPlayersAssignedToSlots(void) {
 	}
 #endif
 
-	readyRosterCount = 0;
 	for (rosterIdx = 0; rosterIdx < 8; ++rosterIdx) {
 		if (g_mpRoster[rosterIdx].playerId && g_mpRosterReadyFlags[rosterIdx]) {
 			++readyRosterCount;
 		}
 	}
 
-	if (readyRosterCount < Net_CountReadyPlayers()) {
-		return 0;
-	}
+	if (readyRosterCount >= Net_CountReadyPlayers()) {
+		for (rosterIdx = 0; rosterIdx < 8; ++rosterIdx) {
+			playerId = g_mpRoster[rosterIdx].playerId;
+			if (playerId != 0) {
+				for (assignedSlotIdx = 0; assignedSlotIdx < 16; ++assignedSlotIdx) {
+					if (g_combatSimSlots[assignedSlotIdx].ownerPlayerId == playerId ||
+						g_combatSimSlots[assignedSlotIdx].gunnerPlayerId == playerId) {
+						break;
+					}
+				}
 
-	for (rosterIdx = 0; rosterIdx < 8; ++rosterIdx) {
-		playerId = g_mpRoster[rosterIdx].playerId;
-		if (playerId != 0) {
-			for (assignedSlotIdx = 0; assignedSlotIdx < 16; ++assignedSlotIdx) {
-				if (g_combatSimSlots[assignedSlotIdx].ownerPlayerId == playerId ||
-					g_combatSimSlots[assignedSlotIdx].gunnerPlayerId == playerId) {
-					break;
+				if (assignedSlotIdx >= 16) {
+					return 0;
 				}
 			}
-
-			if (assignedSlotIdx >= 16) {
-				return 0;
-			}
 		}
+
+		return 1;
 	}
 
-	return 1;
+	return 0;
 }
 
 // FUNCTION: XWA 0x54F800
