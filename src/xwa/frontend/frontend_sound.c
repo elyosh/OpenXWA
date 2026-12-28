@@ -230,6 +230,8 @@ int FrontendSound_RecreateAfterFlight(void* hwnd) {
 	DSBufferDesc primaryDesc;
 	DSWaveFormat primaryFormat;
 	int i;
+	int use3D;
+	int result;
 
 	if (g_frontState.frontendDirectSound != NULL) {
 		if (g_frontState.frontendSoundVoices == NULL)
@@ -255,17 +257,25 @@ int FrontendSound_RecreateAfterFlight(void* hwnd) {
 		((IDirectSound*)g_frontState.frontendDirectSound)
 			->lpVtbl->GetCaps(g_frontState.frontendDirectSound, &deviceCaps);
 
+		if (deviceCaps.dwMaxHw3DAllBuffers > 0)
+			use3D = 1;
+		else
+			use3D = 0;
 		memset(&primaryDesc, 0, sizeof(primaryDesc));
-		primaryDesc.dwFlags = deviceCaps.dwMaxHw3DAllBuffers != 0 ? DSBCAPS_PRIMARYBUFFER | DSBCAPS_CTRL3D
-																  : DSBCAPS_PRIMARYBUFFER;
+		primaryDesc.dwFlags = use3D ? DSBCAPS_PRIMARYBUFFER | DSBCAPS_CTRL3D : DSBCAPS_PRIMARYBUFFER;
 		primaryDesc.dwSize = 20;
 		primaryDesc.dwBufferBytes = 0;
 		primaryDesc.lpwfxFormat = NULL;
-		if (((IDirectSound*)g_frontState.frontendDirectSound)
-					->lpVtbl->CreateSoundBuffer(g_frontState.frontendDirectSound, &primaryDesc,
-												&g_frontState.frontendPrimarySoundBuffer, NULL) != 0 ||
-			((IDirectSound*)g_frontState.frontendDirectSound)
-					->lpVtbl->SetCooperativeLevel(g_frontState.frontendDirectSound, hwnd, 2) != 0) {
+		result = ((IDirectSound*)g_frontState.frontendDirectSound)
+					 ->lpVtbl->CreateSoundBuffer(g_frontState.frontendDirectSound, &primaryDesc,
+												 &g_frontState.frontendPrimarySoundBuffer, NULL);
+		if (result != 0) {
+			FrontendSound_ShutdownDirectSound();
+			return 0;
+		}
+		result = ((IDirectSound*)g_frontState.frontendDirectSound)
+					 ->lpVtbl->SetCooperativeLevel(g_frontState.frontendDirectSound, hwnd, 2);
+		if (result != 0) {
 			FrontendSound_ShutdownDirectSound();
 			return 0;
 		}
