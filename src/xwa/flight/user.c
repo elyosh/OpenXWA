@@ -8926,43 +8926,35 @@ int Flight_ApplyConfigToRuntime(GameConfig* oldConfig, GameConfig* newConfig) {
 
 // FUNCTION: XWA 0x509410
 void Player_StepExtView(int playerIdx) {
-	PlayerData* player;
-	PlayerViewState* viewState;
-	int16_t currentTargetObjectIdx;
-
-	player = &g_players[playerIdx];
-	viewState = &player->viewState;
-
-	if (player->mapCameraState != 0) {
-		currentTargetObjectIdx = player->currentTargetObjectIdx;
-		if ((uint16_t)currentTargetObjectIdx != 0xffffu) {
-			uint16_t targetObjIdx;
-
-			targetObjIdx = (uint16_t)currentTargetObjectIdx;
-			viewState->cameraFocusObjIdx = targetObjIdx;
-			viewState->cameraDistance =
-				4 * g_objectTypes[(uint16_t)g_objectTable[targetObjIdx].objectType].maxBoundsExtent;
-			if (player->mapCameraState > 1u) {
-				player->mapCameraState = 1;
-				viewState->hudAimX = 0;
+	if (g_players[playerIdx].mapCameraState != 0) {
+		if (g_players[playerIdx].currentTargetObjectIdx != 0xffff) {
+			g_players[playerIdx].viewState.cameraFocusObjIdx = g_players[playerIdx].currentTargetObjectIdx;
+			g_players[playerIdx].viewState.cameraDistance =
+				4 * g_objectTypes[g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].objectType]
+						.maxBoundsExtent;
+			if (g_players[playerIdx].mapCameraState > 1) {
+				g_players[playerIdx].mapCameraState = 1;
+				g_players[playerIdx].viewState.hudAimX = 0;
 			}
 		}
 		return;
 	}
 
-	viewState->externalCameraActive = (uint16_t)(viewState->externalCameraActive == 0);
-	viewState->transitionTimer = 0;
-	viewState->hudAimY = 0;
-	viewState->hudAimX = 0;
+	g_players[playerIdx].viewState.externalCameraActive =
+		g_players[playerIdx].viewState.externalCameraActive == 0;
+	g_players[playerIdx].viewState.transitionTimer = 0;
+	g_players[playerIdx].viewState.hudAimY = 0;
+	g_players[playerIdx].viewState.hudAimX = 0;
 
-	if (playerIdx == g_localPlayer && viewState->externalCameraActive == 0) {
-		FlightObject_AnimateCrewMeshRotations((uint16_t)player->objectIndex, 1);
+	if (playerIdx == g_localPlayer && g_players[playerIdx].viewState.externalCameraActive == 0) {
+		FlightObject_AnimateCrewMeshRotations(g_players[playerIdx].objectIndex, 1);
 	}
 
-	if (viewState->externalCameraActive != 0 && viewState->cameraFocusObjIdx == player->objectIndex) {
-		viewState->savedHudStateByte = viewState->hudStateLive;
-		viewState->savedHudAimX = viewState->hudAimX;
-		viewState->savedHudAimY = viewState->hudAimY;
+	if (g_players[playerIdx].viewState.externalCameraActive != 0 &&
+		g_players[playerIdx].viewState.cameraFocusObjIdx == g_players[playerIdx].objectIndex) {
+		g_players[playerIdx].viewState.savedHudStateByte = g_players[playerIdx].viewState.hudStateLive;
+		g_players[playerIdx].viewState.savedHudAimX = g_players[playerIdx].viewState.hudAimX;
+		g_players[playerIdx].viewState.savedHudAimY = g_players[playerIdx].viewState.hudAimY;
 	}
 
 	Player_UpdateHudViewForCameraFocus(playerIdx);
