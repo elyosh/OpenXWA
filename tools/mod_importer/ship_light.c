@@ -10,7 +10,8 @@
  * - the models of the Death Star's interior, whose names start with "ds".
  *   They are closed rooms and tubes, and parts of them. Inside a closed
  *   room no point sees the sky, so the sky occlusion would remove the
- *   room's ambient light.
+ *   room's ambient light;
+ * - the VR gloves (vr_hands.c), which aren't ships.
  *
  * The materials with a tag give no light, because the game can hide them in
  * flight, as it hides an engine glow at low throttle. The illumination tag
@@ -81,7 +82,8 @@ typedef struct ShipBake {
 /* Returns whether a model with this name can get the bake. The interior
  * light phase's models are left out separately. */
 static bool name_fits(const char* key) {
-	return !ModelConversion_GetsEmissiveLight(key) && strncmp(key, "ds", 2) != 0;
+	return !ModelConversion_GetsEmissiveLight(key) && strncmp(key, "ds", 2) != 0 &&
+		   strncmp(key, "vr_hand_", 8) != 0;
 }
 
 static bool same_look(const ShipLightProfile* a, const ShipLightProfile* b) {
