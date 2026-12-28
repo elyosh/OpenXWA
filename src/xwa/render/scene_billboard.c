@@ -138,8 +138,8 @@ void Backdrop_DrawModelTexQuadAtScreen(ObjectTypeId objectType, int screenX, int
 }
 
 // FUNCTION: XWA 0x407330
-extern __inline void Backdrop_ProjectAndDrawScreenQuad(int viewX, int viewY, int viewZ, int16_t angle,
-													   ObjectTypeId objectType, int16_t screenScale) {
+void Backdrop_ProjectAndDrawScreenQuad(int viewX, int viewY, int viewZ, int16_t angle,
+									   ObjectTypeId objectType, int16_t screenScale) {
 	int projectedX;
 	int projectedY;
 
