@@ -496,22 +496,24 @@ int Input_DetectActiveJoystick(void) {
 	int axisZ;
 	int axisR;
 	int buttons;
+	int joystickActive;
 
 	if (!g_joystickDetectionCached) {
 		g_joystickDetectionProbeInProgress = 1;
 		Joystick_PollRawAxes(0, &axisX, &axisY, &axisZ, &axisR, &buttons);
-		if (axisX == 32000 && axisY == 32000) {
+		if (axisY == 32000 && axisX == 32000) {
 			Joystick_PollRawAxes(1, &axisX, &axisY, &axisZ, &axisR, &buttons);
-			if (axisX == 32000 && axisY == 32000) {
-				g_joystickActive = 0;
+			if (axisY == 32000 && axisX == 32000) {
+				joystickActive = 0;
 			} else {
 				g_joyDeviceIndex = 1;
-				g_joystickActive = 1;
+				joystickActive = 1;
 			}
 		} else {
 			g_joyDeviceIndex = 0;
-			g_joystickActive = 1;
+			joystickActive = 1;
 		}
+		g_joystickActive = joystickActive;
 		g_joystickDetectionCached = 1;
 	}
 
