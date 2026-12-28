@@ -53,7 +53,7 @@ typedef struct XwaModImportOptions {
 	bool replace;             /* replace a mod folder that the importer made */
 	const char* previous;     /* an earlier import of the mod in another folder, or NULL */
 	bool bake_cockpit_light;  /* bake the light from cockpit screens and lamps (slow) */
-	bool bake_interior_light; /* bake the light of hangars and tunnels from their lit surfaces */
+	bool bake_interior_light; /* bake the light of hangars and other interiors from their lit surfaces */
 	bool bake_ship_light;     /* bake the light and the sky occlusion of the ships' hulls */
 	bool restore_textures;    /* restore the colors of the models' 8-bit textures */
 	/* Download texture corrections from `textures_url`, and only run the network

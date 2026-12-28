@@ -7,7 +7,7 @@
  * key of each light bake, as the hash of its step, and the model file that
  * the bake wrote. The steps are `light/<model>` for the emissive light of
  * the cockpits, `interior-light/<model>` for the interior light of the
- * hangars and the tunnels, and `ship-light/<model>` for the ship light. A
+ * hangars and other interiors, and `ship-light/<model>` for the ship light. A
  * ship can also have lights for other object profiles and skins, with the
  * steps `ship-light/<model>@<profile>` and
  * `ship-light/<model>@<profile>+<skin>`. The export takes the light out of

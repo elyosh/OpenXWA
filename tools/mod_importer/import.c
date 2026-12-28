@@ -76,13 +76,13 @@ enum {
 	COST_CRAFT_MS = 500,               /* the whole phase */
 	COST_MISSIONS_MS = 4000,           /* the whole phase */
 	COST_HANGARS_MS = 500,             /* the whole phase */
-	COST_INTERIOR_MS = 4100,           /* interior light phase, per hangar that is baked */
+	COST_INTERIOR_MS = 4100,           /* interior light phase, per bay that is baked */
 	COST_INTERIOR_DOWNLOAD_MS = 1270,  /* the same when the light is downloaded: a pack of 7.6 MiB */
 	COST_COPIES_MS = 1500,             /* the whole phase */
-	/* A tunnel is larger than a hangar, so its interior light costs more to
-	 * bake. Its pack is about 12 MiB. */
-	COST_TUNNEL_MS = 18000,
-	COST_TUNNEL_DOWNLOAD_MS = 1950,
+	/* Interior light phase, per model that is lit as a whole. This lights more
+	 * surfaces than the bay of a hangar. The pack is about 12 MiB. */
+	COST_INTERIOR_WHOLE_MS = 18000,
+	COST_INTERIOR_WHOLE_DOWNLOAD_MS = 1950,
 	/* Ship light phase, per model that its name doesn't leave out. The
 	 * bake's rate is an estimate from bakes of single XWAU2025 models. The
 	 * download's rate is for a pack of 1.1 MiB, which is also an estimate.
@@ -1118,21 +1118,13 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 			lit_models +=
 				!(reused && PathFormat(step, sizeof step, "light/%s", key) && ImportReuse_Has(ctx, step));
 	}
-	/* The hangars phase names the hangar models later. */
-	long long hangars = 0;
-	for (size_t i = 0; ctx->options->bake_interior_light && i < model_count; ++i) {
-		const char* key = models[i].key;
-		if (ImportInteriorLight_NameIsHangar(key))
-			hangars += !(reused && PathFormat(step, sizeof step, "interior-light/%s", key) &&
-						 ImportReuse_Has(ctx, step));
-	}
-	const long long tunnels = ctx->options->bake_interior_light
-								  ? ImportInteriorLight_TunnelCount(ctx, models, model_count, reused)
-								  : 0;
+	int bays = 0, whole_models = 0;
+	if (ctx->options->bake_interior_light)
+		ImportInteriorLight_Count(ctx, models, model_count, reused, &bays, &whole_models);
 	const bool download = ImportLightSource_Enabled(ctx);
 	const long long light_ms = download ? COST_LIGHT_DOWNLOAD_MS : COST_LIGHT_MS;
 	const long long interior_ms = download ? COST_INTERIOR_DOWNLOAD_MS : COST_INTERIOR_MS;
-	const long long tunnel_ms = download ? COST_TUNNEL_DOWNLOAD_MS : COST_TUNNEL_MS;
+	const long long whole_ms = download ? COST_INTERIOR_WHOLE_DOWNLOAD_MS : COST_INTERIOR_WHOLE_MS;
 	const long long ships =
 		ctx->options->bake_ship_light ? ImportShipLight_Count(ctx, models, model_count, reused) : 0;
 	const long long ship_ms = download ? COST_SHIP_DOWNLOAD_MS : COST_SHIP_MS;
@@ -1145,7 +1137,7 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 		[XWA_MOD_IMPORT_MISSIONS] = COST_MISSIONS_MS,
 		[XWA_MOD_IMPORT_SKYBOXES] = (long long)skybox_lines * COST_SKYBOX_MS,
 		[XWA_MOD_IMPORT_HANGARS] = COST_HANGARS_MS,
-		[XWA_MOD_IMPORT_INTERIOR_LIGHT] = hangars * interior_ms + tunnels * tunnel_ms,
+		[XWA_MOD_IMPORT_INTERIOR_LIGHT] = bays * interior_ms + whole_models * whole_ms,
 		/* A few ships have several lightmaps, one for each object profile that
 		   the missions use. It makes 5 lightmaps for 4 ships on average. */
 		[XWA_MOD_IMPORT_SHIP_LIGHT] = ships * ship_ms * 5 / 4,

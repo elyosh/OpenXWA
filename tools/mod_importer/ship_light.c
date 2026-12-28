@@ -6,7 +6,7 @@
  *
  * The models that get the bake are the mod's flight models, except:
  * - the cockpits and the gunner seats, which have the cockpit light;
- * - the hangars and the tunnels of the interior light phase;
+ * - the models of the interior light phase, such as the hangars;
  * - the models of the Death Star's interior, whose names start with "ds".
  *   They are closed rooms and tubes, and parts of them. Inside a closed
  *   room no point sees the sky, so the sky occlusion would remove the

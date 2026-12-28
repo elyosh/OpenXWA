@@ -415,8 +415,8 @@ uint8_t* ImportLightSource_Get(ImportContext* ctx, const char* model, const uint
 void ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size_t count, bool models_reused);
 
 /* Bakes the interior light of the hangar models that flight/hangars.yaml
- * names, of the stock hangar, and of the tunnel models that
- * resources/remaster/interior_light.yaml lists (interior_light.c). A model's
+ * names, of the stock hangar, and of the models in the groups of
+ * resources/remaster/interior_light.yaml (interior_light.c). A model's
  * step reuses the previous import's bake when its inputs haven't changed.
  * `models_reused` is true when the models step reused the previous import's
  * models, which still have that import's bake. With the bake turned off,
@@ -427,13 +427,12 @@ void ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size
  * gets no interior light. */
 void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused);
 
-/* Counts the tunnel models in `models` that this import must light, for the
- * time estimate. A model is a tunnel when the settings file lists it. With
- * `models_reused`, a tunnel that has a step from the previous import doesn't
- * count. Returns 0 when the settings file can't be read.
- * ImportInteriorLight_Run reports that error. */
-int ImportInteriorLight_TunnelCount(ImportContext* ctx, const ImportModel* models, size_t count,
-									bool models_reused);
+/* Counts the models that this import must light, for the time estimate.
+ * *whole_models gets the models whose settings light the whole model, which
+ * takes longer, and *bays the others. With `models_reused`, a model that has a
+ * step from the previous import doesn't count. */
+void ImportInteriorLight_Count(ImportContext* ctx, const ImportModel* models, size_t count,
+							   bool models_reused, int* bays, int* whole_models);
 
 /* Lists the models of ImportInteriorLight_Run, sorted, once the hangars
  * phase has run. The caller frees the list with FreeList. Reports a
@@ -447,7 +446,7 @@ bool ImportInteriorLight_ListModels(ImportContext* ctx, const char* light, char*
 bool ImportInteriorLight_NameIsHangar(const char* key);
 
 /* Bakes the ship light of the mod's flight models that are large enough,
- * and aren't cockpits, hangars, tunnels or parts of the Death Star's
+ * and aren't cockpits, models with interior light or parts of the Death Star's
  * interior (ship_light.c). A model's step reuses the previous import's bake
  * when its inputs haven't changed. `models_reused` is true when the models
  * step reused the previous import's models, which still have that import's

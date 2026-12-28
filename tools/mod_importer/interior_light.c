@@ -7,10 +7,9 @@
  * resources/remaster/interior_light.yaml gives the light strength, and the
  * settings of the hangars whose bay the search gets wrong.
  *
- * The models that the settings file lists under `tunnels` get the same bake,
- * such as the segments of the Death Star tunnel
- * (docs/death_star_tunnel_light_plan.md). A tunnel needs no bay search. The
- * code below calls every model a hangar, tunnels included.
+ * The models that the settings file lists in its groups get the same bake,
+ * such as the segments of the Death Star tunnel. The code below calls every
+ * model a hangar, including these.
  *
  * The models step can reuse a hangar from the previous import, with the light
  * that was baked then. When the hangar's key (light_inputs.h) is still the
@@ -80,15 +79,15 @@ static bool add_hangar_models(const cJSON* node, char*** keys, size_t* count) {
 	return true;
 }
 
-/* Adds to `keys` the tunnel models of `settings` that the mod has in
+/* Adds to `keys` the models in the groups of `settings` that the mod has in
  * `models_dir`. */
-static bool add_tunnels(const InteriorSettings* settings, const char* models_dir, char*** keys,
-						size_t* count) {
-	const uint32_t tunnels = interior_settings_tunnel_count(settings);
-	for (uint32_t i = 0; i < tunnels; ++i) {
+static bool add_group_models(const InteriorSettings* settings, const char* models_dir, char*** keys,
+							 size_t* count) {
+	const uint32_t models = interior_settings_group_model_count(settings);
+	for (uint32_t i = 0; i < models; ++i) {
 		/* The models' files have lower-case names. */
 		char key[IMPORT_KEY_CAP], path[IMPORT_PATH_CAP];
-		const char* name = interior_settings_tunnel_name(settings, i);
+		const char* name = interior_settings_group_model(settings, i);
 		size_t length = 0;
 		for (; name[length] && length + 1 < sizeof key; ++length)
 			key[length] = (char)tolower((unsigned char)name[length]);
@@ -101,9 +100,9 @@ static bool add_tunnels(const InteriorSettings* settings, const char* models_dir
 	return true;
 }
 
-/* Lists the hangar models and the tunnel models that the mod has, sorted.
- * `settings` names the tunnels, and can be NULL. Reports a failure, with
- * `light` as the name of the light that can't be baked. */
+/* Lists the hangar models, and the models in the groups of `settings` that the
+ * mod has, sorted. `settings` can be NULL. Reports a failure, with `light` as
+ * the name of the light that can't be baked. */
 static bool list_hangars(ImportContext* ctx, const InteriorSettings* settings, const char* models_dir,
 						 const char* light, char*** keys, size_t* count) {
 	char path[IMPORT_PATH_CAP], error[512];
@@ -119,7 +118,7 @@ static bool list_hangars(ImportContext* ctx, const InteriorSettings* settings, c
 		return false;
 	}
 	const bool ok = add_key(keys, count, STOCK_HANGAR) && add_hangar_models(root, keys, count) &&
-					add_tunnels(settings, models_dir, keys, count);
+					add_group_models(settings, models_dir, keys, count);
 	cJSON_Delete(root);
 	if (!ok) {
 		FreeList(*keys, *count);
@@ -142,7 +141,7 @@ bool ImportInteriorLight_ListModels(ImportContext* ctx, const char* light, char*
 		Import_Failed(ctx, "The %s can't be baked: the mod's path is too long.", light);
 		return false;
 	}
-	/* Without the settings, the list has no tunnels. The interior light
+	/* Without the settings, the list only has the hangars. The interior light
 	   phase reports a settings file that doesn't load. */
 	InteriorSettings* settings = interior_settings_load(settings_path, error, sizeof error);
 	const bool ok = list_hangars(ctx, settings, models_dir, light, keys, count);
@@ -272,9 +271,9 @@ static void warn_problems(const HangarBake* hangars, const char* key, const Inte
 				  key, reasons, advice);
 }
 
-/* Gives hangar or tunnel `h` its interior light: from the previous import,
- * else from a light pack, else from a bake. Logs a line about it. A hangar
- * that has no bay or no lit surface isn't an error. */
+/* Gives hangar `h` its interior light, from the previous import, from a light
+ * pack or from a bake, in this order. Logs a line about it. A hangar that has
+ * no bay or no lit surface isn't an error. */
 static LightResult light_hangar(LightPhase* phase, LightModel* h, void* user) {
 	const HangarBake* hangars = user;
 	ImportContext* ctx = LightPhase_Context(phase);
@@ -289,20 +288,16 @@ static LightResult light_hangar(LightPhase* phase, LightModel* h, void* user) {
 					  h->key);
 		return LIGHT_FAILED;
 	}
-	const char* without_entry =
-		entry.tunnel ? "the tunnels' settings" : "the default settings and the bay search";
 	if (!geometry && entry.name_entries > 0)
 		ToolLog_Write(TOOL_LOG_WARNING,
 					  "%s: the installation has no OPT file for this model, so the %s that %s has for its "
-					  "name can't apply to it. It gets %s",
-					  h->key, entry.name_entries == 1 ? "entry" : "entries", hangars->settings_path,
-					  without_entry);
+					  "name can't apply to it",
+					  h->key, entry.name_entries == 1 ? "entry" : "entries", hangars->settings_path);
 	else if (!entry.matched && entry.name_entries > 0)
-		ToolLog_Write(
-			TOOL_LOG_WARNING,
-			"%s: %s has %u %s for this model's name, but none for its geometry \"%016llx\". It gets %s",
-			h->key, hangars->settings_path, entry.name_entries, entry.name_entries == 1 ? "entry" : "entries",
-			(unsigned long long)geometry, without_entry);
+		ToolLog_Write(TOOL_LOG_WARNING,
+					  "%s: %s has %u %s for this model's name, but none for its geometry \"%016llx\"", h->key,
+					  hangars->settings_path, entry.name_entries,
+					  entry.name_entries == 1 ? "entry" : "entries", (unsigned long long)geometry);
 	uint64_t hash[2];
 	LightInputs* light_inputs = light_inputs_open(h->bytes, h->size, effects_dir, NULL, NULL);
 	const bool hashed =
@@ -320,7 +315,7 @@ static LightResult light_hangar(LightPhase* phase, LightModel* h, void* user) {
 			return LIGHT_FAILED;
 		if (hashed)
 			ImportReuse_Record(ctx, h->step, inputs, NULL, 0, NULL);
-		ToolLog_Write(TOOL_LOG_INFO, "%s: its settings entry turns off the interior light", h->key);
+		ToolLog_Write(TOOL_LOG_INFO, "%s: its settings turn off the interior light", h->key);
 		return LIGHT_DONE;
 	}
 	if (hashed && LightPhase_Reuse(phase, h, hash)) {
@@ -413,8 +408,8 @@ static LightResult light_hangar(LightPhase* phase, LightModel* h, void* user) {
 		case INTERIOR_LIGHT_DARK:
 			if (found == INTERIOR_FOUND)
 				ToolLog_Write(TOOL_LOG_INFO,
-							  "%s: no lit surface lights the %s, so it gets no interior light%s", h->key,
-							  entry.tunnel ? "tunnel" : "bay", above);
+							  "%s: no lit surface lights its interior, so it gets no interior light%s",
+							  h->key, above);
 			break;
 		case INTERIOR_LIGHT_FAILED:
 			break;
@@ -422,22 +417,27 @@ static LightResult light_hangar(LightPhase* phase, LightModel* h, void* user) {
 	return ok ? LIGHT_BAKED : LIGHT_FAILED;
 }
 
-int ImportInteriorLight_TunnelCount(ImportContext* ctx, const ImportModel* models, size_t count,
-									bool models_reused) {
+void ImportInteriorLight_Count(ImportContext* ctx, const ImportModel* models, size_t count,
+							   bool models_reused, int* bays, int* whole_models) {
 	char path[IMPORT_PATH_CAP], step[IMPORT_PATH_CAP], error[512];
-	if (!PathFormat(path, sizeof path, "%s/remaster/interior_light.yaml", ctx->options->resources))
-		return 0;
-	InteriorSettings* settings = interior_settings_load(path, error, sizeof error);
-	int tunnels = 0;
-	for (size_t i = 0; settings && i < count; ++i) {
+	*bays = 0;
+	*whole_models = 0;
+	InteriorSettings* settings =
+		PathFormat(path, sizeof path, "%s/remaster/interior_light.yaml", ctx->options->resources)
+			? interior_settings_load(path, error, sizeof error)
+			: NULL;
+	for (size_t i = 0; i < count; ++i) {
+		const char* key = models[i].key;
 		InteriorEntry entry;
-		interior_settings_entry(settings, models[i].key, 0, &entry);
-		if (entry.tunnel)
-			tunnels += !(models_reused && PathFormat(step, sizeof step, "interior-light/%s", models[i].key) &&
-						 ImportReuse_Has(ctx, step));
+		interior_settings_entry(settings, key, 0, &entry);
+		if (!entry.in_group && !ImportInteriorLight_NameIsHangar(key))
+			continue;
+		if (models_reused && PathFormat(step, sizeof step, "interior-light/%s", key) &&
+			ImportReuse_Has(ctx, step))
+			continue;
+		++*(entry.whole_model ? whole_models : bays);
 	}
 	interior_settings_free(settings);
-	return tunnels;
 }
 
 void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused) {
@@ -457,8 +457,8 @@ void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused) {
 		Import_Failed(ctx, "The interior light can't be baked: the mod's path is too long.");
 		return;
 	}
-	/* With the bake off, the settings still give the tunnels' names, because
-	 * the tunnels' old bakes must be removed too. */
+	/* The settings are needed even with the bake off, because the old bakes of
+	 * the models in their groups must be removed too. */
 	char error[512];
 	InteriorSettings* settings = interior_settings_load(settings_path, error, sizeof error);
 	if (!settings && bake) {
@@ -467,7 +467,8 @@ void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused) {
 	}
 	if (!settings)
 		ToolLog_Write(TOOL_LOG_WARNING,
-					  "%s. The tunnels that the previous import baked keep their interior light", error);
+					  "%s. The models that this file lists keep the interior light of the previous import",
+					  error);
 	char** keys = NULL;
 	size_t count = 0;
 	if (list_hangars(ctx, settings, models_dir, "interior light", &keys, &count)) {

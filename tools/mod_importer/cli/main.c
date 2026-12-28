@@ -48,8 +48,8 @@
  *                    cockpits and gunner seats. This is the slowest part of
  *                    the import
  *   --skip-interior-light
- *                    don't bake the light that the lit surfaces of the
- *                    hangars and the tunnels cast inside them
+ *                    don't bake the light that the lit surfaces of hangars
+ *                    and other interiors cast inside them
  *   --skip-ship-light
  *                    don't bake the light that the lit surfaces of the
  *                    ships cast on their hulls, nor their sky occlusion
