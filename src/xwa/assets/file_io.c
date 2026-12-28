@@ -141,7 +141,7 @@ extern __inline int16_t File_WriteCount(XwaFile* stream, const void* buffer, siz
 int16_t File_WriteByte(XwaFile* stream, unsigned char value) { return File_WriteCount(stream, &value, 1); }
 
 // FUNCTION: XWA 0x52AF50
-int16_t File_WriteWord(XwaFile* stream, int value) { return File_WriteCount(stream, &value, 2); }
+int16_t File_WriteWord(XwaFile* stream, int16_t value) { return File_WriteCount(stream, &value, 2); }
 
 // FUNCTION: XWA 0x52AF80
 int16_t File_WriteDword(XwaFile* stream, int value) { return File_WriteCount(stream, &value, 4); }

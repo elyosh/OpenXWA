@@ -69,7 +69,7 @@ int16_t File_ReadDword(XwaFile* stream, void* buffer);
 int16_t File_ReadCount(XwaFile* stream, void* buffer, size_t count);
 
 int16_t File_WriteByte(XwaFile* stream, unsigned char value);
-int16_t File_WriteWord(XwaFile* stream, int value);
+int16_t File_WriteWord(XwaFile* stream, int16_t value);
 int16_t File_WriteDword(XwaFile* stream, int value);
 int16_t File_WriteCount(XwaFile* stream, const void* buffer, size_t count);
 

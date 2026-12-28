@@ -450,49 +450,49 @@ int Skirmish_WriteGeneratedMissionFile(XwaFile* stream) {
 		TEXT_PAGE_SIZE = 4096,
 	};
 
-	FrontendMission* mission;
 	unsigned char zeroChunk[ZERO_CHUNK_SIZE];
-	int messageCount;
-	int messageIndex;
+	int16_t messageCount;
+	int16_t messageIndex;
 	int16_t flightGroupIndex;
-	int teamIndex;
-	int globalGoalCount;
-	int globalGoalIndex;
-	int copyIndex;
-	int iconIndex;
-	int zeroIndex;
+	int16_t teamIndex;
+	int16_t globalGoalCount;
+	int16_t globalGoalIndex;
+	int16_t copyIndex;
+	int16_t iconIndex;
+	int16_t zeroIndex;
 
-	mission = g_frontendMission;
-	mission->formatVersion = MISSION_FORMAT_VERSION;
-	mission->header.secondaryVersion = MISSION_SECONDARY_VERSION;
+	g_frontendMission->formatVersion = MISSION_FORMAT_VERSION;
+	g_frontendMission->header.secondaryVersion = MISSION_SECONDARY_VERSION;
 
 	messageCount = 0;
 	for (messageIndex = 0; messageIndex < MAX_MESSAGE_COUNT; ++messageIndex) {
-		if (mission->messages[messageIndex].message[0] != '\0') {
+		if (g_frontendMission->messages[messageIndex].message[0] != '\0') {
 			++messageCount;
 		}
 	}
 
 	File_WriteWord(stream, MISSION_FORMAT_VERSION);
-	File_WriteWord(stream, mission->flightGroupCount);
+	File_WriteWord(stream, g_frontendMission->flightGroupCount);
 	File_WriteWord(stream, messageCount);
-	File_WriteCount(stream, &mission->header, sizeof(mission->header));
+	File_WriteCount(stream, &g_frontendMission->header, sizeof(g_frontendMission->header));
 
-	for (flightGroupIndex = 0; flightGroupIndex < (int16_t)mission->flightGroupCount; ++flightGroupIndex) {
-		File_WriteCount(stream, &mission->flightGroups[flightGroupIndex], sizeof(mission->flightGroups[0]));
+	for (flightGroupIndex = 0; flightGroupIndex < g_frontendMission->flightGroupCount; ++flightGroupIndex) {
+		File_WriteCount(stream, &g_frontendMission->flightGroups[flightGroupIndex],
+						sizeof(g_frontendMission->flightGroups[0]));
 	}
 
 	for (messageIndex = 0; messageIndex < MAX_MESSAGE_COUNT; ++messageIndex) {
-		if (mission->messages[messageIndex].message[0] != '\0') {
+		if (g_frontendMission->messages[messageIndex].message[0] != '\0') {
 			File_WriteWord(stream, messageIndex);
-			File_WriteCount(stream, &mission->messages[messageIndex], sizeof(mission->messages[0]));
+			File_WriteCount(stream, &g_frontendMission->messages[messageIndex],
+							sizeof(g_frontendMission->messages[0]));
 		}
 	}
 
 	for (teamIndex = 0; teamIndex < MAX_GLOBAL_GOAL_TEAMS; ++teamIndex) {
-		globalGoalCount = 0;
-		for (globalGoalIndex = 0; globalGoalIndex < MAX_GLOBAL_GOALS_PER_TEAM; ++globalGoalIndex) {
-			if (mission->globalGoals[teamIndex][globalGoalIndex].name[0] != '\0' ||
+		for (globalGoalIndex = 0, globalGoalCount = 0; globalGoalIndex < MAX_GLOBAL_GOALS_PER_TEAM;
+			 ++globalGoalIndex) {
+			if (g_frontendMission->globalGoals[teamIndex][globalGoalIndex].name[0] != '\0' ||
 				globalGoalIndex < MANDATORY_GLOBAL_GOALS) {
 				++globalGoalCount;
 			}
@@ -500,17 +500,17 @@ int Skirmish_WriteGeneratedMissionFile(XwaFile* stream) {
 
 		File_WriteWord(stream, globalGoalCount);
 		for (globalGoalIndex = 0; globalGoalIndex < globalGoalCount; ++globalGoalIndex) {
-			if (mission->globalGoals[teamIndex][globalGoalIndex].name[0] != '\0' ||
+			if (g_frontendMission->globalGoals[teamIndex][globalGoalIndex].name[0] != '\0' ||
 				globalGoalIndex < MANDATORY_GLOBAL_GOALS) {
-				File_WriteCount(stream, &mission->globalGoals[teamIndex][globalGoalIndex],
-								sizeof(mission->globalGoals[0][0]));
+				File_WriteCount(stream, &g_frontendMission->globalGoals[teamIndex][globalGoalIndex],
+								sizeof(g_frontendMission->globalGoals[0][0]));
 			}
 		}
 	}
 
 	for (teamIndex = 0; teamIndex < TEAM_RECORD_COUNT; ++teamIndex) {
 		File_WriteWord(stream, 1);
-		File_WriteCount(stream, &mission->teams[teamIndex], sizeof(mission->teams[0]));
+		File_WriteCount(stream, &g_frontendMission->teams[teamIndex], sizeof(g_frontendMission->teams[0]));
 	}
 
 	for (copyIndex = 0; copyIndex < BRIEFING_COPY_COUNT; ++copyIndex) {
@@ -539,7 +539,7 @@ int Skirmish_WriteGeneratedMissionFile(XwaFile* stream) {
 		File_WriteCount(stream, zeroChunk, sizeof(zeroChunk));
 	}
 
-	for (zeroIndex = 0; zeroIndex < FG_STRING_INDEX_BYTES_PER_FG * (int16_t)mission->flightGroupCount;
+	for (zeroIndex = 0; zeroIndex < FG_STRING_INDEX_BYTES_PER_FG * g_frontendMission->flightGroupCount;
 		 ++zeroIndex) {
 		File_WriteByte(stream, 0);
 	}
@@ -552,9 +552,9 @@ int Skirmish_WriteGeneratedMissionFile(XwaFile* stream) {
 		File_WriteByte(stream, 0);
 	}
 
-	File_WriteCount(stream, mission->textTail.missionSuccessfulText, TEXT_PAGE_SIZE);
-	File_WriteCount(stream, mission->textTail.missionFailedText, TEXT_PAGE_SIZE);
-	File_WriteCount(stream, mission->textTail.missionDescriptionText, TEXT_PAGE_SIZE);
+	File_WriteCount(stream, g_frontendMission->textTail.missionSuccessfulText, TEXT_PAGE_SIZE);
+	File_WriteCount(stream, g_frontendMission->textTail.missionFailedText, TEXT_PAGE_SIZE);
+	File_WriteCount(stream, g_frontendMission->textTail.missionDescriptionText, TEXT_PAGE_SIZE);
 	return 1;
 }
 
