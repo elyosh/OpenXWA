@@ -1215,6 +1215,9 @@ void FrontendDraw_FillRectTranslucent(FrontendRect* rect, int dx, int dy, unsign
 	}
 }
 
+#ifndef XWA_MODERN
+#pragma optimize("y", off)
+#endif
 // FUNCTION: XWA 0x5590D0
 void FrontendDraw_RectOutline(FrontendRect* rect, int dx, int dy, int color) {
 	FrontendRect original;
@@ -1225,6 +1228,7 @@ void FrontendDraw_RectOutline(FrontendRect* rect, int dx, int dy, int color) {
 	int drawRightEdge;
 	int width;
 	int pitch;
+	int bottom;
 	unsigned char* ptr;
 	int y;
 	int i;
@@ -1256,6 +1260,7 @@ void FrontendDraw_RectOutline(FrontendRect* rect, int dx, int dy, int color) {
 			if (dst.bottom != original.bottom) {
 				drawBottomEdge = 0;
 			}
+			bottom = dst.bottom;
 			width = dst.right - dst.left + 1;
 			pitch = g_frontState.drawSurfacePitch;
 			switch (g_frontState.displayBpp) {
@@ -1267,7 +1272,7 @@ void FrontendDraw_RectOutline(FrontendRect* rect, int dx, int dy, int color) {
 						}
 						ptr += pitch;
 					}
-					for (y = dst.top + 1; y < dst.bottom; ++y) {
+					for (y = dst.top + 1; y < bottom; ++y) {
 						if (drawLeftEdge) {
 							*(unsigned short*)ptr = (unsigned short)color;
 						}
@@ -1284,19 +1289,19 @@ void FrontendDraw_RectOutline(FrontendRect* rect, int dx, int dy, int color) {
 					break;
 
 				case 8:
-					ptr = g_drawSurfacePtr + dst.top * pitch + dst.left;
+					ptr = &g_drawSurfacePtr[dst.top * g_frontState.drawSurfacePitch + dst.left];
 					if (drawTopEdge) {
 						memset(ptr, color, width);
 						ptr += pitch;
 					}
-					for (y = dst.top + 1; y < dst.bottom; ++y) {
+					for (y = dst.top + 1; y < bottom; ++y) {
 						if (drawLeftEdge) {
 							*ptr = (unsigned char)color;
 						}
 						if (drawRightEdge) {
 							ptr[width - 1] = (unsigned char)color;
 						}
-						ptr += pitch;
+						ptr += g_frontState.drawSurfacePitch;
 					}
 					if (drawBottomEdge) {
 						memset(ptr, color, width);
@@ -1307,9 +1312,6 @@ void FrontendDraw_RectOutline(FrontendRect* rect, int dx, int dy, int color) {
 	}
 }
 
-#ifndef XWA_MODERN
-#pragma optimize("y", off)
-#endif
 // FUNCTION: XWA 0x558F60
 void FrontendDraw_Rect(FrontendRect* rect, int dx, int dy, int color, int filled) {
 	FrontendRect dst;
