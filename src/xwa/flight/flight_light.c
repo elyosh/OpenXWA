@@ -918,28 +918,28 @@ void FlightLight_BuildObjectPointLights(ObjectRecord* obj) {
 // FUNCTION: XWA 0x4F32D0
 void FlightLight_SetupObjectLighting(ObjectRecord* obj) {
 	int lightIdx;
-	int dot_Q15;
 
-	lightIdx = 0;
-	if (g_dirLightCount > 0) {
-		do {
-			dot_Q15 = Math_Dot3Q15Wrapped(
-				g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, g_directionalLights[lightIdx].worldDirX_Q15,
-				g_directionalLights[lightIdx].worldDirY_Q15, g_directionalLights[lightIdx].worldDirZ_Q15);
-			g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
+	for (lightIdx = 0; lightIdx < g_dirLightCount; ++lightIdx) {
+		int worldDirX;
+		int worldDirY;
+		int worldDirZ;
+		int dot_Q15;
 
-			dot_Q15 = Math_Dot3Q15Wrapped(
-				g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, g_directionalLights[lightIdx].worldDirX_Q15,
-				g_directionalLights[lightIdx].worldDirY_Q15, g_directionalLights[lightIdx].worldDirZ_Q15);
-			g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
+		worldDirX = g_directionalLights[lightIdx].worldDirX_Q15;
+		worldDirY = g_directionalLights[lightIdx].worldDirY_Q15;
+		worldDirZ = g_directionalLights[lightIdx].worldDirZ_Q15;
 
-			dot_Q15 = Math_Dot3Q15Wrapped(
-				g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, g_directionalLights[lightIdx].worldDirX_Q15,
-				g_directionalLights[lightIdx].worldDirY_Q15, g_directionalLights[lightIdx].worldDirZ_Q15);
-			g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
+		dot_Q15 =
+			Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, worldDirX, worldDirY, worldDirZ);
+		g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-			++lightIdx;
-		} while (lightIdx < g_dirLightCount);
+		dot_Q15 =
+			Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, worldDirX, worldDirY, worldDirZ);
+		g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
+
+		dot_Q15 =
+			Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, worldDirX, worldDirY, worldDirZ);
+		g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 	}
 
 	FlightLight_BuildObjectPointLights(obj);
