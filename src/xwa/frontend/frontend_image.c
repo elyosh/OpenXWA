@@ -4880,7 +4880,7 @@ int FrontImage_DecodeBmp8bpp(XwaFile* stream, void* dstPixels, const FrontImageB
 							 const FrontImageBmpInfoHeader* infoHeader) {
 	int padding;
 	unsigned char* data;
-	int compression;
+	int16_t i;
 	char paddingBytes[4];
 
 	(void)fileHeader;
@@ -4898,9 +4898,16 @@ int FrontImage_DecodeBmp8bpp(XwaFile* stream, void* dstPixels, const FrontImageB
 		}
 	}
 
-	compression = infoHeader->compression;
-	if (compression != 0) {
-		if (compression == 1) {
+	switch (infoHeader->compression) {
+		case 0:
+			for (i = 0; i < infoHeader->height; ++i) {
+				int rowOffset = infoHeader->width * (infoHeader->height - i - 1);
+
+				File_ReadCount(stream, (unsigned char*)dstPixels + rowOffset, (size_t)infoHeader->width);
+				File_ReadCount(stream, paddingBytes, (size_t)padding);
+			}
+			break;
+		case 1: {
 			int srcOffset;
 			int destOffset;
 			int rowBase;
@@ -4908,25 +4915,18 @@ int FrontImage_DecodeBmp8bpp(XwaFile* stream, void* dstPixels, const FrontImageB
 
 			File_ReadCount(stream, data, (size_t)infoHeader->sizeImage);
 			srcOffset = 0;
-			destOffset = infoHeader->height;
-			--destOffset;
-			destOffset *= infoHeader->width;
+			destOffset = infoHeader->width * (infoHeader->height - 1);
 			rowBase = destOffset;
 			done = 0;
 
 			do {
 				unsigned char count;
+				unsigned char value;
 
-				count = data[srcOffset];
-				++srcOffset;
-
+				count = data[srcOffset++];
 				if (count == 0) {
-					unsigned char command;
-
-					command = data[srcOffset];
-					++srcOffset;
-
-					switch (command) {
+					count = data[srcOffset++];
+					switch (count) {
 						case 0:
 							rowBase -= infoHeader->width;
 							destOffset = rowBase;
@@ -4935,44 +4935,32 @@ int FrontImage_DecodeBmp8bpp(XwaFile* stream, void* dstPixels, const FrontImageB
 							done = 1;
 							break;
 						case 2: {
-							int rowOffset = destOffset - rowBase;
-							int dx = data[srcOffset];
-							int dy = data[srcOffset + 1];
+							unsigned char deltaX = data[srcOffset++];
+							unsigned char deltaY = data[srcOffset++];
 
-							rowBase -= infoHeader->width * dy;
-							destOffset = rowBase + dx + rowOffset;
-							srcOffset += 2;
+							destOffset -= rowBase;
+							rowBase -= infoHeader->width * deltaY;
+							destOffset += rowBase + deltaX;
 							break;
 						}
-						default: {
-							int literalCount = command;
-							int i;
-
-							for (i = 0; i < literalCount; ++i) {
+						default:
+							for (i = 0; i < count; ++i) {
 								((unsigned char*)dstPixels)[destOffset++] = data[srcOffset++];
 							}
 
-							if ((command & 1) != 0) {
+							if ((count & 1) != 0) {
 								++srcOffset;
 							}
 							break;
-						}
 					}
 				} else {
-					unsigned char value = data[srcOffset++];
-					memset((unsigned char*)dstPixels + destOffset, value, count);
-					destOffset += count;
+					value = data[srcOffset++];
+					for (i = 0; i < count; ++i) {
+						((unsigned char*)dstPixels)[destOffset++] = value;
+					}
 				}
 			} while (!done);
-		}
-	} else {
-		int row;
-
-		for (row = 0; row < infoHeader->height; ++row) {
-			File_ReadCount(stream,
-						   (unsigned char*)dstPixels + infoHeader->width * (infoHeader->height - row - 1),
-						   (size_t)infoHeader->width);
-			File_ReadCount(stream, paddingBytes, (size_t)padding);
+			break;
 		}
 	}
 
