@@ -1584,53 +1584,53 @@ int FrontendDisplay_GetFrontendOrFlightDrawPitch(void) {
 // FUNCTION: XWA 0x55D270
 int FrontendDisplay_PackRGB(unsigned char r, unsigned char g, unsigned char b) {
 	int index;
-	unsigned int bestDistance;
 	int bestIndex;
-	FrontendPaletteEntry* entry;
+	unsigned int bestDistance;
 
 	if (g_frontState.displayBpp != 8) {
 		if (g_frontState.displayBpp == 16) {
-			int color;
+			unsigned int red;
 
 			if (g_frontState.pixelFormat555) {
-				color = 32 * (r >> 3) + (g >> 3);
-				return (b >> 3) + 32 * color;
+				red = r >> 3;
+				return (((red << 5) + (g >> 3)) << 5) + (b >> 3);
 			}
 
-			color = 64 * (r >> 3) + (g >> 2);
-			return (b >> 3) + 32 * color;
+			red = r >> 3;
+			return (((red << 6) + (g >> 2)) << 5) + (b >> 3);
 		}
 
 		return g_frontState.displayBpp;
 	}
 
-	bestDistance = 0x7fffffffu;
+	bestDistance = 0x7fffffff;
 	bestIndex = 1;
-	entry = &g_frontState.displayPalette[1];
-	for (index = 1; index < 256; ++entry, ++index) {
+	for (index = 1; index < 256; ++index) {
+		const FrontendPaletteEntry* entry = &g_frontState.displayPalette[index];
 		int redDelta;
 		int greenDelta;
 		int blueDelta;
 		unsigned int distance;
 
-		redDelta = (int)entry->peRed - r;
+		redDelta = entry->peRed - r;
 		if (redDelta < 0) {
 			redDelta = -redDelta;
 		}
 
-		greenDelta = (int)entry->peGreen - g;
+		greenDelta = entry->peGreen - g;
 		if (greenDelta < 0) {
 			greenDelta = -greenDelta;
 		}
 
-		blueDelta = (int)entry->peBlue - b;
+		blueDelta = entry->peBlue - b;
 		if (blueDelta < 0) {
 			blueDelta = -blueDelta;
 		}
 
-		distance = g_colorDistLUT[blueDelta] + g_colorDistLUT[greenDelta] + g_colorDistLUT[redDelta];
+		distance = g_colorDistLUT[redDelta] + g_colorDistLUT[greenDelta] + g_colorDistLUT[blueDelta];
 		if (distance == 0) {
-			return index;
+			bestIndex = index;
+			break;
 		}
 
 		if (distance < bestDistance) {
