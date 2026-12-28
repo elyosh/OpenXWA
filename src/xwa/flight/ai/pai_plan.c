@@ -303,44 +303,48 @@ int pai_ReadPlanTextToken(char* token, XwaFile* stream) {
 	int tokenLength;
 
 	*token = '\0';
-	for (;;) {
-		if (File_ReadBlock(stream, &ch, 1) != 1) {
-			return 1;
-		}
-
-		if (ch == ' ' || ch == '\t' || ch == '\n' || ch == ',') {
-			continue;
-		}
+	while (1) {
+		do {
+			if (File_ReadBlock(stream, &ch, 1) != 1) {
+				return 1;
+			}
 #ifdef XWA_MODERN
-		/* The original opens the file in text mode, which removes the '\r' of the
-		   line ends. */
-		if (ch == '\r') {
-			continue;
-		}
-#endif
-
-		if (ch == ';') {
-			do {
-				if (File_ReadBlock(stream, &ch, 1) != 1) {
-					return 1;
-				}
-			} while (ch != '\n');
-			continue;
-		}
-
-		token[0] = (char)ch;
-		tokenLength = 1;
-		while (File_ReadBlock(stream, &ch, 1) == 1 && ch != ',' && ch != '\n' && ch != ' ' && ch != '\t') {
-#ifdef XWA_MODERN
+			/* The original opens the file in text mode, which removes the '\r' of the
+			   line ends. */
 			if (ch == '\r') {
-				break;
+				ch = '\n';
 			}
 #endif
-			token[tokenLength++] = (char)ch;
+		} while (ch == ' ' || ch == '\t' || ch == '\n' || ch == ',');
+
+		if (ch != ';') {
+			break;
 		}
-		token[tokenLength] = '\0';
-		return 1;
+		do {
+			if (File_ReadBlock(stream, &ch, 1) != 1) {
+				return 1;
+			}
+		} while (ch != '\n');
 	}
+
+	token[0] = (char)ch;
+	tokenLength = 1;
+	while (1) {
+		if (File_ReadBlock(stream, &ch, 1) != 1) {
+			break;
+		}
+		if (ch == ',' || ch == '\n' || ch == ' ' || ch == '\t') {
+			break;
+		}
+#ifdef XWA_MODERN
+		if (ch == '\r') {
+			break;
+		}
+#endif
+		token[tokenLength++] = (char)ch;
+	}
+	token[tokenLength] = '\0';
+	return 1;
 }
 
 // FUNCTION: XWA 0x4BE670
