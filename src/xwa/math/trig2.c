@@ -509,9 +509,10 @@ extern __inline int trig2_sinedwordmult(int value, int angle) {
 
 // FUNCTION: XWA 0x4EA840
 extern __inline int trig2_cosinedwordmult(int value, int angle) {
-	uint32_t sign;
+	uint16_t sign;
+	uint16_t signDiff;
 	uint16_t tableValue;
-	uint32_t lo;
+	uint32_t lowProduct;
 
 	sign = 0;
 	if (value < 0) {
@@ -520,12 +521,13 @@ extern __inline int trig2_cosinedwordmult(int value, int angle) {
 	}
 
 	angle += 0x4000;
-	tableValue = g_sinTable[((uint32_t)angle >> 6) & 0x1ffu];
-	sign ^= (uint32_t)angle;
-	lo = (((uint32_t)value & 0xffffu) * tableValue + 0x8000u) >> 16;
-	value = (int)((uint32_t)value >> 16);
-	value = (int)((uint32_t)value * tableValue + lo);
-	if (sign & 0x8000u) {
+	signDiff = (sign ^ (uint16_t)angle) & 0x8000u;
+	angle = (int)(((uint32_t)angle >> 6) & 0x1ffu);
+	tableValue = g_sinTable[angle];
+	lowProduct = ((uint32_t)value & 0xffffu) * tableValue;
+	value = (int)(((uint32_t)value >> 16) * tableValue);
+	value += (int)((lowProduct + 0x8000u) >> 16);
+	if (signDiff) {
 		return -value;
 	}
 	return value;
