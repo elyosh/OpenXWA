@@ -21,6 +21,7 @@
 #include "emissive_light.h"
 #include "gltf_json.h"
 #include "import_internal.h"
+#include "light_inputs.h"
 #include "light_phase.h"
 
 /* Sets the hints from the craft model of cockpit `key`: <name>.glb for
@@ -85,8 +86,10 @@ static LightResult light_cockpit(LightPhase* phase, LightModel* m, void* user) {
 	memset(&hints, 0, sizeof hints);
 	craft_hints(LightPhase_ModelsDir(phase), key, &hints);
 	uint64_t hash[2];
-	const bool hashed = aeron_emissive_light_input_hash(ctx->denoiser_hash, m->bytes, m->size, effects_dir,
-														&hints, NULL, false, hash);
+	LightInputs* light_inputs = light_inputs_open(m->bytes, m->size, effects_dir, NULL, NULL);
+	const bool hashed = light_inputs && light_inputs_emissive_key(light_inputs, ctx->denoiser_hash, &hints,
+																  NULL, false, hash);
+	light_inputs_close(light_inputs);
 	const ImportHash inputs = { hash[0], hash[1] };
 	if (hashed)
 		ToolLog_Write(TOOL_LOG_DETAIL, "%s: emissive light key %016llx%016llx", key,

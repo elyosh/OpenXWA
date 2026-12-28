@@ -293,8 +293,7 @@ void ImportModels_Free(ImportModel* models, size_t count);
 
 /* Hashes everything that the models are made from:
  * - the version numbers of the code that makes them (MODEL_CONVERSION_VERSION,
- *   GLTF_COOK_VERSION and TEXTURE_RESTORE_VERSION), and those of the effect
- *   libraries, which are in the models' source hash;
+ *   GLTF_COOK_VERSION and TEXTURE_RESTORE_VERSION);
  * - the installation's version files;
  * - the options that change the models;
  * - the weights of the texture restoration's network;

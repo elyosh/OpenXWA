@@ -20,13 +20,13 @@
  * publishes the packs which file is which model, and which files each mod
  * needs.
  *
- * The list's name is the mod folder's name, then the version numbers that
- * the keys contain:
- *   <mod folder>-models-<conversion>.<cook>.<effect library>.<XWAU
- *   library>-light-<emissive bake>.<light block>.<interior bake>.<ship
+ * The name of the list has the mod folder's name and the version numbers that
+ * can change the keys:
+ *   <mod folder>-models-<conversion>.<cook>-key-<light key>.<light
+ *   source>-light-<emissive bake>.<light block>.<interior bake>.<ship
  *   bake>.txt
- * A build that changes one of them computes other keys, and so writes
- * another list beside the old one.
+ * A build with other version numbers writes a new list and keeps the old one,
+ * which still names the packs that older builds need.
  */
 
 #include <stdio.h>
@@ -38,15 +38,15 @@
 #include "aeron/asset/flight_emissive_light.h"
 #include "baked_light.h"
 #include "cook_model.h"
-#include "effect_library.h"
 #include "emissive_light.h"
 #include "import_internal.h"
 #include "interior_light.h"
+#include "light_inputs.h"
 #include "light_pack.h"
 #include "model_conversion.h"
 #include "ship_light.h"
 #include "tool_log.h"
-#include "xwau_library.h"
+#include "xwau_gltf_material.h"
 
 /* The light bakes: the start of their steps' names, and their name in the
  * list file and the messages. */
@@ -147,18 +147,16 @@ static bool write_list(const char* mod, const char* folder, ListLine* lines, siz
 	size_t start = end;
 	while (start > 0 && mod[start - 1] != '/' && mod[start - 1] != '\\')
 		--start;
-	/* Name the list after the version numbers that the keys contain. The
-	   first four are in a model's source hash (hash_shared_inputs in
-	   models.c), and the last four are in the three bakes' keys. If you add
-	   a version number to a key, add it here too. */
+	/* If you add a version number to a key, add it here too. The keys don't
+	   contain the versions of the conversion and the cook, but a new version
+	   can change the geometry, which is in the keys. */
 	char path[IMPORT_PATH_CAP];
 	if (end == start ||
-		!PathFormat(path, sizeof path, "%s/%.*s-models-%u.%u.%u.%u-light-%u.%u.%u.%u.txt", folder,
+		!PathFormat(path, sizeof path, "%s/%.*s-models-%u.%u-key-%u.%u-light-%u.%u.%u.%u.txt", folder,
 					(int)(end - start), mod + start, (unsigned)MODEL_CONVERSION_VERSION,
-					(unsigned)GLTF_COOK_VERSION, (unsigned)EFFECT_LIBRARY_BAKE_VERSION,
-					(unsigned)XWAU_LIBRARY_VERSION, (unsigned)EMISSIVE_LIGHT_BAKE_VERSION,
-					(unsigned)AERON_FLIGHT_EMISSIVE_LIGHT_VERSION, (unsigned)INTERIOR_LIGHT_BAKE_VERSION,
-					(unsigned)SHIP_LIGHT_BAKE_VERSION))
+					(unsigned)GLTF_COOK_VERSION, (unsigned)LIGHT_KEY_VERSION, (unsigned)LIGHT_SOURCE_VERSION,
+					(unsigned)EMISSIVE_LIGHT_BAKE_VERSION, (unsigned)AERON_FLIGHT_EMISSIVE_LIGHT_VERSION,
+					(unsigned)INTERIOR_LIGHT_BAKE_VERSION, (unsigned)SHIP_LIGHT_BAKE_VERSION))
 		return false;
 	qsort(lines, count, sizeof *lines, compare_lines);
 	size_t cap = 1;

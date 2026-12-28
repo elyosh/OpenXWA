@@ -61,6 +61,7 @@
 #include "cook_model.h"
 #include "gltf_json.h"
 #include "import_internal.h"
+#include "light_inputs.h"
 #include "light_pack.h"
 #include "light_phase.h"
 #include "model_conversion.h"
@@ -327,9 +328,13 @@ static bool start_looks(LightPhase* phase, const LightModel* m, const ShipBake* 
 			used += table.used[i];
 		*looks = calloc(used, sizeof **looks);
 	}
+	LightInputs* inputs = NULL;
 	bool ok = *looks != NULL;
 	if (!ok)
 		ToolLog_Write(TOOL_LOG_ERROR, "%s: out of memory", m->key);
+	else
+		ok =
+			(inputs = light_inputs_open(m->bytes, m->size, LightPhase_EffectsDir(phase), NULL, NULL)) != NULL;
 	for (size_t i = 0; ok && i < capacity; ++i) {
 		if (!table.used[i])
 			continue;
@@ -342,8 +347,7 @@ static bool start_looks(LightPhase* phase, const LightModel* m, const ShipBake* 
 		look_suffix(&table, profile, group, suffix, sizeof suffix);
 		ok = PathFormat(look->name, sizeof look->name, "%s%s", m->key, suffix) &&
 			 PathFormat(look->step, sizeof look->step, "%s%s", m->step, suffix) &&
-			 ship_light_input_hash(ctx->denoiser_hash, m->bytes, m->size, LightPhase_EffectsDir(phase),
-								   &look->look, skipped, NULL, look->key);
+			 light_inputs_ship_key(inputs, ctx->denoiser_hash, &look->look, skipped, NULL, look->key);
 		if (!ok) {
 			ToolLog_Write(TOOL_LOG_ERROR, "%s: the key of its ship light can't be computed", m->key);
 			break;
@@ -354,6 +358,7 @@ static bool start_looks(LightPhase* phase, const LightModel* m, const ShipBake* 
 					  (unsigned long long)look->key[1], (unsigned long long)look->key[0], hidden,
 					  group ? ", skins: " : "", group ? variants : "");
 	}
+	light_inputs_close(inputs);
 	free(table.used);
 	return ok;
 }

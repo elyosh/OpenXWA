@@ -12,18 +12,14 @@
  * (docs/death_star_tunnel_light_plan.md). A tunnel needs no bay search. The
  * code below calls every model a hangar, tunnels included.
  *
- * The bake writes into the models that the models step made. When that step
- * reuses the previous import's models, the hangars still have the previous
- * import's bake. The input hash leaves out what the bake wrote, so a hangar
- * keeps that bake when its inputs haven't changed, and is baked again when
- * they have. A hangar that doesn't get a bake loses its old one.
+ * The models step can reuse a hangar from the previous import, with the light
+ * that was baked then. When the hangar's key (light_inputs.h) is still the
+ * same, it keeps this light. Otherwise it gets the light pack for its key
+ * (light_source.c), or is baked when there is no pack. When a hangar no longer
+ * gets a bake, its old light is removed.
  *
- * A hangar that can't reuse the previous import's bake gets its light from a
- * light pack when there is one for its input hash (light_source.c), and is
- * baked otherwise.
- *
- * The light strength isn't in the input hash. A reused bake or a pack's
- * light only gets the import's strength as its probes' intensity.
+ * The key doesn't contain the light strength. When the light is reused or comes
+ * from a pack, the import only sets the strength as the probes' intensity.
  *
  * light_phase.c runs the bakes, two hangars at a time.
  */
@@ -41,6 +37,7 @@
 #include "interior.h"
 #include "interior_light.h"
 #include "interior_settings.h"
+#include "light_inputs.h"
 #include "light_phase.h"
 #include "yaml_json.h"
 
@@ -307,8 +304,10 @@ static LightResult light_hangar(LightPhase* phase, LightModel* h, void* user) {
 			h->key, hangars->settings_path, entry.name_entries, entry.name_entries == 1 ? "entry" : "entries",
 			(unsigned long long)geometry, without_entry);
 	uint64_t hash[2];
+	LightInputs* light_inputs = light_inputs_open(h->bytes, h->size, effects_dir, NULL, NULL);
 	const bool hashed =
-		interior_light_input_hash(ctx->denoiser_hash, h->bytes, h->size, effects_dir, &entry, NULL, hash);
+		light_inputs && light_inputs_interior_key(light_inputs, ctx->denoiser_hash, &entry, NULL, hash);
+	light_inputs_close(light_inputs);
 	const ImportHash inputs = { hash[0], hash[1] };
 	if (hashed)
 		ToolLog_Write(TOOL_LOG_DETAIL, "%s: interior light key %016llx%016llx", h->key,
