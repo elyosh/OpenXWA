@@ -329,34 +329,28 @@ int Pilot_Save(int toTempFile) {
 	}
 
 	memset(fileName, 0, sizeof(fileName));
-	if (toTempFile) {
-		strcpy(fileName, "__temp__.tmp");
-	} else {
+	if (!toTempFile) {
 		list = FrontendFileList_BuildSorted(AERON_VFS_ROOT_USER, PILOT_FILE("*.plt"));
 		if (list != NULL) {
 			node = list->head;
-			i = 0;
-			if (list->count > 0) {
-				while (1) {
-					stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE(node->fileName), "rb");
-					if (stream != NULL) {
-						File_ReadCount(stream, g_frontendScratchBuffer, sizeof(g_pilotData.name));
-						File_Close(stream);
-						if (!Xwa_CrtStricmp(g_frontendScratchBuffer, g_pilotData.name)) {
-							strcpy(fileName, node->fileName);
-							break;
-						}
-					}
-
-					node = node->next;
-					if (++i >= list->count) {
+			for (i = 0; i < list->count; ++i) {
+				stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE(node->fileName), "rb");
+				if (stream != NULL) {
+					File_ReadCount(stream, g_frontendScratchBuffer, sizeof(g_pilotData.name));
+					File_Close(stream);
+					if (!Xwa_CrtStricmp(g_frontendScratchBuffer, g_pilotData.name)) {
+						strcpy(fileName, node->fileName);
 						break;
 					}
 				}
+
+				node = node->next;
 			}
 
 			FrontendFileList_Free(list);
 		}
+	} else {
+		strcpy(fileName, "__temp__.tmp");
 	}
 
 	if (!fileName[0]) {
