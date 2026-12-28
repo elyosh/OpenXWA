@@ -215,10 +215,6 @@ void NetReliable_ResetRecvQueueState(void) {
 int NetReliable_GetPeerPacketDropCountByDpid(int directPlayId) {
 	uint32_t slot;
 
-	if (g_netSession.reliablePeerSlotCount == 0) {
-		return -1;
-	}
-
 	for (slot = 0; slot < g_netSession.reliablePeerSlotCount; ++slot) {
 		if (g_netSession.reliablePeerSlots[slot].directPlayId == directPlayId) {
 			return g_netSession.reliablePeerSlots[slot].packetDropCount;
