@@ -17564,11 +17564,10 @@ void Mfd_DrawFilmLeftStatusPage(void) {
 	int16_t inset;
 	uint16_t paneWidth;
 	uint16_t paneHeight;
-	int16_t lineStep;
-	int16_t cursorY;
+	uint16_t lineStep;
+	uint16_t cursorY;
 	uint16_t labelWidth;
-	int rowY;
-	char** commandText;
+	int commandIndex;
 
 	useElapsedTime = 0;
 	inset = (int16_t)(int)(g_flightHudScaleFactor * 10.0f);
@@ -17581,8 +17580,8 @@ void Mfd_DrawFilmLeftStatusPage(void) {
 		FlightText_SetRenderOffset((int16_t)g_hudMfdTextInsetX,
 								   (int16_t)(g_screenHeight - g_hudMfdPaneHeight));
 	} else {
-		FlightSw_SetRenderTarget(g_hudMfdLeftTexPixels, paneWidth, paneHeight,
-								 paneWidth * g_flight16bppBytesPerPixel);
+		FlightSw_SetRenderTarget(g_hudMfdLeftTexPixels, g_hudMfdPaneWidth, g_hudMfdPaneHeight,
+								 g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
 	}
 
 	FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
@@ -17598,11 +17597,11 @@ void Mfd_DrawFilmLeftStatusPage(void) {
 	}
 
 	FlightText_SetClipRect(inset, inset, paneWidth, paneHeight);
-	cursorY = (int16_t)(int)(g_flightHudScaleFactor * 10.0f);
+	cursorY = (uint16_t)(int)(g_flightHudScaleFactor * 10.0f);
 	FlightText_SetCursor(inset, cursorY);
 	FlightText_DrawString(g_strPanelStrings[PANEL_STRING_HUD_FILM_MISSION_TIME]);
 	labelWidth = FlightText_MeasureStringWidth(g_strPanelStrings[PANEL_STRING_HUD_FILM_MISSION_TIME]);
-	FlightText_SetCursor((int16_t)(inset + labelWidth), cursorY);
+	FlightText_SetCursor(inset + labelWidth, cursorY);
 
 	if (g_provingGroundsModeActive && !g_yardContext.playerChallengeStates[g_localPlayer].finished) {
 		useElapsedTime = 1;
@@ -17623,35 +17622,32 @@ void Mfd_DrawFilmLeftStatusPage(void) {
 		uint16_t timeWidth;
 
 		timeWidth = FlightText_MeasureStringWidth(" 00:00 ");
-		FlightText_SetCursor((int16_t)(inset + labelWidth + timeWidth), cursorY);
+		FlightText_SetCursor(inset + labelWidth + timeWidth, cursorY);
 		FlightText_SetColor(0x4Au);
 		FlightText_DrawString(g_strPanelStrings[PANEL_STRING_HUD_FILM_FF]);
 	}
 
-	rowY = (int)(g_flightHudScaleFactor * 30.0f);
-	commandText = g_strFilmCommands;
-	do {
-		uint16_t keyWidth;
-
-		FlightText_SetCursor(inset, (int16_t)rowY);
+	cursorY = (uint16_t)(int)(g_flightHudScaleFactor * 30.0f);
+	for (commandIndex = 0; commandIndex < 10; ++commandIndex) {
+		FlightText_SetCursor(inset, cursorY);
 		FlightText_SetColor(0x4Au);
-		FlightText_DrawString(commandText[0]);
+		FlightText_DrawString(g_strFilmCommands[commandIndex]);
 		FlightText_SetColor(0x43u);
-		keyWidth = FlightText_MeasureStringWidth("X");
-		FlightText_SetCursor((int16_t)(inset - (int)(g_flightHudScaleFactor * -30.0f) + keyWidth),
-							 (int16_t)rowY);
-		FlightText_DrawString(commandText[1]);
-		commandText += 2;
-		rowY = (int16_t)(rowY + lineStep);
-	} while (commandText < &g_strFilmCommands[10]);
+		FlightText_SetCursor(
+			inset - (int)(g_flightHudScaleFactor * -30.0f) + FlightText_MeasureStringWidth("X"), cursorY);
+		++commandIndex;
+		FlightText_DrawString(g_strFilmCommands[commandIndex]);
+		cursorY += lineStep;
+	}
 
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset(0, 0);
 	} else {
 		FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
 		Blit16ToFlightSurface(g_hudMfdLeftTexPixels, g_flightColorEscapeBypassChar, 0, 0, 5u,
-							  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight), (uint16_t)g_hudMfdPaneWidth,
-							  (uint16_t)g_hudMfdPaneHeight, g_flight16bppBytesPerPixel * g_hudMfdPaneWidth);
+							  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight), g_hudMfdPaneWidth,
+							  g_hudMfdPaneHeight,
+							  (uint16_t)(g_hudMfdPaneWidth * (uint16_t)g_flight16bppBytesPerPixel));
 	}
 	XwaSnapshotHud_PopPane();
 }
