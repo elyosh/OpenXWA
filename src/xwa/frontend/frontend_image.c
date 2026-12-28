@@ -4973,81 +4973,60 @@ int FrontImage_DecodeBmp8bpp(XwaFile* stream, void* dstPixels, const FrontImageB
 
 // FUNCTION: XWA 0x537980
 int FrontImage_ComputeImageBounds(ImageResource* image, int* outBounds) {
-	int width;
-	int scanY;
-	int rightBound;
-	int bottomBound;
 	unsigned char* row;
-	int rowIndex;
-	int leftBound;
-	int topBound;
-	unsigned char* pixels;
+	int width;
+	int left;
+	int top;
+	int right;
+	int bottom;
+	int x;
+	int y;
 
 	width = image->width;
-	scanY = image->height - 1;
-	rightBound = 0;
-	bottomBound = 0;
-	row = image->pixels + scanY * width;
-
-	if (scanY > 0) {
-		int maxRight = width - 1;
-
-		do {
-			int col;
-
-			for (col = maxRight; col > rightBound; --col) {
-				if (row[col] != 0) {
-					if (scanY > bottomBound) {
-						bottomBound = scanY;
-					}
-
-					rightBound = col;
-					break;
+	right = 0;
+	bottom = 0;
+	row = image->pixels + width * (image->height - 1);
+	for (y = image->height - 1; y > 0; --y) {
+		for (x = width - 1; x > right; --x) {
+			if (row[x] != 0) {
+				if (y > bottom) {
+					bottom = y;
 				}
-			}
-
-			if (rightBound >= maxRight) {
+				right = x;
 				break;
 			}
-
-			row -= width;
-			--scanY;
-		} while (scanY > 0);
+		}
+		if (right >= width - 1) {
+			break;
+		}
+		row -= width;
 	}
 
-	outBounds[3] = bottomBound++;
-	rowIndex = 0;
-	outBounds[2] = rightBound;
-	topBound = rightBound + 1;
-	pixels = image->pixels;
-	leftBound = bottomBound;
+	outBounds[2] = right;
+	outBounds[3] = bottom;
 
-	if (bottomBound > 0) {
-		do {
-			int col;
-
-			for (col = 0; col < topBound; ++col) {
-				if (pixels[col] != 0) {
-					if (rowIndex < leftBound) {
-						leftBound = rowIndex;
-					}
-
-					topBound = col;
-					break;
+	left = right + 1;
+	top = ++bottom;
+	row = image->pixels;
+	for (y = 0; y < bottom; ++y) {
+		for (x = 0; x < left; ++x) {
+			if (row[x] != 0) {
+				if (y < top) {
+					top = y;
 				}
-			}
-
-			if (topBound == 0) {
+				left = x;
 				break;
 			}
-
-			pixels += image->width;
-			++rowIndex;
-		} while (rowIndex < bottomBound);
+		}
+		if (left == 0) {
+			break;
+		}
+		row += image->width;
 	}
 
-	outBounds[1] = leftBound;
-	outBounds[0] = topBound;
+	outBounds[0] = left;
+	outBounds[1] = top;
+
 	return 1;
 }
 
