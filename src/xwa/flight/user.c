@@ -7122,27 +7122,25 @@ void Player_EmitRemotePlayerDepartedMessages(unsigned int playerIdx) {
 
 // FUNCTION: XWA 0x5061C0
 void Player_ValidateCurrentTargets(int playerIdx) {
-	uint16_t targetObjIdx;
-	ObjectRecord* targetObj;
-	int playerObjIdx;
+	if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+		uint16_t targetObjIdx;
 
-	targetObjIdx = g_players[playerIdx].currentTargetObjectIdx;
-	if (targetObjIdx != 0xffffu) {
-		targetObj = &g_objectTable[targetObjIdx];
-		if (targetObj->mobj != NULL) {
-			if (targetObj->objectType == OBJ_None || targetObj->genusId == GENUS_Explosion ||
+		targetObjIdx = g_players[playerIdx].currentTargetObjectIdx;
+		if (g_objectTable[targetObjIdx].mobj != NULL) {
+			if (g_objectTable[targetObjIdx].objectType == OBJ_None ||
+				g_objectTable[targetObjIdx].genusId == GENUS_Explosion ||
 				Object_HasActiveDecoyBeam(targetObjIdx) ||
-				(targetObj->mobj->pCraft != NULL &&
-				 targetObj->mobj->pCraft->craftState == CRAFT_STATE_IN_HYPERSPACE)) {
+				(g_objectTable[targetObjIdx].mobj->pCraft != NULL &&
+				 g_objectTable[targetObjIdx].mobj->pCraft->craftState == CRAFT_STATE_IN_HYPERSPACE)) {
 				g_players[playerIdx].currentTargetObjectIdx = 0xffffu;
 			}
-		} else if (targetObj->objectType == OBJ_None || targetObj->genusId == GENUS_Explosion) {
+		} else if (g_objectTable[targetObjIdx].objectType == OBJ_None ||
+				   g_objectTable[targetObjIdx].genusId == GENUS_Explosion) {
 			g_players[playerIdx].currentTargetObjectIdx = 0xffffu;
 		}
 
-		playerObjIdx = g_players[playerIdx].objectIndex;
-		if (playerObjIdx != 0xffff && !g_players[playerIdx].mapCameraState &&
-			(g_objectTable[playerObjIdx].mobj->pCraft->workingSubsystems & 4u) == 0) {
+		if (g_players[playerIdx].objectIndex != 0xffff && !g_players[playerIdx].mapCameraState &&
+			(g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft->workingSubsystems & 4u) == 0) {
 			g_players[playerIdx].currentTargetObjectIdx = 0xffffu;
 		}
 
@@ -7152,25 +7150,18 @@ void Player_ValidateCurrentTargets(int playerIdx) {
 		}
 	}
 
-	if (g_players[playerIdx].turretAutoFireState == 2) {
-		playerObjIdx = g_players[playerIdx].objectIndex;
-		if (playerObjIdx != 0xffff) {
-			CraftData* craft;
-			int i;
+	if (g_players[playerIdx].turretAutoFireState == 2 && g_players[playerIdx].objectIndex != 0xffff) {
+		CraftData* craft;
+		int i;
 
-			craft = g_objectTable[playerObjIdx].mobj->pCraft;
-			for (i = 0; i < craft->laserSlotCount; ++i) {
-				ObjectRecord* turretTargetObj;
-
-				if (craft->warheadData[i].weaponType >= 4u &&
-					craft->warheadData[i].turretTargetObjIdx != -1) {
-					turretTargetObj = &g_objectTable[(uint16_t)craft->warheadData[i].turretTargetObjIdx];
-					if (turretTargetObj->objectType == OBJ_None ||
-						turretTargetObj->genusId == GENUS_Explosion) {
-						craft->warheadData[i].turretTargetObjIdx = -1;
-						g_players[playerIdx].turretAutoFireState = 0;
-					}
-				}
+		craft = g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft;
+		for (i = 0; i < craft->laserSlotCount; ++i) {
+			if (craft->warheadData[i].weaponType >= 4u && craft->warheadData[i].turretTargetObjIdx != -1 &&
+				(g_objectTable[(uint16_t)craft->warheadData[i].turretTargetObjIdx].objectType == OBJ_None ||
+				 g_objectTable[(uint16_t)craft->warheadData[i].turretTargetObjIdx].genusId ==
+					 GENUS_Explosion)) {
+				craft->warheadData[i].turretTargetObjIdx = -1;
+				g_players[playerIdx].turretAutoFireState = 0;
 			}
 		}
 	}
