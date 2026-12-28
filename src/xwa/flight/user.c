@@ -8280,13 +8280,12 @@ int Player_HandleCraftDestruction(unsigned int playerIdx) {
 
 // FUNCTION: XWA 0x508020
 void Player_HandleReportInCommand(int playerIdx, int targetObjIdx) {
-	int activeObjIdx;
 	CraftData* craft;
-	uint8_t mapCameraState;
+	int activeObjIdx;
+	unsigned int otherPlayerIdx;
 
-	mapCameraState = g_players[playerIdx].mapCameraState;
 	craft = NULL;
-	if (mapCameraState) {
+	if (g_players[playerIdx].mapCameraState) {
 		activeObjIdx = g_players[playerIdx].altViewObjectIdx;
 	} else {
 		activeObjIdx = g_players[playerIdx].objectIndex;
@@ -8296,7 +8295,7 @@ void Player_HandleReportInCommand(int playerIdx, int targetObjIdx) {
 		craft = g_objectTable[activeObjIdx].mobj->pCraft;
 	}
 
-	if (!mapCameraState && (craft == NULL || (craft->workingSubsystems & 0x200u) == 0)) {
+	if (!g_players[playerIdx].mapCameraState && (craft == NULL || (craft->workingSubsystems & 0x200u) == 0)) {
 		g_msgArgTable[0] = MSG_COMMUNICATIONS;
 		g_msgArgTable[1] = MSG_DAMAGED;
 		msg_emitInFlightMessage(MSG_SYSTEMCOND, playerIdx);
@@ -8304,64 +8303,42 @@ void Player_HandleReportInCommand(int playerIdx, int targetObjIdx) {
 	}
 
 	if (targetObjIdx == 0xffff) {
-		uint16_t currentTargetObjIdx;
-
-		currentTargetObjIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
-		if (currentTargetObjIdx != 0xffffu && currentTargetObjIdx >= g_activeRegionObjectSlotStart &&
-			currentTargetObjIdx < g_activeRegionCraftObjectSlotEnd) {
-			if (!Object_IsHostileToTeam(currentTargetObjIdx, (uint16_t)g_players[playerIdx].playerIff)) {
-				if (g_objectTable[currentTargetObjIdx].playerOwnerIdx == -1) {
-					AiController* aiController;
-					CraftData* reportCraft;
-					uint16_t reportMessageId;
-					uint16_t reportObjIdx;
-
-					g_curCraft = g_objectTable[currentTargetObjIdx].mobj->pCraft;
-					aiController = pai_GetEffectiveAIController(g_curCraft);
-					reportCraft = g_curCraft;
-					reportMessageId = g_planReportMessageIdByPlanId[aiController->pendingPlanId];
-					reportObjIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
-					msg_reportmessage(reportObjIdx, reportCraft, reportMessageId);
-					return;
-				} else {
-					unsigned int otherPlayerIdx;
-
-					for (otherPlayerIdx = 0; otherPlayerIdx < XWA_PLAYER_COUNT; ++otherPlayerIdx) {
-						if ((int)otherPlayerIdx != playerIdx &&
-							g_players[otherPlayerIdx].connectedFlag == 1 &&
-							g_players[otherPlayerIdx].playerIff == g_players[playerIdx].playerIff &&
-							g_players[otherPlayerIdx].objectIndex ==
-								(uint16_t)g_players[playerIdx].currentTargetObjectIdx &&
-							(int)otherPlayerIdx == g_localPlayer) {
-							fsfx_PlaySound(SFX_REPORT_REQUEST, 0xffffu, (unsigned int)g_localPlayer);
-							msg_addMessagePtr(0, NetSession_GetPlayerName(playerIdx));
-							msg_emitInFlightMessage(MSG_REPORT_IN, g_localPlayer);
-						}
+		if (g_players[playerIdx].currentTargetObjectIdx != 0xffff &&
+			g_players[playerIdx].currentTargetObjectIdx >= g_activeRegionObjectSlotStart &&
+			g_players[playerIdx].currentTargetObjectIdx < g_activeRegionCraftObjectSlotEnd &&
+			!Object_IsHostileToTeam(g_players[playerIdx].currentTargetObjectIdx,
+									(uint16_t)g_players[playerIdx].playerIff)) {
+			if (g_objectTable[g_players[playerIdx].currentTargetObjectIdx].playerOwnerIdx == -1) {
+				g_curCraft = g_objectTable[g_players[playerIdx].currentTargetObjectIdx].mobj->pCraft;
+				msg_reportmessage(
+					g_players[playerIdx].currentTargetObjectIdx, g_curCraft,
+					g_planReportMessageIdByPlanId[pai_GetEffectiveAIController(g_curCraft)->pendingPlanId]);
+			} else {
+				for (otherPlayerIdx = 0; otherPlayerIdx < XWA_PLAYER_COUNT; ++otherPlayerIdx) {
+					if (otherPlayerIdx != playerIdx && g_players[otherPlayerIdx].connectedFlag == 1 &&
+						g_players[otherPlayerIdx].playerIff == g_players[playerIdx].playerIff &&
+						g_players[otherPlayerIdx].objectIndex ==
+							g_players[playerIdx].currentTargetObjectIdx &&
+						otherPlayerIdx == g_localPlayer) {
+						fsfx_PlaySound(SFX_REPORT_REQUEST, 0xffffu, (unsigned int)g_localPlayer);
+						msg_addMessagePtr(0, NetSession_GetPlayerName(playerIdx));
+						msg_emitInFlightMessage(MSG_REPORT_IN, g_localPlayer);
 					}
 				}
 			}
 		}
 	} else {
-		ObjectRecord* targetObj;
-		int targetPlayerIdx;
-
-		targetObj = &g_objectTable[targetObjIdx];
-		targetPlayerIdx = targetObj->playerOwnerIdx;
-		if (targetPlayerIdx == -1) {
-			AiController* aiController;
-
-			g_curCraft = targetObj->mobj->pCraft;
-			aiController = pai_GetEffectiveAIController(g_curCraft);
-			msg_reportmessage(targetObjIdx, g_curCraft,
-							  g_planReportMessageIdByPlanId[aiController->pendingPlanId]);
+		if (g_objectTable[targetObjIdx].playerOwnerIdx == -1) {
+			g_curCraft = g_objectTable[targetObjIdx].mobj->pCraft;
+			msg_reportmessage(
+				targetObjIdx, g_curCraft,
+				g_planReportMessageIdByPlanId[pai_GetEffectiveAIController(g_curCraft)->pendingPlanId]);
 		} else {
-			unsigned int otherPlayerIdx;
-
 			for (otherPlayerIdx = 0; otherPlayerIdx < XWA_PLAYER_COUNT; ++otherPlayerIdx) {
-				if ((int)otherPlayerIdx != playerIdx && g_players[otherPlayerIdx].connectedFlag == 1 &&
+				if (otherPlayerIdx != playerIdx && g_players[otherPlayerIdx].connectedFlag == 1 &&
 					g_players[otherPlayerIdx].playerIff == g_players[playerIdx].playerIff &&
 					g_players[otherPlayerIdx].objectIndex == targetObjIdx &&
-					(int)otherPlayerIdx == g_localPlayer) {
+					otherPlayerIdx == g_localPlayer) {
 					fsfx_PlaySound(SFX_REPORT_REQUEST, 0xffffu, (unsigned int)g_localPlayer);
 					msg_addMessagePtr(0, NetSession_GetPlayerName(playerIdx));
 					msg_emitInFlightMessage(MSG_REPORT_IN, g_localPlayer);
