@@ -20,16 +20,18 @@
 // FUNCTION: XWA 0x4F81B0
 void FlightSync_QueuePredictedRemoteInputFrames(int predictedFrameDelta) {
 	int playerIdx;
+	FlightInputFrameRecord input;
 
 	if (g_asyncFlag) {
 		return;
 	}
 
+	memset(&input, 0, sizeof(input));
 	for (playerIdx = 0; playerIdx < XWA_INPUT_HISTORY_PLAYER_COUNT; ++playerIdx) {
 		int count;
+		InputFrame* frames;
 		InputFrame* lastFrame;
 		InputFrame* predictedFrame;
-		FlightInputFrameRecord input;
 
 		if (!g_players[playerIdx].connectedFlag || playerIdx == g_localPlayer) {
 			continue;
@@ -40,8 +42,8 @@ void FlightSync_QueuePredictedRemoteInputFrames(int predictedFrameDelta) {
 			continue;
 		}
 
-		lastFrame = &g_inputHistory[playerIdx][count - 1];
-		memset(&input, 0, sizeof(input));
+		frames = g_inputHistory[playerIdx];
+		lastFrame = &frames[count - 1];
 		input.axisX = lastFrame->input.axisX;
 		input.axisY = lastFrame->input.axisY;
 		input.axisR = lastFrame->input.axisR;
