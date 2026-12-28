@@ -3045,8 +3045,8 @@ char fsfx_ShouldSuppressFlightSfx(unsigned int sfxSlot, int playerIdx) {
 // FUNCTION: XWA 0x43BD20
 int fsfx_PlaySfxAtWorldPosition(unsigned int sfxSlot, float pitchScale, int worldX, int worldY, int worldZ,
 								int playerIdx) {
-	int volume;
-	int pan = 64;
+	unsigned int volume;
+	int pan;
 	int pitch;
 
 	if (fsfx_ShouldSuppressFlightSfx(sfxSlot, playerIdx)) {
@@ -3059,40 +3059,40 @@ int fsfx_PlaySfxAtWorldPosition(unsigned int sfxSlot, float pitchScale, int worl
 		return 0;
 	}
 
-	volume = (int)fsfx_ComputeDistanceVolume(worldX - g_players[g_localPlayer].viewState.savedTargetX,
-											 worldY - g_players[g_localPlayer].viewState.savedTargetY,
-											 worldZ - g_players[g_localPlayer].viewState.savedTargetZ,
-											 sfxSlot, (unsigned int*)&playerIdx);
+	pan = 64;
+	volume = fsfx_ComputeDistanceVolume(worldX - g_players[g_localPlayer].viewState.savedTargetX,
+										worldY - g_players[g_localPlayer].viewState.savedTargetY,
+										worldZ - g_players[g_localPlayer].viewState.savedTargetZ, sfxSlot,
+										(unsigned int*)&playerIdx);
 	if (volume != 0) {
 		pan = fsfx_ComputeSoftwarePan(worldX - g_players[g_localPlayer].viewState.savedTargetX,
 									  worldY - g_players[g_localPlayer].viewState.savedTargetY,
-									  worldZ - g_players[g_localPlayer].viewState.savedTargetZ,
-									  (unsigned int*)&volume);
-		if (volume != 0) {
-			if ((unsigned int)playerIdx >= 125u) {
-				playerIdx = 124;
+									  worldZ - g_players[g_localPlayer].viewState.savedTargetZ, &volume);
+	}
+	if (volume != 0) {
+		if ((unsigned int)playerIdx >= 125u) {
+			playerIdx = 124;
 #ifdef XWA_MODERN
-			} else if (g_sound3DEnabled) {
-				/* The distance priority of fsfx_ComputeDistanceVolume. */
+		} else if (g_sound3DEnabled) {
+			/* The distance priority of fsfx_ComputeDistanceVolume. */
 #endif
-			} else {
-				playerIdx = volume;
-			}
-
-			if (sfxSlot >= 101u && sfxSlot <= 114u) {
-				if (Sound_CountPlayingInstances(g_sfxIds[sfxSlot]) != 0) {
-					return 0;
-				}
-			}
-
-			if (g_gameConfig.sfxQuality) {
-				pitch = (int)(pitchScale * g_fsfxHighQualityPitchFrequency);
-			} else {
-				pitch = (int)(pitchScale * g_fsfxLowQualityPitchFrequency);
-			}
-			Sound_QueueEffectAtWorldPosition(g_sfxIds[sfxSlot], 1, 0, playerIdx, volume, pan, pitch, worldX,
-											 worldY, worldZ);
+		} else {
+			playerIdx = (int)volume;
 		}
+
+		if (sfxSlot >= 101u && sfxSlot <= 114u) {
+			if (Sound_CountPlayingInstances(g_sfxIds[sfxSlot]) != 0) {
+				return 0;
+			}
+		}
+
+		if (g_gameConfig.sfxQuality) {
+			pitch = (int)(pitchScale * g_fsfxHighQualityPitchFrequency);
+		} else {
+			pitch = (int)(pitchScale * g_fsfxLowQualityPitchFrequency);
+		}
+		Sound_QueueEffectAtWorldPosition(g_sfxIds[sfxSlot], 1, 0, playerIdx, (int)volume, pan, pitch, worldX,
+										 worldY, worldZ);
 	}
 	return 1;
 }
