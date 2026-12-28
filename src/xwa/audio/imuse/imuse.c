@@ -144,22 +144,30 @@ static int ImMcmpBlockCmp(const void* key, const void* elem) {
 
 // FUNCTION: XWA 0x588B7D
 int ImMcmpDecodedSize(const unsigned char* mcmp) {
-	const unsigned char* block;
-	uint16_t blockCount;
+	int16_t blockCount;
 	int totalSize;
 
-	if (memcmp(mcmp, "MCMP", 4u)) {
-		return 0;
+	if (!memcmp(mcmp, "MCMP", 4u)) {
+#ifndef XWA_MODERN
+		blockCount =
+			(int16_t)(((*(const uint16_t*)(mcmp + 4) & 0xff) << 8) | (*(const uint16_t*)(mcmp + 4) >> 8));
+#else
+		blockCount = (int16_t)ImReadBE16(mcmp + 4);
+#endif
+		totalSize = 0;
+		mcmp += 7;
+		while (blockCount--) {
+#ifndef XWA_MODERN
+			totalSize += (*(const unsigned int*)mcmp >> 24) | ((*(const unsigned int*)mcmp >> 8) & 0xff00) |
+						 ((*(const unsigned int*)mcmp & 0xff00) << 8) | (*(const unsigned int*)mcmp << 24);
+#else
+			totalSize += ImReadBE32(mcmp);
+#endif
+			mcmp += 9;
+		}
+		return totalSize;
 	}
-
-	blockCount = (uint16_t)ImReadBE16(mcmp + 4);
-	totalSize = 0;
-	block = mcmp + 7;
-	while (blockCount--) {
-		totalSize += ImReadBE32(block);
-		block += 9;
-	}
-	return totalSize;
+	return 0;
 }
 
 // FUNCTION: XWA 0x588C36
