@@ -235,6 +235,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/config/modern_camera_options.c
     src/xwa_runtime/config/modern_camera_shake_options.c
     src/xwa_runtime/config/modern_input_options.c
+    src/xwa_runtime/config/modern_mission_skip_options.c
     src/xwa_runtime/config/modern_options_menu.c
     src/xwa_runtime/config/modern_pilot_profiles_screen.c
     src/xwa_runtime/config/modern_video_options.c

@@ -8,6 +8,7 @@
 #include "xwa_runtime/config/modern_audio_options.h"
 #include "xwa_runtime/config/modern_camera_options.h"
 #include "xwa_runtime/config/modern_camera_shake_options.h"
+#include "xwa_runtime/config/modern_mission_skip_options.h"
 #include "xwa_runtime/config/modern_speed_effect_options.h"
 #include "xwa_runtime/config/modern_sun_options.h"
 #include "xwa_runtime/config/modern_target_readout_options.h"
@@ -327,6 +328,7 @@ static int host_config_option_sections(const AeronConfigFile* config, int requir
 		XwaModernAudioOptions_Section(),       XwaModernCameraOptions_Section(),
 		XwaModernCameraShakeOptions_Section(), XwaModernSunOptions_Section(),
 		XwaModernSpeedEffectOptions_Section(), XwaModernTargetReadoutOptions_Section(),
+		XwaModernMissionSkipOptions_Section(),
 	};
 
 	for (size_t i = 0; i < sizeof sections / sizeof sections[0]; ++i) {

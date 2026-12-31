@@ -523,6 +523,12 @@ audio:
   speaker_layout: stereo
   # Distant sounds lose their high frequencies, as through air.
   distance_filter: true
+# After a failed Tour of Duty mission, the Skip This Mission button of the
+# debriefing skips the mission. The General page of the datapad's options
+# changes this setting.
+unlimited_mission_skips:
+  # Off gives each pilot 3 skips, as in the original game.
+  enabled: true
 # The camera lag and tilt, the cockpit sway and the HUD in the exterior view.
 # A mod can change these values. The options only offer Enhanced Camera,
 # which sets `enabled`.

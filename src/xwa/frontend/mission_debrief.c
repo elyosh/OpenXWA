@@ -3,6 +3,7 @@
 #include "xwa/frontend/mission_debrief.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/compat/crt_random.h"
+#include "xwa_runtime/config/modern_mission_skip_options.h"
 #include "xwa_runtime/frontend/awards.h"
 #include "xwa_runtime/frontend/concourse_layout.h"
 #include "xwa_runtime/frontend/modal_dialogs.h"
@@ -274,7 +275,11 @@ int MissionDebrief_Update(int frameCounter) {
 #endif
 		g_frontendRightBarAnimState = 0;
 		if (g_pilotData.campaignMode) {
+#ifdef XWA_MODERN
+			if ((g_pilotData.skipMissionsRemaining || XwaModernMissionSkipOptions_Unlimited()) &&
+#else
 			if (g_pilotData.skipMissionsRemaining &&
+#endif
 				g_frontendMission->header.missionType != XWA_MISSION_TYPE_FAMILY_CAMPAIGN &&
 				!g_pilotData.teamsStatistics[g_pilotData.team].isMissionCompleted &&
 				((unsigned int)g_currentMissionId < 0x31 || (unsigned int)g_currentMissionId > 0x34)) {
@@ -660,7 +665,17 @@ int MissionDebrief_Update(int frameCounter) {
 						memcpy(&g_pilotData, &g_pilotDataSnapshot, sizeof(g_pilotData));
 						g_pilotData.factionStatistics[1]
 							.stats.killsPerCraftPerMT[1][12 * g_currentMissionId + 29] = saved;
+#ifdef XWA_MODERN
+						/* Unlimited skips don't use up the pilot's 3 skips. The count can
+						   already be 0 here, when the player turns the option off while
+						   the button is shown. */
+						if (!XwaModernMissionSkipOptions_Unlimited() &&
+							g_pilotData.skipMissionsRemaining > 0) {
+							--g_pilotData.skipMissionsRemaining;
+						}
+#else
 						--g_pilotData.skipMissionsRemaining;
+#endif
 						g_pilotData.tourOfDutyMissions[g_currentMissionId].completedCount = 2;
 #ifdef XWA_MODERN
 						if (!XwaMovieTask_PlayMissionCutscenes(0, 1)) {

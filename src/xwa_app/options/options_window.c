@@ -97,7 +97,7 @@ static bool XwaOptionsWindow_FlushApplied(char* error, size_t capacity) {
 		!XwaModernAudioOptions_FlushWithError(error, capacity))
 		return false;
 	if (!XwaOptionSection_FlushAll()) {
-		snprintf(error, capacity, "Could not save the camera and HUD switches. See the log for details.");
+		snprintf(error, capacity, "Could not save all the On/Off options. See the log for details.");
 		return false;
 	}
 	return true;

@@ -45,6 +45,8 @@
 #include "xwa_runtime/config/game_config_load.h"
 #include "xwa_runtime/config/modern_audio_options.h"
 #include "xwa_runtime/config/modern_input_options.h"
+#include "xwa_runtime/config/modern_mission_skip_options.h"
+#include "xwa_runtime/config/modern_options_menu.h"
 #include "xwa_runtime/config/modern_pilot_profiles_screen.h"
 #include "xwa_runtime/config/modern_video_options.h"
 #include "xwa_runtime/config/option_section.h"
@@ -522,23 +524,41 @@ int Config_GeneralOptionsScreen(void) {
 	int buttonPressed;
 	unsigned int titleWidth;
 	FrontendRect rect;
+#ifdef XWA_MODERN
+	/* The Tour of Duty options have one more row, for the mission skips. The
+	   page starts higher, so that this row fits. */
+	const int tourOptions = !g_configRestrictedOptionsModalActive || g_pilotData.campaignMode;
+	const int rowCount = tourOptions ? 19 : 18;
+#endif
 
 	rowIndex = 0;
 	restoreDefaults = 0;
+#ifdef XWA_MODERN
+	y = tourOptions ? 30 : 40;
+#else
 	y = 40;
+#endif
 	keyState = (char)Config_GetMenuNavKey();
 	if (keyState == CONFIG_KEY_VK_UP) {
 		FrontendSound_PlayUISound("configsound", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
 		Keyboard_FlushCharBuffer();
 		keyState = 0;
 		if (--g_menuCursorRow < 0) {
+#ifdef XWA_MODERN
+			g_menuCursorRow = rowCount - 1;
+#else
 			g_menuCursorRow = 17;
+#endif
 		}
 	} else if (keyState == CONFIG_KEY_VK_DOWN) {
 		FrontendSound_PlayUISound("configsound", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
 		Keyboard_FlushCharBuffer();
 		keyState = 0;
+#ifdef XWA_MODERN
+		if (++g_menuCursorRow >= rowCount) {
+#else
 		if (++g_menuCursorRow >= 18) {
+#endif
 			g_menuCursorRow = 0;
 		}
 	}
@@ -559,6 +579,28 @@ int Config_GeneralOptionsScreen(void) {
 							   &y, &rowIndex, &keyState, 35);
 		Config_DrawOptionCycle(&g_gameConfig.tourUnlimitedAmmo, STR_GAME_TOUR_UNLIMITED_AMMO, STR_CONFIG_NO,
 							   2, &y, &rowIndex, &keyState, 36);
+#ifdef XWA_MODERN
+		{
+			/* Saved in config.yaml when the datapad closes. */
+			const char* const values[] = { FrontendString_Get(STR_CONFIG_NO),
+										   FrontendString_Get(STR_CONFIG_YES) };
+			uint8_t unlimitedSkips = (uint8_t)XwaModernMissionSkipOptions_Unlimited();
+			XwaModernOptionsMenu menu = {
+				.center_x = g_configMenuCenterX,
+				.y = y,
+				.row = rowIndex,
+				.cursor_row = g_menuCursorRow,
+				.key = keyState,
+			};
+			if (XwaModernOptionsMenu_DrawCycleU8(&menu, &unlimitedSkips, "Tour Unlimited Mission Skips",
+												 values, 2, 37, 0)) {
+				XwaOptionSection_SetEnabled(XwaModernMissionSkipOptions_Section(), unlimitedSkips);
+			}
+			y = menu.y;
+			rowIndex = menu.row;
+			keyState = menu.key;
+		}
+#endif
 	} else {
 		Config_DrawOptionCycle(&g_gameConfig.difficulty, STR_DIFFICULTY, STR_EASY, 3, &y, &rowIndex,
 							   &keyState, 20);
@@ -662,6 +704,9 @@ int Config_GeneralOptionsScreen(void) {
 			g_gameConfig.tourCollisions = 1;
 			g_gameConfig.tourUnlimitedAmmo = 0;
 			g_gameConfig.tourInvulnerable = 0;
+#ifdef XWA_MODERN
+			XwaOptionSection_SetEnabled(XwaModernMissionSkipOptions_Section(), 1);
+#endif
 			strcpy(g_gameConfig.taunt1, FrontendString_Get(STR_TAUNT1));
 			strcpy(g_gameConfig.taunt2, FrontendString_Get(STR_TAUNT2));
 			strcpy(g_gameConfig.taunt3, FrontendString_Get(STR_TAUNT3));
