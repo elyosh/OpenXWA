@@ -605,6 +605,8 @@ extern "C" void XwaRemasterDebugTools_EnvironmentRows(void* user) {
 			ImGui::Text("Lights of the hidden backdrops: %s",
 						backdrops->remove_hidden_lights ? "removed, except suns" : "kept");
 			ImGui::Text("Backdrop lights other than suns: x %.2f", (double)backdrops->light_scale);
+			ImGui::Text("Suns: %s", backdrops->replace_suns ? "the environment's" : "the mission's");
+			ImGui::Text("Captured lighting: %s", backdrops->own_cubes ? "not used" : "used");
 		}
 	}
 

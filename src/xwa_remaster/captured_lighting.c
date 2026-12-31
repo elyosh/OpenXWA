@@ -102,6 +102,14 @@ static uint64_t cl_signature(const XwaSnapshot* snap, const XwaEnvironmentSelect
 	return hash;
 }
 
+/* Returns 1 when the region's environment has neither a sky nor cubes. The
+ * region then needs captured lighting, like a region without an environment. */
+static int cl_environment_has_no_cubes(const XwaEnvironmentSelection* selection) {
+	const AeronPreparedEnvironment* environment = selection->prepared;
+	return selection->mode == XWA_ENV_MODE_AUTHORED && environment && !environment->radiance &&
+		   !environment->diffuse && !environment->specular;
+}
+
 static int cl_applies(const XwaSnapshot* snap, const XwaEnvironmentSelection* selection) {
 	if (!g.options.enabled || !snap || !selection || snap->scene_kind != XWA_SCENE_FLIGHT ||
 		!snap->flight_camera_valid) {
@@ -112,7 +120,8 @@ static int cl_applies(const XwaSnapshot* snap, const XwaEnvironmentSelection* se
 		cam->map_mode) {
 		return 0;
 	}
-	return selection->mode == XWA_ENV_MODE_CLASSIC || XwaRemasterEnvironment_KeepsBackdrops(selection);
+	return selection->mode == XWA_ENV_MODE_CLASSIC || cl_environment_has_no_cubes(selection) ||
+		   XwaRemasterEnvironment_KeepsBackdrops(selection);
 }
 
 /* Returns whether the region draws a backdrop that is not a sun. Without
@@ -276,7 +285,7 @@ int XwaRemasterCapturedLighting_Environment(const XwaSnapshot* snap, const XwaEn
 	} else {
 		out->diffuse_strength = g.options.diffuse_strength;
 		out->specular_strength = g.options.specular_strength;
-		if (ambient_fill && g.options.has_ambient_fill) {
+		if (ambient_fill && g.options.has_ambient_fill && selection->mode == XWA_ENV_MODE_CLASSIC) {
 			*ambient_fill = g.options.ambient_fill;
 		}
 	}

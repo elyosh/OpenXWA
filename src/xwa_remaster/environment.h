@@ -92,6 +92,13 @@ typedef struct XwaEnvironmentBackdropRule {
 	/* Set by hidden_backdrop_lights: remove. Hidden backdrops that are not
 	 * suns then make no light. */
 	bool remove_hidden_lights;
+	/* Set by `backdrop_suns: replace`. The environment's directional lights
+	 * then replace the mission's suns, with their light and their flares. */
+	bool replace_suns;
+	/* Set by `captured_lighting: false`. The environment's own diffuse and
+	 * specular cubes then light the models, even when the region shows
+	 * backdrops. */
+	bool own_cubes;
 	/* backdrop_light_scale: multiplies the linear light of backdrops that are
 	 * not suns. 1 unless set. */
 	float light_scale;

@@ -80,9 +80,9 @@ to 256 environments.
 | `intensity` | Required. Multiplies the sky, the overlay and the two lighting cubes. 0 to 1000. See [Light units](#light-units). |
 | `radiance` | The sky: a cube image that the game draws behind everything. Without it, the region keeps the game's starfield and backdrops. |
 | `diffuse` | The cube that gives the soft light that the sky casts on models. |
-| `diffuse_strength` | Multiplies the light of `diffuse`. 0 to 4. Give it with `diffuse`, and only with it. |
+| `diffuse_strength` | Multiplies the light of `diffuse`. 0 to 100. Give it with `diffuse`, and only with it. |
 | `specular` | The cube that models reflect. It needs `diffuse`. |
-| `specular_strength` | Multiplies the reflections of `specular`. 0 to 4. Give it with `specular`, and only with it. |
+| `specular_strength` | Multiplies the reflections of `specular`. 0 to 100. Give it with `specular`, and only with it. |
 | `ambient_fill` | The least soft light that models get, `[r, g, b]` radiance in W/m²/sr, 0 to 1000 each. Where the `diffuse` cube gives less light than this, the game adds some of the fill until the light is as bright as the fill. Where the cube is brighter, the fill does nothing. `intensity` doesn't scale it. The default is `[0, 0, 0]`. |
 | `rotation_degrees` | Turns the sky and its suns, `[yaw, pitch, roll]`. The default is `[0, 0, 0]`. See [Directions](#directions). |
 | `directional_lights` | The suns, up to four. See [Suns](#suns). It is required with `radiance`. Use `[]` for a sky without suns. |
@@ -97,9 +97,10 @@ While a region uses an environment:
 
 - The environment's `ambient_fill` replaces the game's ambient light. The
   region has no other ambient light, so set a fill unless the cubes give
-  enough light everywhere. Without a `diffuse` cube, the fill is all of the
-  ambient light.
-- The `diffuse` and `specular` cubes light the models.
+  enough light everywhere.
+- The `diffuse` and `specular` cubes light the models. In an environment
+  with neither a sky nor cubes, the game makes this light from the starfield
+  and the backdrops, as it does in a region without an environment.
 - With `radiance`, the sky replaces the starfield, the backdrop images
   (planets, nebulae, suns), the lights that the backdrops give and their
   lens flares. The environment's suns take their place.
@@ -392,7 +393,7 @@ environment with a sky, the game also draws each sun in the sky.
 | `casts_shadows` | Required. `true` if the sun casts shadows. Only the primary sun can cast shadows. |
 | `angular_radius_degrees` | Required. The size of the sun's disc as seen from the scene, as a radius, 0.01 to 5. The real sun is about 0.27. A larger sun gives softer shadows. |
 | `lens_flare` | Required. `true` if the sun makes a lens flare. |
-| `visual` | How the game draws the sun in the sky: a disc or a sprite. Required in an environment with `radiance`. Without a sky, the sun is never drawn and `visual` can be left out. |
+| `visual` | How the game draws the sun in the sky: a disc, a sprite, or `none` for a sun that the sky image already shows. Required in an environment with `radiance`. Without a sky, the sun is never drawn and `visual` can be left out. |
 
 The primary sun is the main light. It is the only sun that can cast
 shadows, and the only one that can make the procedural lens flare. With no
@@ -441,6 +442,16 @@ visual:
 | `sprite_strength` | Required. Multiplies the image's values, 0 to 1000. `intensity` doesn't scale sprites. |
 
 The game adds the sprite to the sky, so its background must be black.
+
+### A sun in the sky image
+
+Use `visual: none` when the sky image already shows the sun. The game
+doesn't draw it again, but the sun still lights the models, casts shadows
+and makes a lens flare. Point `direction_cube` at the sun in the image.
+
+The `diffuse` and `specular` cubes must not contain this sun, or it lights
+the models twice. Bake them from a copy of the image without the sun, as
+in [Lighting only](#lighting-only).
 
 ### Lens flares
 
@@ -493,6 +504,8 @@ A region's value is one of:
 | `show_backdrops` | `all`, or a list of backdrop images to show, even when `hide_backdrops` hides them. Needs `backdrops: keep`. |
 | `hidden_backdrop_lights` | `keep` or `remove`, for the lights of hidden backdrops. Needs `backdrops: keep`. The default is `keep`. |
 | `backdrop_light_scale` | Multiplies the light of the backdrops that aren't suns, 0 to 4. Needs `backdrops: keep`. The default is 1. |
+| `backdrop_suns` | `keep` or `replace`. With `replace`, the environment's suns replace the mission's suns. Needs `backdrops: keep`. The default is `keep`. |
+| `captured_lighting` | `false` to always take the soft light and the reflections from the environment's own cubes. Needs `backdrops: keep`. The default is `true`. |
 | `fog` | Replaces the environment's fog in this region, with the keys of [Fog](#fog), or `none` for no fog. `color: sky` needs the environment's `specular`. |
 
 `xwa.default` can also be a map with these keys.
@@ -508,11 +521,17 @@ With `keep`:
 
 - The environment's suns aren't drawn, and its `directional_lights` aren't
   used. The backdrops keep their lights and their lens flares.
+- With `backdrop_suns: replace`, the environment's suns replace the
+  mission's suns, with their lights and their lens flares. The other
+  backdrops keep their lights. Use it when the sky has its own sun.
 - The game makes the diffuse and specular lighting from the sky and the
   backdrops that it shows, so that planets and nebulae light the ships.
   The environment's `diffuse_strength` and `specular_strength` scale it.
   When the region shows no backdrop other than suns, the game uses the
   environment's own cubes.
+- With `captured_lighting: false`, the game always uses the environment's
+  own cubes. Use it when they are better than what the game can make from
+  the sky image, for example when you baked them from an HDR version of it.
 - `hide_backdrops` hides backdrop images, and `show_backdrops` shows them
   again. An image is hidden when `hide_backdrops` lists it or is `all`,
   unless `show_backdrops` lists it or is `all`.
@@ -589,8 +608,10 @@ right kind: a cube for the sky, the lighting cubes and the overlay, and a
   surfaces reflect its sharp levels, and rough surfaces its blurred ones.
 - The **overlay** has transparency, so it is an 8-bit image with alpha.
 
-The sky must not show the suns. The game draws each sun from its
-`visual`, and a sun left in the image would light the models twice.
+The lighting cubes must not contain the suns, or they light the models
+twice. The sky must not show them either, because the game draws them. The
+only exception is a sun with [`visual: none`](#a-sun-in-the-sky-image),
+which the game doesn't draw.
 
 ## Making the images
 

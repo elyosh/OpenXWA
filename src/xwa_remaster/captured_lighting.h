@@ -5,13 +5,17 @@
  * Captured lighting builds a diffuse cube and a specular cube on the GPU
  * from what the region shows around the player.
  *
- * It applies in ordinary flight, in a region without an environment and in
- * a region whose sky keeps the mission's backdrops (`backdrops: keep`). It
- * does not apply in the hangar, in Death Star mode, in hyperspace or on the
- * map. The cubes show the sky and every backdrop that is not a sun, minus
- * those the region's rules hide. The sky is the environment's sky without
- * its overlay, or the starfield. Suns are left out because they
- * already light ships as directional lights.
+ * It applies in ordinary flight, in these regions:
+ *   - regions without an environment;
+ *   - regions whose environment has neither a sky nor cubes;
+ *   - regions whose sky keeps the mission's backdrops (`backdrops: keep`).
+ *     With `captured_lighting: false`, the cubes are still built, but only
+ *     the hyperspace warp uses them.
+ * It does not apply in the hangar, in Death Star mode, in hyperspace or on
+ * the map. The cubes show the sky and every backdrop that is not a sun, minus
+ * those the region's rules hide. The sky is the environment's sky without its
+ * overlay, or the starfield. Suns are left out because they already light
+ * ships as directional lights.
  *
  * Each frame computes a signature of what the cubes would show: the
  * mission, the region, the sky, the hide and show rules, and each
@@ -43,7 +47,8 @@ typedef struct XwaRemasterCapturedLightingOptions {
 	int enabled;
 	int size;             /* capture and specular face size: 64, 128, 256 or 512 */
 	int specular_samples; /* GGX samples per texel: 1 to 1024 */
-	/* These strengths apply in regions without an environment. */
+	/* These strengths don't apply to a sky with `backdrops: keep`, which has
+	 * its own. */
 	float diffuse_strength;
 	float specular_strength;
 	/* When set, ambient_fill replaces the game's ambient in regions without
@@ -65,7 +70,9 @@ void XwaRemasterCapturedLighting_Update(AeronCommandBuffer* cmd, const XwaSnapsh
 /* Gets the cubes to bind this frame, with their strengths and world-to-cube
  * matrix. Returns 0 when captured lighting does not apply, or when there are
  * no cubes for the frame's signature. `ambient_fill` gets the configured
- * fill in a region without an environment, or NULL to keep the ambient. */
+ * fill in a region without an environment, or NULL to keep the ambient. This
+ * also returns 1 with `captured_lighting: false`, so the caller must check
+ * that the region wants the cubes. */
 int XwaRemasterCapturedLighting_Environment(const XwaSnapshot* snap, const XwaEnvironmentSelection* selection,
 											AeronScenePbrEnvironment* out, const float** ambient_fill);
 

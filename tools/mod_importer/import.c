@@ -41,6 +41,7 @@
 #include "xwau_game_files.h"
 #include "xwau_gunner_seats.h"
 #include "xwau_hangars.h"
+#include "xwau_hdr_cube.h"
 #include "xwau_library.h"
 #include "xwau_mission_files.h"
 #include "xwau_missions.h"
@@ -1160,12 +1161,40 @@ static int sky_face_size(int source_size) {
 	return size;
 }
 
-/* Computes the hash of a sky or overlay's inputs: its six face files, its
- * kind, its environment name and SKY_BAKE_VERSION. Returns false when the
- * faces aren't found. */
-static bool sky_inputs(char* const fields[4], ImportHash* out) {
+/* Each line of the skybox list (xwau_skyboxes.h) has one of these kinds.
+ * kSkyKinds has the names used in the list, and the files that each kind makes. */
+typedef enum SkyKind { SKY_KIND_SKY, SKY_KIND_HDR_SKY, SKY_KIND_HDR_LIGHT, SKY_KIND_OVERLAY } SkyKind;
+
+static const struct {
+	const char* name;
+	const char* files[3];
+} kSkyKinds[] = {
+	[SKY_KIND_SKY] = { "sky", { "sky.ktx2", "diffuse.ktx2", "specular.ktx2" } },
+	[SKY_KIND_HDR_SKY] = { "hdr_sky", { "sky.ktx2" } },
+	[SKY_KIND_HDR_LIGHT] = { "hdr_light", { "diffuse.ktx2", "specular.ktx2" } },
+	[SKY_KIND_OVERLAY] = { "overlay", { "overlay.ktx2" } },
+};
+
+static bool sky_kind(const char* name, SkyKind* out) {
+	for (size_t i = 0; i < sizeof kSkyKinds / sizeof kSkyKinds[0]; ++i) {
+		if (strcmp(name, kSkyKinds[i].name) == 0) {
+			*out = (SkyKind)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+/* Hashes everything that changes the result of a line of the skybox list: its
+ * image files, its kind, the environment name and SKY_BAKE_VERSION. Returns
+ * false when the files aren't found. */
+static bool sky_inputs(SkyKind kind, char* const fields[4], ImportHash* out) {
 	char paths[6][XWAU_CUBE_FACE_PATH_MAX];
-	ImportHasher* hasher = XwauCubeFaces_Find(fields[1], paths) ? ImportHasher_Create() : NULL;
+	const int count = kind == SKY_KIND_HDR_LIGHT ? 1 : 6;
+	const bool found = kind == SKY_KIND_HDR_LIGHT
+						   ? XwauHdrCube_LightPath(fields[1], paths[0], sizeof paths[0])
+						   : XwauCubeFaces_Find(fields[1], paths);
+	ImportHasher* hasher = found ? ImportHasher_Create() : NULL;
 	if (!hasher)
 		return false;
 	const uint32_t numbers[] = { SKY_BAKE_VERSION, SKY_MAX_FACE_SIZE };
@@ -1173,7 +1202,7 @@ static bool sky_inputs(char* const fields[4], ImportHash* out) {
 	ImportHasher_AddText(hasher, fields[0]);
 	ImportHasher_AddText(hasher, fields[2]);
 	bool ok = true;
-	for (int i = 0; ok && i < 6; ++i)
+	for (int i = 0; ok && i < count; ++i)
 		ok = ImportHasher_AddFile(hasher, paths[i]);
 	const ImportHash hash = ImportHasher_Finish(hasher);
 	if (ok)
@@ -1181,20 +1210,17 @@ static bool sky_inputs(char* const fields[4], ImportHash* out) {
 	return ok;
 }
 
-/* Records the files of a sky or overlay converted into the mod's texture
- * folder `folder`, for the next import to reuse. */
+/* Records the files that a line of the skybox list made in the mod's texture
+ * folder `folder`, so that the next import can reuse them. */
 static void record_sky(ImportContext* ctx, const char* step, ImportHash inputs, const char* folder,
-					   bool is_overlay) {
-	static const char* const sky_files[] = { "sky.ktx2", "diffuse.ktx2", "specular.ktx2" };
-	static const char* const overlay_files[] = { "overlay.ktx2" };
-	const char* const* names = is_overlay ? overlay_files : sky_files;
-	const size_t count = is_overlay ? 1 : 3;
+					   SkyKind kind) {
 	char rel[3][IMPORT_PATH_CAP];
 	const char* files[3];
-	for (size_t i = 0; i < count; ++i) {
-		if (!PathFormat(rel[i], sizeof rel[i], "%s/%s", folder, names[i]))
+	size_t count = 0;
+	for (; count < 3 && kSkyKinds[kind].files[count]; ++count) {
+		if (!PathFormat(rel[count], sizeof rel[count], "%s/%s", folder, kSkyKinds[kind].files[count]))
 			return;
-		files[i] = rel[i];
+		files[count] = rel[count];
 	}
 	ImportReuse_Record(ctx, step, inputs, files, count, NULL);
 }
@@ -1242,10 +1268,73 @@ static bool blur_sky_on_gpu(void* context, EnvCube* out, const EnvCube* src, uns
 	return sky_gpu_result(gpu, envmap_gpu_ggx_prefilter(&gpu->envmap, out, src, count, samples, gpu->jobs));
 }
 
-/* Converts each sky and overlay folder of the skybox list. Each line is
- * "sky" or "overlay", the source folder, the environment name ("-" for an
- * overlay) and the texture folder in the mod folder, separated by tabs.
- * Returns false when the GPU fails. */
+/* Bakes one line of the skybox list into the folder `textures`. An overlay
+ * doesn't need `gpu` to be open. */
+static bool bake_sky(SkyKind kind, char* const fields[4], const char* textures, SkyGpu* gpu) {
+	char out[3][IMPORT_PATH_CAP] = { "", "", "" };
+	for (size_t i = 0; i < 3 && kSkyKinds[kind].files[i]; ++i)
+		if (!PathFormat(out[i], sizeof out[i], "%s/%s", textures, kSkyKinds[kind].files[i]))
+			return false;
+	EnvBakeOptions bake;
+	EnvBake_DefaultOptions(&bake);
+	CubeFacePixels pixels = { .name = fields[1] };
+	XwauCubeFaces faces = { 0 };
+	XwauHdrLight light = { 0 };
+	char err[1400];
+	const bool read = kind == SKY_KIND_HDR_LIGHT ? XwauHdrCube_ReadLight(fields[1], &light, err, sizeof err)
+												 : XwauCubeFaces_Read(fields[1], &faces, err, sizeof err);
+	if (!read) {
+		ToolLog_Write(TOOL_LOG_ERROR, "%s", err);
+		return false;
+	}
+	pixels.size = kind == SKY_KIND_HDR_LIGHT ? light.size : faces.size;
+	for (int i = 0; i < 6; ++i) {
+		pixels.rgba[i] = faces.rgba[i];
+		pixels.rgb[i] = light.rgb[i];
+	}
+	bake.face_pixels = &pixels;
+	switch (kind) {
+		case SKY_KIND_SKY:
+			bake.name = fields[2];
+			bake.radiance_size = sky_face_size(pixels.size);
+			bake.radiance_out = out[0];
+			bake.diffuse_out = out[1];
+			bake.specular_out = out[2];
+			break;
+		case SKY_KIND_HDR_SKY:
+			bake.name = fields[2];
+			bake.radiance_size = sky_face_size(pixels.size);
+			bake.radiance_out = out[0];
+			break;
+		case SKY_KIND_HDR_LIGHT:
+			bake.name = "hdr_light";
+			if (bake.specular_size > light.size)
+				bake.specular_size = light.size;
+			bake.diffuse_out = out[0];
+			bake.specular_out = out[1];
+			break;
+		case SKY_KIND_OVERLAY:
+			bake.radiance_size = sky_face_size(pixels.size);
+			bake.overlay_out = out[0];
+			break;
+	}
+	EnvBakeResult result;
+	if (kind == SKY_KIND_OVERLAY) {
+		result = EnvBake_Overlay(&bake);
+	} else {
+		bake.jobs = gpu->jobs;
+		if (gpu->encoder)
+			bake.bc6h_encoder = (EnvBakeBc6hEncoder) { encode_sky_on_gpu, gpu, BCN_GPU_MIN_BLOCKS };
+		bake.prefilter = blur_sky_on_gpu;
+		bake.prefilter_context = gpu;
+		result = EnvBake_Sky(&bake);
+	}
+	XwauCubeFaces_Free(&faces);
+	XwauHdrCube_FreeLight(&light);
+	return result == ENV_BAKE_OK;
+}
+
+/* Converts each line of the skybox list. Returns false when the GPU fails. */
 static bool bake_skyboxes(ImportContext* ctx) {
 	char path[IMPORT_PATH_CAP];
 	size_t size = 0;
@@ -1270,65 +1359,34 @@ static bool bake_skyboxes(ImportContext* ctx) {
 			if (fields[i])
 				*fields[i]++ = '\0';
 		}
-		char textures[IMPORT_PATH_CAP], radiance[IMPORT_PATH_CAP], diffuse[IMPORT_PATH_CAP],
-			specular[IMPORT_PATH_CAP], overlay[IMPORT_PATH_CAP];
-		if (fields[3] && PathFormat(textures, sizeof textures, "%s/%s", ctx->options->mod, fields[3]) &&
-			PathFormat(radiance, sizeof radiance, "%s/sky.ktx2", textures) &&
-			PathFormat(diffuse, sizeof diffuse, "%s/diffuse.ktx2", textures) &&
-			PathFormat(specular, sizeof specular, "%s/specular.ktx2", textures) &&
-			PathFormat(overlay, sizeof overlay, "%s/overlay.ktx2", textures) && MakeDirs(textures)) {
-			const bool is_overlay = strcmp(fields[0], "overlay") == 0;
-			const char* folder = strrchr(fields[3], '/') ? strrchr(fields[3], '/') + 1 : fields[3];
+		char textures[IMPORT_PATH_CAP];
+		SkyKind kind;
+		if (fields[3] && sky_kind(fields[0], &kind) &&
+			PathFormat(textures, sizeof textures, "%s/%s", ctx->options->mod, fields[3]) &&
+			MakeDirs(textures)) {
 			char step[IMPORT_PATH_CAP];
 			ImportHash inputs;
 			const bool hashed =
-				PathFormat(step, sizeof step, "sky/%s", fields[3]) && sky_inputs(fields, &inputs);
+				PathFormat(step, sizeof step, "sky/%s", fields[3]) && sky_inputs(kind, fields, &inputs);
 			if (hashed && ImportReuse_Take(ctx, step, inputs, false)) {
 				reused++;
 				Import_Advance(ctx, 1, -1);
 				line = end ? end + 1 : NULL;
 				continue;
 			}
-			if (!is_overlay && !gpu_open && !(gpu_open = sky_gpu_open(ctx, &gpu)))
+			if (kind != SKY_KIND_OVERLAY && !gpu_open && !(gpu_open = sky_gpu_open(ctx, &gpu)))
 				break;
-			/* The bake reads the XWAU faces in its own face layout. */
-			XwauCubeFaces faces;
-			char err[512];
-			const bool read = XwauCubeFaces_Read(fields[1], &faces, err, sizeof err);
-			if (!read)
-				ToolLog_Write(TOOL_LOG_ERROR, "%s", err);
-			const CubeFacePixels pixels = { fields[1],
-											faces.size,
-											{ faces.rgba[0], faces.rgba[1], faces.rgba[2], faces.rgba[3],
-											  faces.rgba[4], faces.rgba[5] } };
-			EnvBakeOptions bake;
-			EnvBake_DefaultOptions(&bake);
-			bake.face_pixels = &pixels;
-			bake.radiance_size = sky_face_size(faces.size);
-			if (is_overlay) {
-				bake.overlay_out = overlay;
-			} else {
-				bake.name = fields[2];
-				bake.radiance_out = radiance;
-				bake.diffuse_out = diffuse;
-				bake.specular_out = specular;
-				bake.jobs = jobs;
-				if (gpu.encoder)
-					bake.bc6h_encoder = (EnvBakeBc6hEncoder) { encode_sky_on_gpu, &gpu, BCN_GPU_MIN_BLOCKS };
-				bake.prefilter = blur_sky_on_gpu;
-				bake.prefilter_context = &gpu;
-			}
-			if (read && (is_overlay ? EnvBake_Overlay(&bake) : EnvBake_Sky(&bake)) == ENV_BAKE_OK) {
+			if (bake_sky(kind, fields, textures, &gpu)) {
 				baked++;
 				if (hashed)
-					record_sky(ctx, step, inputs, fields[3], is_overlay);
-			} else
+					record_sky(ctx, step, inputs, fields[3], kind);
+			} else {
+				const char* folder = strrchr(fields[1], '/') ? strrchr(fields[1], '/') + 1 : fields[1];
 				Import_Failed(ctx,
-							  is_overlay ? "The overlay %s couldn't be converted."
-										 : "The skybox %s couldn't be converted.",
+							  kind == SKY_KIND_OVERLAY ? "The overlay %s couldn't be converted."
+													   : "The skybox %s couldn't be converted.",
 							  folder);
-			if (read)
-				XwauCubeFaces_Free(&faces);
+			}
 		} else if (line[0])
 			Import_Failed(ctx, "The skybox list has a line that can't be read: \"%s\"", line);
 		Import_Advance(ctx, 1, -1);
@@ -1343,10 +1401,10 @@ static bool bake_skyboxes(ImportContext* ctx) {
 	}
 	if (reused)
 		ToolLog_Write(TOOL_LOG_INFO,
-					  "Converted %d skybox and overlay folders, and reused %d from the previous import",
+					  "Converted %d skies, sky lights and overlays, and reused %d from the previous import",
 					  baked, reused);
 	else
-		ToolLog_Write(TOOL_LOG_INFO, "Converted %d skybox and overlay folders", baked);
+		ToolLog_Write(TOOL_LOG_INFO, "Converted %d skies, sky lights and overlays", baked);
 	return true;
 }
 

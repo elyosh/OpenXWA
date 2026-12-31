@@ -32,11 +32,11 @@ through.
 3. In `my-first-mod`, create `mod.yaml`:
 
    ```yaml
-   version: 11
+   version: 13
    name: "My first mod"
    ```
 
-   `version` is the mod format version. This OpenXWA reads version 11.
+   `version` is the mod format version. This OpenXWA reads version 13.
 
 4. In `my-first-mod`, create a folder named `text`, and in it a file named
    `strings.yaml`:

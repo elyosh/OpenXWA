@@ -4622,9 +4622,10 @@ static void fl_log_kept_backdrops(const XwaSnapshot* snap, XwaRemasterAssets* as
 		if (!XwaRemasterAssets_FlightModelImageId(assets, b->object_type, frame, &group, &image)) {
 			continue;
 		}
-		length +=
-			(size_t)snprintf(line + length, sizeof line - length, " %d-%d%s", group, image,
-							 XwaRemasterEnvironment_BackdropHidden(rule, group, image) ? " (hidden)" : "");
+		length += (size_t)snprintf(line + length, sizeof line - length, " %d-%d%s", group, image,
+								   rule->replace_suns && fl_backdrop_is_sun(b)                 ? " (replaced)"
+								   : XwaRemasterEnvironment_BackdropHidden(rule, group, image) ? " (hidden)"
+																							   : "");
 	}
 	Aeron_LogInfo("xwa.remaster", "environment: region %d keeps its backdrops:%s", region,
 				  line[0] ? line : " none");
@@ -8369,10 +8370,12 @@ typedef struct FlSceneLighting {
 	int shadow_allowed;
 	float shadow_angular_radius_degrees;
 	int environment_lights;
-	/* When `captured` is set, these captured lighting cubes
-	 * (captured_lighting.h) are bound in place of the environment's cubes. */
+	/* `captured` is set when the region has these captured lighting cubes
+	 * (captured_lighting.h). `captured_light` is set when they also light the
+	 * models. Otherwise only the hyperspace warp uses them. */
 	AeronScenePbrEnvironment captured_environment;
 	int captured;
+	int captured_light;
 } FlSceneLighting;
 
 static int fl_is_default_hangar_lighting(const XwaSnapshot* snap) {
@@ -8528,13 +8531,21 @@ static void fl_note_hyperspace_sky(const AeronPreparedEnvironment* sky_environme
 	}
 }
 
+static int fl_light_comes_from_sun(const XwaSnapshot* snap, const XwaRemasterDirLight* light) {
+	const int16_t source = light->source_backdrop_index;
+	return source >= 0 && (uint32_t)source < snap->backdrop_count &&
+		   fl_backdrop_is_sun(&snap->backdrops[source]);
+}
+
 /* Applies a region environment. Its fill replaces the ambient. If the
  * environment has directional lights (an environment with a sky always has
  * them), they replace the directional lights derived from backdrops, unless
  * the environment keeps the backdrops: then the recovered lights stay,
  * scaled by fl_scale_backdrop_lights, minus those
  * fl_remove_hidden_backdrop_lights leaves out, and the key light is chosen
- * from them as without an environment.
+ * from them as without an environment. With `backdrop_suns: replace`, the
+ * environment's lights replace the mission's suns, and the other recovered
+ * lights stay.
  * Recovered lights without a backdrop source are kept, because they are not
  * known to belong to the sky. The environment's declared primary light then
  * becomes the key light and the only shadow caster. An environment without
@@ -8543,25 +8554,33 @@ static void fl_apply_authored_lighting(const XwaSnapshot* snap, XwaRemasterAsset
 									   const AeronPreparedEnvironment* environment, FlSceneLighting* out) {
 	out->environment = environment;
 	fl_set_environment_ambient(out, environment);
-	if (fl_environment_keeps_backdrops()) {
+	const int keep_backdrops = fl_environment_keeps_backdrops();
+	if (keep_backdrops) {
 		fl_scale_backdrop_lights(snap, out);
 		if (s.environment.backdrops->remove_hidden_lights) {
 			fl_remove_hidden_backdrop_lights(snap, assets, out);
 		}
+		if (!s.environment.backdrops->replace_suns) {
+			return;
+		}
+	} else if (!environment->definition->has_directional_lights) {
 		return;
 	}
-	if (!environment->definition->has_directional_lights) {
-		return;
-	}
+	/* The lights are copied because out->lights can point to
+	 * out->authored_lights, which the loops below overwrite. */
+	XwaRemasterDirLight game_lights[XWA_SNAP_MAX_DIR_LIGHTS];
+	const uint32_t game_light_count = out->light_count;
+	memcpy(game_lights, out->lights, game_light_count * sizeof game_lights[0]);
 	uint32_t count = 0;
 	for (uint32_t i = 0; i < environment->light_count && count < XWA_SNAP_MAX_DIR_LIGHTS; i++) {
 		fl_environment_light_to_dir_light(&environment->lights[i], &out->authored_lights[count++]);
 	}
 	uint32_t kept = 0;
-	for (uint32_t i = 0; i < out->game_light_count && count < XWA_SNAP_MAX_DIR_LIGHTS; i++) {
-		if (out->game_lights[i].source_backdrop_object_type == 0) {
-			out->authored_lights[count++] = out->game_lights[i];
-			kept++;
+	for (uint32_t i = 0; i < game_light_count && count < XWA_SNAP_MAX_DIR_LIGHTS; i++) {
+		const int has_backdrop = game_lights[i].source_backdrop_object_type != 0;
+		if (!has_backdrop || (keep_backdrops && !fl_light_comes_from_sun(snap, &game_lights[i]))) {
+			out->authored_lights[count++] = game_lights[i];
+			kept += !has_backdrop;
 		}
 	}
 	/* In flight every recovered directional comes from a backdrop, so a kept
@@ -8580,6 +8599,10 @@ static void fl_apply_authored_lighting(const XwaSnapshot* snap, XwaRemasterAsset
 	}
 	out->lights = out->authored_lights;
 	out->light_count = count;
+	if (keep_backdrops && environment->primary_light_index < 0) {
+		/* key_index stays -1, so fl_key_light chooses among all the lights. */
+		return;
+	}
 	out->key_index = environment->primary_light_index;
 	const AeronEnvironmentLight* primary =
 		environment->primary_light_index >= 0 ? &environment->lights[environment->primary_light_index] : NULL;
@@ -8667,11 +8690,14 @@ static void fl_build_scene_lighting(const XwaSnapshot* snap, XwaRemasterAssets* 
 	if (s.environment.mode == XWA_ENV_MODE_AUTHORED && s.environment.prepared) {
 		fl_apply_authored_lighting(snap, assets, s.environment.prepared, out);
 	}
-	/* The captured cubes replace the cubes of an environment whose sky keeps
-	 * the backdrops, or add cubes to a region without an environment. */
+	/* In a region whose sky keeps the backdrops, the captured cubes replace
+	 * the environment's cubes, unless the region sets
+	 * `captured_lighting: false`. The other regions where captured lighting
+	 * applies have no cubes of their own. */
 	const float* fill = NULL;
 	if (XwaRemasterCapturedLighting_Environment(snap, &s.environment, &out->captured_environment, &fill)) {
 		out->captured = 1;
+		out->captured_light = !(fl_environment_keeps_backdrops() && s.environment.backdrops->own_cubes);
 		if (fill) {
 			fl_set_ambient_fill(out, fill);
 		}
@@ -8724,8 +8750,9 @@ static void fl_set_fog(const AeronPreparedEnvironment* environment, const FlScen
 	memset(&desc, 0, sizeof desc);
 	desc.visibility = fog->visibility_m * AERON_OPT_UNITS_PER_METER;
 	desc.color_from_sky = fog->color_from_sky;
-	desc.sky_radiance_scale =
-		lighting->captured ? 1.0f : environment->settings.intensity * XwaRemasterEnvironment_IntensityScale();
+	desc.sky_radiance_scale = lighting->captured_light
+								  ? 1.0f
+								  : environment->settings.intensity * XwaRemasterEnvironment_IntensityScale();
 	for (int channel = 0; channel < 3; channel++) {
 		desc.color[channel] = fog->color_linear[channel] * fog->intensity;
 	}
@@ -9540,22 +9567,26 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	 * the backdrop sun flares. With `backdrops: keep`, only the starfield
 	 * is replaced: the backdrops are drawn over the sky, minus the hidden
 	 * images, and keep their flares and lights, unless the region removes
-	 * the lights of hidden backdrops (fl_remove_hidden_backdrop_lights). An
-	 * environment without a sky keeps the starfield, the sprites and the
-	 * flares. */
+	 * the lights of hidden backdrops (fl_remove_hidden_backdrop_lights).
+	 * With `backdrop_suns: replace`, the environment's suns also replace the
+	 * mission's. An environment without a sky keeps the starfield, the
+	 * sprites and the flares. */
 	const AeronPreparedEnvironment* region_environment =
 		s.environment.mode == XWA_ENV_MODE_AUTHORED ? s.environment.prepared : NULL;
 	const AeronPreparedEnvironment* sky_environment =
 		region_environment && region_environment->radiance ? region_environment : NULL;
 	const int keep_backdrops = fl_environment_keeps_backdrops();
 	const AeronPreparedEnvironment* replacing_sky = keep_backdrops ? NULL : sky_environment;
+	/* This is NULL when the mission keeps its own suns. */
+	const AeronPreparedEnvironment* sun_environment =
+		keep_backdrops && !s.environment.backdrops->replace_suns ? NULL : sky_environment;
 	if (keep_backdrops) {
 		fl_log_kept_backdrops(snap, assets, s.environment.backdrops);
 	}
 	/* Each view has its own lens flares, laid out around its centre. A
 	 * headset has none: the two eyes' flares would not fuse. */
 	const int lens_flares = !rig || !rig->tracked;
-	fl_derive_lens_flares(snap, assets, lens_flares, replacing_sky);
+	fl_derive_lens_flares(snap, assets, lens_flares, sun_environment);
 	fl_begin_point_lights();
 	fl_derive_point_lights(snap);
 	/* Engine glows sample LightingEffects group 1000 frame 1 (classic
@@ -9669,9 +9700,8 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		AeronPreparedEnvironment scaled_sky;
 		AeronScene_SetSkyEnvironment(s.scene,
 									 XwaRemasterEnvironment_ScaleIntensity(sky_environment, &scaled_sky));
-		/* Kept backdrops bring their own suns. */
-		for (uint32_t i = 0; !keep_backdrops && i < sky_environment->light_count; i++) {
-			AeronScene_AddSkySun(s.scene, &sky_environment->lights[i]);
+		for (uint32_t i = 0; sun_environment && i < sun_environment->light_count; i++) {
+			AeronScene_AddSkySun(s.scene, &sun_environment->lights[i]);
 		}
 	} else if (!cam->death_star_mode) {
 		/* Classic stars are one flight-viewport pixel; the HD scene
@@ -9717,9 +9747,9 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	for (uint32_t k = 0; !replacing_sky && k < s.build_count; k++) {
 		const uint32_t b = k + 1 == s.build_count ? last_build : (k < last_build ? k : k + 1);
 		const FlBuildView* build = &s.build[b];
-		s.bd_count = fl_derive_backdrops(snap, build->crows, assets, FL_BACKDROPS_ALL, 0,
-										 keep_backdrops ? s.environment.backdrops : NULL, s.bd_quads,
-										 FL_MAX_BACKDROP_QUADS);
+		s.bd_count = fl_derive_backdrops(
+			snap, build->crows, assets, sun_environment ? FL_BACKDROPS_NO_SUNS : FL_BACKDROPS_ALL, 0,
+			keep_backdrops ? s.environment.backdrops : NULL, s.bd_quads, FL_MAX_BACKDROP_QUADS);
 		for (uint32_t i = 0; i < s.bd_count; i++) {
 			if (snap->suns.procedural_sun && s.bd_quads[i].sun >= 0) {
 				fl_submit_star_quad(build, &s.bd_quads[i], snap, backdrop_radiance * snap->suns.brightness);
@@ -10051,7 +10081,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	XwaRemasterShip_SetPbrEnv(s.scene, scene_lighting.lights, scene_lighting.light_count,
 							  scene_lighting.key_index, NULL, ao_on ? &ao : NULL, scene_ambient, NULL,
 							  hangar_probes ? hangar_probes->layout.key_light_shadow : -1.0f);
-	if (scene_lighting.captured) {
+	if (scene_lighting.captured_light) {
 		AeronScene_SetPbrEnvironment(s.scene, &scene_lighting.captured_environment);
 	} else if (scene_lighting.environment) {
 		AeronPreparedEnvironment scaled_environment;

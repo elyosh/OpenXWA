@@ -284,6 +284,8 @@ static int env_read_backdrops(const AeronConfigNode* node, const char* what,
 	const AeronConfigNode* show = AeronConfigNode_MapGet(node, "show_backdrops");
 	const AeronConfigNode* lights = AeronConfigNode_MapGet(node, "hidden_backdrop_lights");
 	const AeronConfigNode* scale = AeronConfigNode_MapGet(node, "backdrop_light_scale");
+	const AeronConfigNode* suns = AeronConfigNode_MapGet(node, "backdrop_suns");
+	const AeronConfigNode* captured = AeronConfigNode_MapGet(node, "captured_lighting");
 	if (mode) {
 		const char* value =
 			AeronConfigNode_Type(mode) == AERON_CONFIG_STRING ? AeronConfigNode_String(mode, "") : "";
@@ -294,10 +296,11 @@ static int env_read_backdrops(const AeronConfigNode* node, const char* what,
 		}
 	}
 	if (out->mode != XWA_ENV_BACKDROPS_KEEP) {
-		static const char* const names[] = { "hide_backdrops", "show_backdrops", "hidden_backdrop_lights",
-											 "backdrop_light_scale" };
-		const AeronConfigNode* const nodes[] = { hide, show, lights, scale };
-		for (int i = 0; i < 4; i++) {
+		static const char* const names[] = { "hide_backdrops",         "show_backdrops",
+											 "hidden_backdrop_lights", "backdrop_light_scale",
+											 "backdrop_suns",          "captured_lighting" };
+		const AeronConfigNode* const nodes[] = { hide, show, lights, scale, suns, captured };
+		for (size_t i = 0; i < sizeof nodes / sizeof nodes[0]; i++) {
 			if (nodes[i]) {
 				return env_node_error(nodes[i], "%s: '%s' needs 'backdrops: keep'", what, names[i]);
 			}
@@ -320,6 +323,21 @@ static int env_read_backdrops(const AeronConfigNode* node, const char* what,
 		}
 		out->light_scale = (float)value;
 	}
+	if (suns) {
+		const char* value =
+			AeronConfigNode_Type(suns) == AERON_CONFIG_STRING ? AeronConfigNode_String(suns, "") : "";
+		if (strcmp(value, "replace") == 0) {
+			out->replace_suns = true;
+		} else if (strcmp(value, "keep") != 0) {
+			return env_node_error(suns, "%s: 'backdrop_suns' must be 'keep' or 'replace'", what);
+		}
+	}
+	if (captured) {
+		if (AeronConfigNode_Type(captured) != AERON_CONFIG_BOOL) {
+			return env_node_error(captured, "%s: 'captured_lighting' must be true or false", what);
+		}
+		out->own_cubes = !AeronConfigNode_Bool(captured, 1);
+	}
 	return (!hide || env_read_backdrop_list(hide, what, "hide_backdrops", &out->hide_all, out->hide,
 											&out->hide_count)) &&
 		   (!show || env_read_backdrop_list(show, what, "show_backdrops", &out->show_all, out->show,
@@ -338,6 +356,8 @@ static int env_add_reference(const AeronConfigNode* node, const char* what, int3
 										  "show_backdrops",
 										  "hidden_backdrop_lights",
 										  "backdrop_light_scale",
+										  "backdrop_suns",
+										  "captured_lighting",
 										  "fog" };
 	const AeronConfigNode* name_node = node;
 	const AeronConfigNode* rotation_node = NULL;

@@ -33,9 +33,12 @@ static struct {
 	char status[384];
 } g_capture = { 0, XWA_ENV_CAPTURE_DEFAULT_FACE_SIZE, XWA_ENV_CAPTURE_DEFAULT_SUN_RADIUS, "" };
 
-/* One exported backdrop sun. */
+/* Describes an exported sun. It comes from a backdrop, or from the image of the
+ * environment's sky. */
 typedef struct EnvCaptureSun {
 	uint32_t backdrop; /* index into snap->backdrops */
+	int painted;       /* set when the sky image shows the sun, so it has no sprite */
+	float angular_radius_degrees;
 	float direction_world[3];
 	float color_linear[3];
 	float intensity; /* 0 when no directional is linked to the backdrop */
@@ -260,6 +263,7 @@ static uint32_t env_capture_collect_suns(const XwaSnapshot* snap, XwaRemasterAss
 		EnvCaptureSun* sun = &suns[count];
 		memset(sun, 0, sizeof *sun);
 		sun->backdrop = i;
+		sun->angular_radius_degrees = g_capture.sun_radius;
 		memcpy(sun->direction_world, b->world_dir, sizeof sun->direction_world);
 		if (!env_capture_normalize(sun->direction_world)) {
 			continue;
@@ -290,6 +294,36 @@ static uint32_t env_capture_collect_suns(const XwaSnapshot* snap, XwaRemasterAss
 		count++;
 	}
 	qsort(suns, count, sizeof suns[0], env_capture_sun_order);
+	return count;
+}
+
+/* Collects the suns that the sky image shows, for a region with
+ * `backdrop_suns: replace`. The environment's other suns aren't exported. */
+static uint32_t env_capture_collect_painted_suns(const AeronPreparedEnvironment* environment,
+												 EnvCaptureSun* suns) {
+	uint32_t count = 0;
+	for (uint32_t i = 0; i < environment->light_count; i++) {
+		const AeronEnvironmentLight* light = &environment->lights[i];
+		const float peak =
+			fmaxf(light->color_linear[0], fmaxf(light->color_linear[1], light->color_linear[2]));
+		if (light->visual != AERON_ENV_SUN_PAINTED || !(peak > 0.0f)) {
+			Aeron_LogWarn("xwa.remaster",
+						  "environment capture: the sun '%s' is left out, because it's black or its visual "
+						  "isn't 'none'",
+						  light->name);
+			continue;
+		}
+		EnvCaptureSun* sun = &suns[count++];
+		memset(sun, 0, sizeof *sun);
+		sun->painted = 1;
+		sun->angular_radius_degrees = light->angular_radius_degrees;
+		sun->primary = light->primary;
+		sun->intensity = peak;
+		memcpy(sun->direction_world, light->direction_world, sizeof sun->direction_world);
+		for (int c = 0; c < 3; c++) {
+			sun->color_linear[c] = light->color_linear[c] / peak;
+		}
+	}
 	return count;
 }
 
@@ -398,16 +432,22 @@ static int env_capture_write_description(const char* path, const char* name, con
 						   "    primary: %s\n"
 						   "    casts_shadows: %s\n"
 						   "    angular_radius_degrees: %.9g\n"
-						   "    lens_flare: true\n"
+						   "    lens_flare: true\n",
+						   i, (double)cube[0], (double)cube[1], (double)cube[2], (double)sun->color_linear[0],
+						   (double)sun->color_linear[1], (double)sun->color_linear[2], (double)sun->intensity,
+						   sun->primary ? "true" : "false", sun->primary ? "true" : "false",
+						   (double)sun->angular_radius_degrees);
+		if (sun->painted) {
+			env_capture_printf(&t, "    visual: none\n");
+			continue;
+		}
+		env_capture_printf(&t,
 						   "    visual:\n"
 						   "      kind: sprite\n"
 						   "      sprite: \"sun_%u.hdr\"\n"
 						   "      angular_size_degrees: %.9g\n"
 						   "      sprite_strength: 1\n",
-						   i, (double)cube[0], (double)cube[1], (double)cube[2], (double)sun->color_linear[0],
-						   (double)sun->color_linear[1], (double)sun->color_linear[2], (double)sun->intensity,
-						   sun->primary ? "true" : "false", sun->primary ? "true" : "false",
-						   (double)g_capture.sun_radius, i, (double)sun->angular_size_degrees);
+						   i, (double)sun->angular_size_degrees);
 	}
 	env_capture_printf(&t,
 					   "capture_settings:\n"
@@ -456,7 +496,8 @@ static int env_capture_run(const XwaSnapshot* snap, XwaRemasterAssets* assets, c
 	const AeronPreparedEnvironment* sky = keep ? selection.prepared : NULL;
 	const XwaEnvironmentBackdropRule* hide = keep ? selection.backdrops : NULL;
 	EnvCaptureSun suns[XWA_SNAP_MAX_BACKDROPS];
-	uint32_t sun_count = env_capture_collect_suns(snap, assets, hide, suns);
+	uint32_t sun_count = hide && hide->replace_suns ? env_capture_collect_painted_suns(sky, suns)
+													: env_capture_collect_suns(snap, assets, hide, suns);
 	uint32_t dropped = 0;
 	if (sun_count > AERON_ENV_MAX_LIGHTS) {
 		dropped = sun_count - AERON_ENV_MAX_LIGHTS;
@@ -509,7 +550,7 @@ static int env_capture_run(const XwaSnapshot* snap, XwaRemasterAssets* assets, c
 	for (uint32_t i = 0; ok && i < sun_count; i++) {
 		EnvCaptureSun sun = suns[i];
 		snprintf(path, sizeof path, "%s/sun_%u.hdr", directory, exported);
-		if (env_capture_sun_sprite(snap, assets, sprite_scene, pixels, rgb, &sun, path)) {
+		if (sun.painted || env_capture_sun_sprite(snap, assets, sprite_scene, pixels, rgb, &sun, path)) {
 			suns[exported++] = sun;
 		} else {
 			dropped++;
