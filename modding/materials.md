@@ -51,11 +51,18 @@ the base colour texture, or the cooker ignores it and uses the factor. The
 glass is always drawn as `BLEND`, even when its `alphaMode` is another
 mode, and the alpha of `baseColorFactor` isn't used.
 
-**Texture coordinates.** The game uses `TEXCOORD_0` for every texture.
-The cooker replaces each texture's own `texCoord` and
-`KHR_texture_transform` with its own, so a transform in the source file is
-lost. Put the layout that you want in the UVs themselves. Coordinates
-outside 0 to 1 repeat the texture.
+**Texture coordinates.** The game uses `TEXCOORD_0` for every texture and
+ignores a texture's own `texCoord`. Coordinates outside 0 to 1 repeat the
+texture.
+
+A texture can have a `KHR_texture_transform` with an offset and a scale. This
+lets a small picture cover only a part of the 0 to 1 range, for example the
+markings of one craft in a `KHR_materials_variants` variant, while the other
+textures of the material stay shared. A texture with a transform can't
+repeat: the coordinates must be within 0 to 1, both before and after the
+transform. The cooker stops with an error when they aren't, or when the
+transform has a rotation. To repeat or rotate a texture, change the UVs
+themselves.
 
 ## Alpha
 
